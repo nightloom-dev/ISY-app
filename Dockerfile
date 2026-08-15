@@ -1,5 +1,10 @@
 FROM node:22-slim
 
+# The Prisma 7 query client is Rust-free, but the CLI's schema engine (used by
+# `migrate deploy` on startup) is still a native binary linked against libssl.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # Workspace manifests first, so `npm ci` is cached until deps change.

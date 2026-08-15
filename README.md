@@ -35,7 +35,9 @@ Health check: `curl localhost:3000/healthz` → `{"ok":true}`
 
 ## Деплой
 
-Корневой `Dockerfile` собирает только `isy-server` и работает на любом PaaS с поддержкой Docker (Railway, Fly, Render). Отдельных `railway.json` / `fly.toml` / `render.yaml` нет — хостинг ещё не выбран.
+Прод: **https://isy-production.up.railway.app** (Railway, база — `postgres.railway.internal` по приватной сети).
+
+Корневой `Dockerfile` собирает только `isy-server` и работает на любом PaaS с поддержкой Docker. Отдельного `railway.json` нет: сервис настроен через дашборд.
 
 Что делает контейнер при старте: `prisma migrate deploy && node dist/index.js`. Отдельная release-команда в PaaS не нужна.
 
@@ -51,6 +53,12 @@ docker build -t isy-server . && docker run --rm --network host -e DATABASE_URL=p
 2. Заполнить остальные переменные из `backend/server/.env.example`.
 3. Указать healthcheck-путь `/healthz`.
 4. `PUBLIC_BASE_URL` — публичный URL приложения, выданный хостингом. Он же идёт в настройки GitHub App: callback `<PUBLIC_BASE_URL>/auth/github/callback`, webhook `<PUBLIC_BASE_URL>/webhooks/github`.
+
+Для текущего деплоя это:
+
+```
+PUBLIC_BASE_URL=https://isy-production.up.railway.app
+```
 
 `PORT` задаёт PaaS, приложение его читает; слушаем `0.0.0.0`.
 
