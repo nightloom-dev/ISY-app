@@ -1,9 +1,5 @@
 FROM node:22-slim
 
-# openssl: required by Prisma engines on debian-slim
-RUN apt-get update && apt-get install -y --no-install-recommends openssl \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
 
 # Workspace manifests first, so `npm ci` is cached until deps change.
@@ -13,7 +9,11 @@ COPY backend/server/package.json backend/server/
 RUN npm ci
 
 COPY backend/server backend/server
-RUN npm run db:generate -w isy-server && npm run build -w isy-server
+# prisma.config.ts resolves DATABASE_URL eagerly, but `generate` never connects —
+# any syntactically valid URL works here. The real one comes from the PaaS at runtime.
+RUN DATABASE_URL=postgresql://build:build@localhost:5432/build \
+    npm run db:generate -w isy-server \
+    && npm run build -w isy-server
 
 # ponytail: single stage keeps devDependencies in the image (prisma CLI is needed
 # for `migrate deploy` at startup). Split into a builder stage if image size matters.

@@ -8,6 +8,8 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "sourceMap": true
+    "sourceMap": true,
+    // TypeScript 7 does not auto-include @types hoisted to the workspace root.
+    "types": ["node"]
   }
 }

@@ -16,8 +16,10 @@ backend/
 npm install
 docker compose up -d            # Postgres 16 на localhost:5433
 cp backend/server/.env.example backend/server/.env
-npm run db:migrate -w isy-server -- --name init   # первая миграция уже есть, не нужна
+npm run db:generate -w isy-server                # Prisma Client в src/generated (в git не хранится)
 ```
+
+Миграции уже есть в репозитории, создавать заново не нужно. Новая миграция после правки схемы — `npm run db:migrate -w isy-server -- --name <имя>`.
 
 ## Разработка
 
@@ -53,6 +55,10 @@ docker build -t isy-server . && docker run --rm --network host -e DATABASE_URL=p
 `PORT` задаёт PaaS, приложение его читает; слушаем `0.0.0.0`.
 
 `GITHUB_APP_PRIVATE_KEY` — многострочный PEM. Большинство дашбордов ломают переносы строк при вставке, так что ключ кладётся в base64 (`base64 -w0 key.pem`) и декодируется при чтении.
+
+## Prisma
+
+Версия 7: подключение задаётся не в `schema.prisma`, а в [`backend/server/prisma.config.ts`](backend/server/prisma.config.ts); клиент требует драйвер-адаптер (`@prisma/adapter-pg`) и создаётся в [`backend/server/src/db.ts`](backend/server/src/db.ts). Клиент генерируется в `src/generated/prisma` и в git не коммитится — после клона и после правки схемы нужен `db:generate`.
 
 ## Окружение
 
