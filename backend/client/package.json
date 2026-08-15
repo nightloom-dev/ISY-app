@@ -1,0 +1,23 @@
+{
+  "name": "isy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "isy": "dist/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/index.ts",
+    "test": "node --test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26",
+    "tsx": "^4",
+    "typescript": "^5"
+  }
+}

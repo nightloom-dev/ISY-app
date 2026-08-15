@@ -1,0 +1,28 @@
+{
+  "name": "isy-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "test": "node --test",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev"
+  },
+  "dependencies": {
+    "@octokit/app": "^15",
+    "@octokit/rest": "^21",
+    "@prisma/client": "^6",
+    "dotenv": "^16",
+    "fastify": "^5"
+  },
+  "devDependencies": {
+    "@types/node": "^26",
+    "prisma": "^6",
+    "tsx": "^4",
+    "typescript": "^5"
+  }
+}

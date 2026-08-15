@@ -1,0 +1,91 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  githubId     Int       @unique
+  githubLogin  String
+  createdAt    DateTime  @default(now())
+  tokens       ApiToken[]
+  sessions     Session[]
+}
+
+model ApiToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  tokenHash  String    @unique
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+}
+
+model Session {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  claudeSessionId String
+  contentHash     String
+  repoFullName    String
+  branch          String
+  headSha         String
+  recentShas      String[]
+  startedAt       DateTime
+  endedAt         DateTime
+  rawPath         String
+  sizeBytes       Int
+  createdAt       DateTime @default(now())
+
+  @@unique([claudeSessionId, contentHash])
+  @@index([repoFullName, headSha])
+  @@index([repoFullName, branch])
+}
+
+model Analysis {
+  id           String   @id @default(cuid())
+  repoFullName String
+  prNumber     Int
+  prHeadSha    String
+  sessionIds   String[]
+  stage        String
+  outcome      String
+  signals      Json
+  costUsd      Decimal?
+  tokensIn     Int?
+  tokensOut    Int?
+  durationMs   Int?
+  error        String?
+  createdAt    DateTime @default(now())
+
+  @@index([repoFullName, prNumber])
+}
+
+model PrComment {
+  id           String   @id @default(cuid())
+  repoFullName String
+  prNumber     Int
+  commentId    BigInt
+  updatedAt    DateTime @updatedAt
+
+  @@unique([repoFullName, prNumber])
+}
+
+model Job {
+  id         String   @id @default(cuid())
+  kind       String
+  payload    Json
+  status     String   @default("pending")
+  attempts   Int      @default(0)
+  runAfter   DateTime @default(now())
+  lockedAt   DateTime?
+  lastError  String?
+  createdAt  DateTime @default(now())
+
+  @@index([status, runAfter])
+}
