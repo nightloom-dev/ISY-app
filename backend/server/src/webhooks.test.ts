@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { test } from "node:test";
+import { analyzePrJob, verifySignature } from "./webhooks.js";
+
+const SECRET = "webhook-secret";
+const HEAD_SHA = "a".repeat(40);
+
+function sign(body: Buffer, secret = SECRET): string {
+  return `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+}
+
+function event(overrides: Record<string, unknown> = {}): unknown {
+  return {
+    action: "opened",
+    number: 42,
+    pull_request: { draft: false, head: { sha: HEAD_SHA } },
+    repository: { full_name: "acme/api" },
+    installation: { id: 777 },
+    ...overrides,
+  };
+}
+
+test("verifySignature accepts only the signature GitHub would have sent", () => {
+  const body = Buffer.from('{"action":"opened"}');
+
+  assert.equal(verifySignature(SECRET, body, sign(body)), true);
+  assert.equal(verifySignature(SECRET, body, sign(body, "other-secret")), false);
+  // A tampered body keeps the signature intact but must not verify.
+  assert.equal(verifySignature(SECRET, Buffer.concat([body, Buffer.from(" ")]), sign(body)), false);
+});
+
+test("verifySignature rejects malformed headers instead of throwing", () => {
+  const body = Buffer.from("{}");
+
+  assert.equal(verifySignature(SECRET, body, undefined), false);
+  assert.equal(verifySignature(SECRET, body, ""), false);
+  assert.equal(verifySignature(SECRET, body, sign(body).slice(0, -2)), false);
+  assert.equal(verifySignature(SECRET, body, sign(body).replace("sha256=", "sha512=")), false);
+});
+
+test("analyzePrJob keeps the four actions the analysis reacts to", () => {
+  for (const action of ["opened", "synchronize", "reopened", "ready_for_review"]) {
+    assert.ok(analyzePrJob(event({ action })), `${action} should queue`);
+  }
+  for (const action of ["closed", "edited", "labeled", "assigned", "converted_to_draft"]) {
+    assert.equal(analyzePrJob(event({ action })), undefined, `${action} should be ignored`);
+  }
+});
+
+test("analyzePrJob stays silent on drafts until they are marked ready", () => {
+  const draft = { pull_request: { draft: true, head: { sha: HEAD_SHA } } };
+
+  assert.equal(analyzePrJob(event({ ...draft, action: "opened" })), undefined);
+  assert.equal(analyzePrJob(event({ ...draft, action: "synchronize" })), undefined);
+  assert.ok(analyzePrJob(event({ ...draft, action: "ready_for_review" })));
+});
+
+test("analyzePrJob returns what the worker needs, and nothing when a field is missing", () => {
+  assert.deepEqual(analyzePrJob(event()), {
+    repoFullName: "acme/api",
+    prNumber: 42,
+    prHeadSha: HEAD_SHA,
+    installationId: 777,
+  });
+
+  assert.equal(analyzePrJob(event({ installation: undefined })), undefined);
+  assert.equal(analyzePrJob(event({ repository: {} })), undefined);
+  assert.equal(analyzePrJob(event({ number: undefined })), undefined);
+  assert.equal(analyzePrJob(event({ pull_request: { draft: false } })), undefined);
+  assert.equal(analyzePrJob({}), undefined);
+  assert.equal(analyzePrJob(undefined), undefined);
+});

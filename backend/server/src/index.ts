@@ -1,8 +1,10 @@
 import { gunzipSync } from "node:zlib";
 import "dotenv/config";
 import Fastify from "fastify";
+import { startWorker } from "./queue.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { MAX_BODY_BYTES, registerSessionRoutes } from "./routes/sessions.js";
+import { registerWebhookRoutes } from "./routes/webhooks.js";
 
 const app = Fastify({ logger: true });
 
@@ -13,6 +15,8 @@ function httpError(statusCode: number, message: string): Error {
 // Fastify does not decompress request bodies. The hook sends gzip (§4.5).
 app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {
   let raw = body as Buffer;
+  // Kept before decompression: the webhook signature covers the bytes as sent (§6.2).
+  request.rawBody = raw;
 
   if (/\bgzip\b/i.test(request.headers["content-encoding"] ?? "")) {
     try {
@@ -45,9 +49,13 @@ app.get("/healthz", async () => ({ ok: true }));
 
 await registerAuthRoutes(app);
 await registerSessionRoutes(app);
+await registerWebhookRoutes(app);
 
 const port = Number(process.env.PORT ?? 3000);
-app.listen({ port, host: "0.0.0.0" }).catch((err) => {
-  app.log.error(err);
-  process.exit(1);
-});
+app
+  .listen({ port, host: "0.0.0.0" })
+  .then(() => startWorker(app.log))
+  .catch((err) => {
+    app.log.error(err);
+    process.exit(1);
+  });
