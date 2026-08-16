@@ -6,7 +6,7 @@ import {
   createRateLimiter,
   generateToken,
   hashToken,
-} from "./tokens.js";
+} from "../tokens.js";
 
 test("generated tokens are prefixed, unique and hash deterministically", () => {
   const token = generateToken();

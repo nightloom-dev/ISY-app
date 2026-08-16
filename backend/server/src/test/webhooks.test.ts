@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { analyzePrJob, verifySignature } from "./webhooks.js";
+import { analyzePrJob, verifySignature } from "../webhooks.js";
 
 const SECRET = "webhook-secret";
 const HEAD_SHA = "a".repeat(40);

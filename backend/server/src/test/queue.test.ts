@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { retryDelayMs } from "./queue.js";
+import { retryDelayMs } from "../queue.js";
 
 test("retryDelayMs walks the 1/5/25 minute backoff, then gives up", () => {
   assert.equal(retryDelayMs(1), 60_000);
