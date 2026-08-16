@@ -1,0 +1,70 @@
+import { createHash, randomBytes } from "node:crypto";
+
+const TOKEN_PREFIX = "isy_";
+
+export function generateToken(): string {
+  return TOKEN_PREFIX + randomBytes(32).toString("base64url");
+}
+
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+/** Extracts the token from an `Authorization: Bearer <token>` header. */
+export function bearerToken(header: string | undefined): string | undefined {
+  if (!header) return undefined;
+  const match = /^Bearer[ \t]+(\S+)$/i.exec(header.trim());
+  return match?.[1];
+}
+
+export type RateLimiter = (key: string, now?: number) => boolean;
+
+/**
+ * Sliding-window counter. Returns false once `limit` hits fall inside `windowMs`.
+ *
+ * ponytail: in-memory and never evicts idle keys, so it resets on restart and
+ * does not span instances. Move to a Postgres counter if either starts to matter.
+ */
+export function createRateLimiter(limit: number, windowMs: number): RateLimiter {
+  const hits = new Map<string, number[]>();
+
+  return (key, now = Date.now()) => {
+    const recent = (hits.get(key) ?? []).filter((at) => at > now - windowMs);
+    hits.set(key, recent);
+    if (recent.length >= limit) return false;
+    recent.push(now);
+    return true;
+  };
+}
+
+export interface ExpiringSet {
+  issue(value: string, now?: number): void;
+  consume(value: string, now?: number): boolean;
+}
+
+/**
+ * One-shot values that expire. Used for OAuth `state`.
+ *
+ * ponytail: single-process only. With more than one instance, sign the state
+ * with a server secret instead of remembering it.
+ */
+export function createExpiringSet(ttlMs: number): ExpiringSet {
+  const issued = new Map<string, number>();
+
+  const prune = (now: number) => {
+    for (const [value, expiresAt] of issued) {
+      if (expiresAt <= now) issued.delete(value);
+    }
+  };
+
+  return {
+    issue(value, now = Date.now()) {
+      prune(now);
+      issued.set(value, now + ttlMs);
+    },
+    consume(value, now = Date.now()) {
+      prune(now);
+      return issued.delete(value);
+    },
+  };
+}
