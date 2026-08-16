@@ -1,0 +1,337 @@
+import { createReadStream } from "node:fs";
+import { createInterface } from "node:readline";
+import type {
+  ContentBlock,
+  FileEdit,
+  ParsedSession,
+  SkipStats,
+  ToolResult,
+  ToolUse,
+  TranscriptRecord,
+} from "./types.js";
+
+export const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+export const LOOKUP_TOOLS = new Set(["Read", "Grep", "Glob"]);
+
+const KNOWN_RECORD_TYPES = new Set([
+  "user",
+  "assistant",
+  "attachment",
+  "system",
+  "ai-title",
+  "agent-name",
+  "mode",
+  "permission-mode",
+  "queue-operation",
+  "last-prompt",
+  "bridge-session",
+  "file-history-snapshot",
+  "file-history-delta",
+]);
+
+interface ParseState {
+  records: TranscriptRecord[];
+  blocks: ContentBlock[];
+  toolUses: ToolUse[];
+  toolUseById: Map<string, ToolUse>;
+  fileEdits: Map<string, FileEdit[]>;
+  filesRead: Set<string>;
+  skipped: SkipStats;
+  thinkingBlocks: number;
+  editToolUses: number;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function createState(): ParseState {
+  return {
+    records: [],
+    blocks: [],
+    toolUses: [],
+    toolUseById: new Map(),
+    fileEdits: new Map(),
+    filesRead: new Set(),
+    skipped: { lines: 0, blank: 0, malformedJson: 0, notAnObject: 0, unknownTypes: {} },
+    thinkingBlocks: 0,
+    editToolUses: 0,
+  };
+}
+
+function blockText(block: Record<string, unknown>): string {
+  const content = block.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  const parts: string[] = [];
+  for (const part of content) {
+    if (typeof part === "string") parts.push(part);
+    else if (isObject(part) && typeof part.text === "string") parts.push(part.text);
+  }
+  return parts.join("\n");
+}
+
+function extractText(block: Record<string, unknown>): string | undefined {
+  if (block.type === "text") return asString(block.text);
+  if (block.type === "thinking") return asString(block.thinking);
+  if (block.type === "tool_result") return blockText(block);
+  return undefined;
+}
+
+function buildToolResult(
+  record: TranscriptRecord,
+  block: Record<string, unknown>,
+  recordIndex: number,
+): ToolResult {
+  const detail = isObject(record.toolUseResult) ? record.toolUseResult : undefined;
+  const fallback = typeof record.toolUseResult === "string" ? record.toolUseResult : "";
+  return {
+    recordIndex,
+    uuid: record.uuid,
+    timestamp: record.timestamp,
+    isError: block.is_error === true,
+    text: blockText(block) || fallback,
+    stdout: detail && typeof detail.stdout === "string" ? detail.stdout : undefined,
+    stderr: detail && typeof detail.stderr === "string" ? detail.stderr : undefined,
+    interrupted: detail?.interrupted === true,
+  };
+}
+
+function pushFileEdits(state: ParseState, use: ToolUse): void {
+  const filePath = asString(use.input.file_path) ?? asString(use.input.notebook_path);
+  if (!filePath) return;
+
+  const base = {
+    toolUseId: use.id,
+    tool: use.name,
+    filePath,
+    recordIndex: use.recordIndex,
+    uuid: use.uuid,
+    timestamp: use.timestamp,
+  };
+
+  const entries: FileEdit[] = [];
+  if (Array.isArray(use.input.edits)) {
+    for (const edit of use.input.edits) {
+      if (!isObject(edit)) continue;
+      entries.push({
+        ...base,
+        oldString: asString(edit.old_string),
+        newString: asString(edit.new_string),
+      });
+    }
+  } else {
+    entries.push({
+      ...base,
+      oldString: asString(use.input.old_string),
+      newString: asString(use.input.new_string) ?? asString(use.input.new_source),
+      content: asString(use.input.content),
+    });
+  }
+
+  const existing = state.fileEdits.get(filePath);
+  if (existing) existing.push(...entries);
+  else state.fileEdits.set(filePath, entries);
+}
+
+function pushLookup(state: ParseState, use: ToolUse): void {
+  const target = asString(use.input.file_path) ?? asString(use.input.path);
+  if (target) state.filesRead.add(target);
+}
+
+function pushToolUse(
+  state: ParseState,
+  record: TranscriptRecord,
+  block: Record<string, unknown>,
+  recordIndex: number,
+): void {
+  const id = asString(block.id);
+  const name = asString(block.name);
+  if (!id || !name) return;
+
+  const use: ToolUse = {
+    id,
+    name,
+    input: isObject(block.input) ? block.input : {},
+    recordIndex,
+    uuid: record.uuid,
+    timestamp: record.timestamp,
+    isSidechain: record.isSidechain === true,
+  };
+
+  state.toolUses.push(use);
+  state.toolUseById.set(id, use);
+
+  if (EDIT_TOOLS.has(name)) {
+    state.editToolUses += 1;
+    pushFileEdits(state, use);
+  }
+  if (LOOKUP_TOOLS.has(name)) pushLookup(state, use);
+}
+
+function pushBlocks(state: ParseState, record: TranscriptRecord, recordIndex: number): void {
+  const content = record.message?.content;
+  const raw: unknown[] = typeof content === "string"
+    ? [{ type: "text", text: content }]
+    : Array.isArray(content)
+      ? content
+      : [];
+
+  for (const item of raw) {
+    if (!isObject(item)) continue;
+    const type = asString(item.type) ?? "unknown";
+
+    state.blocks.push({
+      type,
+      recordIndex,
+      uuid: record.uuid,
+      timestamp: record.timestamp,
+      isSidechain: record.isSidechain === true,
+      text: extractText(item),
+      raw: item,
+    });
+
+    if (type === "thinking") state.thinkingBlocks += 1;
+    if (type === "tool_use") pushToolUse(state, record, item, recordIndex);
+    if (type === "tool_result") {
+      const target = asString(item.tool_use_id);
+      const use = target ? state.toolUseById.get(target) : undefined;
+      if (use) use.result = buildToolResult(record, item, recordIndex);
+    }
+  }
+}
+
+function pushLine(state: ParseState, line: string): void {
+  state.skipped.lines += 1;
+
+  const trimmed = line.trim();
+  if (trimmed.length === 0) {
+    state.skipped.blank += 1;
+    return;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    state.skipped.malformedJson += 1;
+    return;
+  }
+
+  if (!isObject(parsed)) {
+    state.skipped.notAnObject += 1;
+    return;
+  }
+
+  const type = asString(parsed.type) ?? "unknown";
+  if (!KNOWN_RECORD_TYPES.has(type)) {
+    state.skipped.unknownTypes[type] = (state.skipped.unknownTypes[type] ?? 0) + 1;
+  }
+
+  const record = { ...parsed, type } as TranscriptRecord;
+  state.records.push(record);
+  pushBlocks(state, record, state.records.length - 1);
+}
+
+function buildMainPath(records: TranscriptRecord[]): Set<string> {
+  const byUuid = new Map<string, TranscriptRecord>();
+  for (const record of records) {
+    if (typeof record.uuid === "string") byUuid.set(record.uuid, record);
+  }
+
+  let tip: TranscriptRecord | undefined;
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const record = records[i]!;
+    if (typeof record.uuid === "string" && record.isSidechain !== true) {
+      tip = record;
+      break;
+    }
+  }
+
+  const path = new Set<string>();
+  let current = tip;
+  while (current && typeof current.uuid === "string" && !path.has(current.uuid)) {
+    path.add(current.uuid);
+    current = typeof current.parentUuid === "string" ? byUuid.get(current.parentUuid) : undefined;
+  }
+  return path;
+}
+
+function finish(state: ParseState): ParsedSession {
+  let sessionId: string | undefined;
+  let cwd: string | undefined;
+  let gitBranch: string | undefined;
+  let claudeVersion: string | undefined;
+  let startedAt: string | undefined;
+  let endedAt: string | undefined;
+  let assistantRecords = 0;
+  let sidechainRecords = 0;
+
+  for (const record of state.records) {
+    sessionId ??= asString(record.sessionId);
+    cwd = asString(record.cwd) ?? cwd;
+    gitBranch = asString(record.gitBranch) ?? gitBranch;
+    claudeVersion = asString(record.version) ?? claudeVersion;
+    const timestamp = asString(record.timestamp);
+    if (timestamp) {
+      startedAt ??= timestamp;
+      endedAt = timestamp;
+    }
+    if (record.type === "assistant") assistantRecords += 1;
+    if (record.isSidechain === true) sidechainRecords += 1;
+  }
+
+  return {
+    sessionId,
+    records: state.records,
+    blocks: state.blocks,
+    toolUses: state.toolUses,
+    fileEdits: state.fileEdits,
+    filesRead: state.filesRead,
+    mainPath: buildMainPath(state.records),
+    meta: {
+      cwd,
+      gitBranch,
+      claudeVersion,
+      startedAt,
+      endedAt,
+      assistantRecords,
+      thinkingBlocks: state.thinkingBlocks,
+      editToolUses: state.editToolUses,
+      sidechainRecords,
+    },
+    skipped: state.skipped,
+  };
+}
+
+export function parseLines(lines: Iterable<string>): ParsedSession {
+  const state = createState();
+  for (const line of lines) pushLine(state, line);
+  return finish(state);
+}
+
+export async function parseTranscriptFile(filePath: string): Promise<ParsedSession> {
+  const state = createState();
+  const input = createReadStream(filePath, { encoding: "utf8" });
+  const reader = createInterface({ input, crlfDelay: Infinity });
+  for await (const line of reader) pushLine(state, line);
+  const session = finish(state);
+  session.filePath = filePath;
+  return session;
+}
+
+export function onMainPath(session: ParsedSession, uuid: string | undefined): boolean {
+  return typeof uuid === "string" && session.mainPath.has(uuid);
+}
+
+export function hasSkips(skipped: SkipStats): boolean {
+  return (
+    skipped.malformedJson > 0 ||
+    skipped.notAnObject > 0 ||
+    Object.keys(skipped.unknownTypes).length > 0
+  );
+}

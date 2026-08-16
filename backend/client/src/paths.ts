@@ -1,0 +1,84 @@
+import { readFile, readdir, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
+import type { SessionFile } from "./types.js";
+
+export async function packageVersion(): Promise<string> {
+  try {
+    const contents = await readFile(join(import.meta.dirname, "..", "package.json"), "utf8");
+    const parsed: unknown = JSON.parse(contents);
+    if (typeof parsed === "object" && parsed !== null && "version" in parsed) {
+      const version = (parsed as { version: unknown }).version;
+      if (typeof version === "string") return version;
+    }
+  } catch {
+    return "0.0.0";
+  }
+  return "0.0.0";
+}
+
+export function isyHome(): string {
+  return process.env.ISY_HOME ?? join(homedir(), ".isy");
+}
+
+export function configPath(): string {
+  return join(isyHome(), "config.json");
+}
+
+export function logPath(): string {
+  return join(isyHome(), "isy.log");
+}
+
+export function queueDir(): string {
+  return join(isyHome(), "queue");
+}
+
+export function claudeProjectsDir(): string {
+  const configured = process.env.CLAUDE_CONFIG_DIR;
+  return configured ? join(configured, "projects") : join(homedir(), ".claude", "projects");
+}
+
+export function projectSlug(cwd: string): string {
+  return cwd.replace(/[^a-zA-Z0-9]/g, "-");
+}
+
+export function projectDir(cwd: string): string {
+  return join(claudeProjectsDir(), projectSlug(cwd));
+}
+
+export async function findSessions(cwd: string): Promise<SessionFile[]> {
+  const dir = projectDir(cwd);
+
+  let entries: string[];
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return [];
+  }
+
+  const sessions: SessionFile[] = [];
+  for (const entry of entries) {
+    if (!entry.endsWith(".jsonl")) continue;
+    const path = join(dir, entry);
+    try {
+      const info = await stat(path);
+      if (!info.isFile()) continue;
+      sessions.push({
+        sessionId: basename(entry, ".jsonl"),
+        path,
+        sizeBytes: info.size,
+        modifiedAt: info.mtime,
+      });
+    } catch {
+      continue;
+    }
+  }
+
+  sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
+  return sessions;
+}
+
+export async function latestSession(cwd: string): Promise<SessionFile | undefined> {
+  const sessions = await findSessions(cwd);
+  return sessions[0];
+}

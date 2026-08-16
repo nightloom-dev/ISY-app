@@ -1,0 +1,114 @@
+export interface TranscriptMessage {
+  role?: string;
+  model?: string;
+  content?: unknown;
+  [key: string]: unknown;
+}
+
+export interface TranscriptRecord {
+  type: string;
+  uuid?: string;
+  parentUuid?: string | null;
+  sessionId?: string;
+  timestamp?: string;
+  cwd?: string;
+  gitBranch?: string;
+  version?: string;
+  isSidechain?: boolean;
+  requestId?: string;
+  message?: TranscriptMessage;
+  toolUseResult?: unknown;
+  [key: string]: unknown;
+}
+
+export interface ContentBlock {
+  type: string;
+  recordIndex: number;
+  uuid?: string;
+  timestamp?: string;
+  isSidechain: boolean;
+  text?: string;
+  raw: Record<string, unknown>;
+}
+
+export interface ToolResult {
+  recordIndex: number;
+  uuid?: string;
+  timestamp?: string;
+  isError: boolean;
+  text: string;
+  stdout?: string;
+  stderr?: string;
+  interrupted: boolean;
+}
+
+export interface ToolUse {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+  recordIndex: number;
+  uuid?: string;
+  timestamp?: string;
+  isSidechain: boolean;
+  result?: ToolResult;
+}
+
+export interface FileEdit {
+  toolUseId: string;
+  tool: string;
+  filePath: string;
+  oldString?: string;
+  newString?: string;
+  content?: string;
+  recordIndex: number;
+  uuid?: string;
+  timestamp?: string;
+}
+
+export interface SkipStats {
+  lines: number;
+  blank: number;
+  malformedJson: number;
+  notAnObject: number;
+  unknownTypes: Record<string, number>;
+}
+
+export interface SessionMeta {
+  cwd?: string;
+  gitBranch?: string;
+  claudeVersion?: string;
+  startedAt?: string;
+  endedAt?: string;
+  assistantRecords: number;
+  thinkingBlocks: number;
+  editToolUses: number;
+  sidechainRecords: number;
+}
+
+export interface ParsedSession {
+  sessionId?: string;
+  filePath?: string;
+  records: TranscriptRecord[];
+  blocks: ContentBlock[];
+  toolUses: ToolUse[];
+  fileEdits: Map<string, FileEdit[]>;
+  filesRead: Set<string>;
+  mainPath: Set<string>;
+  meta: SessionMeta;
+  skipped: SkipStats;
+}
+
+export interface SessionFile {
+  sessionId: string;
+  path: string;
+  sizeBytes: number;
+  modifiedAt: Date;
+}
+
+export interface IsyConfig {
+  token?: string;
+  githubLogin?: string;
+  apiBaseUrl?: string;
+  extraRedactPatterns?: string[];
+  lastUploadAt?: string;
+}
