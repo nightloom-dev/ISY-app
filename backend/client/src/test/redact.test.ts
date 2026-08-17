@@ -4,8 +4,8 @@ import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { parseLines, parseTranscriptFile } from "./parser.js";
-import { BUILTIN_RULES, REDACTION_MARKER, applyRules, marker, redactLines, redactTranscriptFile } from "./redact.js";
+import { parseLines, parseTranscriptFile } from "../parser.js";
+import { BUILTIN_RULES, REDACTION_MARKER, applyRules, marker, redactLines, redactTranscriptFile } from "../redact.js";
 
 function redactOne(text: string, extraPatterns?: string[]): string {
   const record = { type: "user", message: { role: "user", content: text } };

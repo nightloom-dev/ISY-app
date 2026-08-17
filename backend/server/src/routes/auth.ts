@@ -1,0 +1,165 @@
+import { randomUUID } from "node:crypto";
+import type { FastifyInstance } from "fastify";
+import { prisma } from "../db.js";
+import { createExpiringSet, generateToken, hashToken } from "../tokens.js";
+
+const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
+const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
+const USER_URL = "https://api.github.com/user";
+const USER_AGENT = "isy-server";
+const STATE_TTL_MS = 10 * 60 * 1000;
+
+const pendingStates = createExpiringSet(STATE_TTL_MS);
+
+interface OauthConfig {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+}
+
+function oauthConfig(): OauthConfig {
+  const clientId = process.env.GITHUB_OAUTH_CLIENT_ID;
+  const clientSecret = process.env.GITHUB_OAUTH_CLIENT_SECRET;
+  const baseUrl = process.env.PUBLIC_BASE_URL;
+  if (!clientId || !clientSecret || !baseUrl) {
+    throw new Error(
+      "GITHUB_OAUTH_CLIENT_ID, GITHUB_OAUTH_CLIENT_SECRET and PUBLIC_BASE_URL must be set",
+    );
+  }
+  return {
+    clientId,
+    clientSecret,
+    redirectUri: `${baseUrl.replace(/\/+$/, "")}/auth/github/callback`,
+  };
+}
+
+async function exchangeCode(code: string, config: OauthConfig): Promise<string> {
+  const response = await fetch(ACCESS_TOKEN_URL, {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/json",
+      "user-agent": USER_AGENT,
+    },
+    body: JSON.stringify({
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      redirect_uri: config.redirectUri,
+      code,
+    }),
+  });
+
+  const payload = (await response.json()) as {
+    access_token?: string;
+    error?: string;
+    error_description?: string;
+  };
+
+  if (!response.ok || !payload.access_token) {
+    throw new Error(payload.error_description ?? payload.error ?? "GitHub rejected the code");
+  }
+  return payload.access_token;
+}
+
+async function fetchGithubUser(accessToken: string): Promise<{ id: number; login: string }> {
+  const response = await fetch(USER_URL, {
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${accessToken}`,
+      "user-agent": USER_AGENT,
+    },
+  });
+
+  const payload = (await response.json()) as { id?: number; login?: string };
+  if (!response.ok || typeof payload.id !== "number" || typeof payload.login !== "string") {
+    throw new Error("could not read the GitHub profile");
+  }
+  return { id: payload.id, login: payload.login };
+}
+
+async function issueToken(userId: string): Promise<string> {
+  const token = generateToken();
+  await prisma.apiToken.create({ data: { userId, tokenHash: hashToken(token) } });
+  return token;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(
+    /[&<>"']/g,
+    (char) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char,
+  );
+}
+
+function successPage(login: string, token: string): string {
+  const command = `npx isy init --token ${token}`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISY — connected</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 42rem; margin: 4rem auto; padding: 0 1.5rem; }
+  code { background: #f4f4f5; border-radius: 4px; padding: .15em .4em; }
+  pre { background: #f4f4f5; border-radius: 8px; padding: 1rem; overflow-x: auto; }
+  .warn { color: #92400e; background: #fef3c7; border-radius: 8px; padding: 1rem; }
+</style>
+</head>
+<body>
+<h1>Connected as ${escapeHtml(login)}</h1>
+<p>Run this in your terminal to finish the setup:</p>
+<pre><code>${escapeHtml(command)}</code></pre>
+<p class="warn">This token is shown once and grants upload access to your account. Store it in
+<code>~/.isy/config.json</code> and nowhere else. Run <code>npx isy logout</code> to revoke it.</p>
+</body>
+</html>`;
+}
+
+export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/auth/github", async (_request, reply) => {
+    const config = oauthConfig();
+    const state = randomUUID();
+    pendingStates.issue(state);
+
+    const url = new URL(AUTHORIZE_URL);
+    url.searchParams.set("client_id", config.clientId);
+    url.searchParams.set("redirect_uri", config.redirectUri);
+    url.searchParams.set("state", state);
+    // No scopes: GET /user already returns the id and login we need.
+    url.searchParams.set("scope", "");
+
+    return reply.redirect(url.toString(), 302);
+  });
+
+  app.get<{ Querystring: { code?: string; state?: string; error_description?: string } }>(
+    "/auth/github/callback",
+    async (request, reply) => {
+      const { code, state } = request.query;
+      if (!code || !state) {
+        return reply.code(400).send({ error: "code and state are required" });
+      }
+      if (!pendingStates.consume(state)) {
+        return reply.code(400).send({ error: "state is unknown or expired, restart the sign-in" });
+      }
+
+      const config = oauthConfig();
+      const accessToken = await exchangeCode(code, config);
+      const githubUser = await fetchGithubUser(accessToken);
+
+      const user = await prisma.user.upsert({
+        where: { githubId: githubUser.id },
+        create: { githubId: githubUser.id, githubLogin: githubUser.login },
+        update: { githubLogin: githubUser.login },
+      });
+
+      const token = await issueToken(user.id);
+      request.log.info({ userId: user.id, login: user.githubLogin }, "issued api token");
+
+      return reply
+        .type("text/html; charset=utf-8")
+        .header("cache-control", "no-store")
+        .send(successPage(user.githubLogin, token));
+    },
+  );
+}

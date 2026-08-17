@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { readConfig, updateConfig, writeConfig } from "./config.js";
-import { collectStatus, formatStatus } from "./commands/status.js";
-import { findSessions, projectSlug, queueDir } from "./paths.js";
+import { readConfig, updateConfig, writeConfig } from "../config.js";
+import { collectStatus, formatStatus } from "../commands/status.js";
+import { findSessions, projectSlug, queueDir } from "../paths.js";
 
 let home: string;
 let claudeConfig: string;
