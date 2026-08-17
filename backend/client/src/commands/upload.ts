@@ -1,0 +1,184 @@
+import { DEFAULT_API_BASE_URL, buildTranscriptFields, uploadSession } from "../api.js";
+import type { ApiOptions, UploadPayload } from "../api.js";
+import { readConfig, updateConfig } from "../config.js";
+import { collectGitMetadata } from "../git.js";
+import type { GitMetadata } from "../git.js";
+import { logLine } from "../log.js";
+import { parseLines } from "../parser.js";
+import { latestSession, packageVersion } from "../paths.js";
+import { MAX_ATTEMPTS, abandon, drop, enqueue, isAbandoned, listPending, recordFailure } from "../queue.js";
+import { redactTranscriptFile } from "../redact.js";
+
+export const TOTAL_BUDGET_MS = 30_000;
+
+export interface HookInput {
+  session_id?: string;
+  transcript_path?: string;
+  cwd?: string;
+  hook_event_name?: string;
+}
+
+export interface UploadReport {
+  sent: number;
+  queued: number;
+  abandoned: number;
+  drained: number;
+  skipped?: string;
+}
+
+export async function readHookInput(
+  stream: NodeJS.ReadStream = process.stdin,
+): Promise<HookInput | undefined> {
+  if (stream.isTTY) return undefined;
+
+  const chunks: Buffer[] = [];
+  const guard = setTimeout(() => stream.destroy(), 2000);
+  try {
+    for await (const chunk of stream) chunks.push(chunk as Buffer);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(guard);
+  }
+
+  const text = Buffer.concat(chunks).toString("utf8").trim();
+  if (text.length === 0) return undefined;
+
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    return parsed as HookInput;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function buildPayload(
+  transcriptPath: string,
+  git: GitMetadata,
+  extraPatterns: readonly string[] | undefined,
+  fallbackSessionId: string,
+): Promise<UploadPayload> {
+  const { lines } = await redactTranscriptFile(transcriptPath, { extraPatterns });
+  const session = parseLines(lines);
+  const { contentHash, transcript } = await buildTranscriptFields(lines);
+  const now = new Date().toISOString();
+
+  return {
+    sessionId: session.sessionId ?? fallbackSessionId,
+    contentHash,
+    startedAt: session.meta.startedAt ?? now,
+    endedAt: session.meta.endedAt ?? now,
+    claudeVersion: session.meta.claudeVersion ?? "unknown",
+    isyVersion: await packageVersion(),
+    git,
+    transcript,
+  };
+}
+
+async function drainQueue(api: ApiOptions, deadline: number, report: UploadReport): Promise<void> {
+  for (const item of await listPending()) {
+    if (Date.now() >= deadline) return;
+
+    const outcome = await uploadSession(item.entry.payload, api);
+    if (outcome.status === "ok") {
+      await drop(item);
+      report.drained += 1;
+      continue;
+    }
+
+    if (outcome.status === "permanent") {
+      await abandon(item, outcome.error);
+      report.abandoned += 1;
+      logLine(`upload: abandoned queued session ${item.entry.sessionId}: ${outcome.error}`);
+      continue;
+    }
+
+    const result = await recordFailure(item, outcome.error);
+    if (result === "abandoned") {
+      report.abandoned += 1;
+      logLine(`upload: gave up on queued session ${item.entry.sessionId}: ${outcome.error}`);
+    }
+  }
+}
+
+export async function runUpload(
+  options: { silent: boolean },
+  cwd: string,
+): Promise<UploadReport> {
+  const report: UploadReport = { sent: 0, queued: 0, abandoned: 0, drained: 0 };
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
+
+  const config = await readConfig();
+  if (!config.token) {
+    report.skipped = "no token configured, run: isy init";
+    logLine(`upload: ${report.skipped}`);
+    return report;
+  }
+
+  const api: ApiOptions = {
+    baseUrl: config.apiBaseUrl ?? DEFAULT_API_BASE_URL,
+    token: config.token,
+  };
+
+  const hook = await readHookInput();
+  const workingDir = hook?.cwd ?? cwd;
+  const transcriptPath = hook?.transcript_path ?? (await latestSession(workingDir))?.path;
+
+  if (!transcriptPath) {
+    report.skipped = `no transcript found for ${workingDir}`;
+    logLine(`upload: ${report.skipped}`);
+    await drainQueue(api, deadline, report);
+    return report;
+  }
+
+  const git = await collectGitMetadata(workingDir);
+  if (!git.ok) {
+    report.skipped = `${workingDir} is not usable: ${git.reason}`;
+    logLine(`upload: ${report.skipped}`);
+    await drainQueue(api, deadline, report);
+    return report;
+  }
+
+  const payload = await buildPayload(
+    transcriptPath,
+    git.metadata,
+    config.extraRedactPatterns,
+    hook?.session_id ?? "unknown",
+  );
+
+  if (await isAbandoned(payload.sessionId, payload.contentHash)) {
+    report.skipped = `session ${payload.sessionId} was given up on after ${MAX_ATTEMPTS} attempts`;
+    logLine(`upload: ${report.skipped}`);
+    await drainQueue(api, deadline, report);
+    return report;
+  }
+
+  const outcome = await uploadSession(payload, api);
+  if (outcome.status === "ok") {
+    report.sent = 1;
+    await updateConfig({ lastUploadAt: new Date().toISOString() });
+  } else if (outcome.status === "retry") {
+    await enqueue(payload, outcome.error);
+    report.queued = 1;
+    logLine(`upload: queued ${payload.sessionId} for retry: ${outcome.error}`);
+  } else {
+    report.abandoned = 1;
+    logLine(`upload: dropped ${payload.sessionId}: ${outcome.error}`);
+  }
+
+  await drainQueue(api, deadline, report);
+  return report;
+}
+
+export function formatUploadReport(report: UploadReport): string {
+  if (report.skipped) return `isy: nothing uploaded (${report.skipped})`;
+
+  const parts: string[] = [];
+  if (report.sent > 0) parts.push("session uploaded");
+  if (report.queued > 0) parts.push("session queued for retry");
+  if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
+  if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
+
+  return parts.length > 0 ? `isy: ${parts.join(", ")}` : "isy: nothing to upload";
+}

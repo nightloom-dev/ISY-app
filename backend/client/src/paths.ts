@@ -33,9 +33,16 @@ export function queueDir(): string {
   return join(isyHome(), "queue");
 }
 
+export function claudeConfigDir(): string {
+  return process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
+}
+
 export function claudeProjectsDir(): string {
-  const configured = process.env.CLAUDE_CONFIG_DIR;
-  return configured ? join(configured, "projects") : join(homedir(), ".claude", "projects");
+  return join(claudeConfigDir(), "projects");
+}
+
+export function claudeSettingsPath(): string {
+  return join(claudeConfigDir(), "settings.json");
 }
 
 export function projectSlug(cwd: string): string {

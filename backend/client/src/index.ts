@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { runInit } from "./commands/init.js";
+import { runLogout } from "./commands/logout.js";
 import { runStatus } from "./commands/status.js";
+import { formatUploadReport, runUpload } from "./commands/upload.js";
 import { errorMessage, logLine } from "./log.js";
 
 const COMMANDS = new Set(["init", "status", "upload", "logout", "analyze"]);
-const USAGE = "Usage: isy <init|status|upload|logout|analyze> [--silent] [--json]";
+const USAGE = "Usage: isy <init|status|upload|logout|analyze> [--silent] [--json] [--token <token>]";
 
 const silentRequested = process.argv.includes("--silent");
 
@@ -21,6 +24,7 @@ function parse() {
       options: {
         silent: { type: "boolean", default: false },
         json: { type: "boolean", default: false },
+        token: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
       },
     });
@@ -29,12 +33,25 @@ function parse() {
   }
 }
 
-async function run(command: string, values: { json: boolean }): Promise<void> {
-  if (command === "status") {
-    await runStatus({ json: values.json }, process.cwd());
-    return;
+async function run(
+  command: string,
+  values: { json: boolean; silent: boolean; token?: string },
+): Promise<void> {
+  switch (command) {
+    case "status":
+      return runStatus({ json: values.json }, process.cwd());
+    case "init":
+      return runInit({ token: values.token });
+    case "logout":
+      return runLogout();
+    case "upload": {
+      const report = await runUpload({ silent: values.silent }, process.cwd());
+      if (!values.silent) console.log(formatUploadReport(report));
+      return;
+    }
+    default:
+      throw new Error("not implemented yet");
   }
-  throw new Error("not implemented yet");
 }
 
 const { values, positionals } = parse();
