@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { collectGitMetadata, normalizeRemote } from "./git.js";
+import { collectGitMetadata, normalizeRemote } from "../git.js";
 
 const run = promisify(execFile);
 

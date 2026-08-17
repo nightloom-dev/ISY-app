@@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { HOOK_COMMAND, installHook, isHookInstalled, removeHook } from "./hook.js";
+import { HOOK_COMMAND, installHook, isHookInstalled, removeHook } from "../hook.js";
 
 let configDir: string;
 const saved = process.env.CLAUDE_CONFIG_DIR;

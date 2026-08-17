@@ -8,12 +8,12 @@ import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
-import { buildTranscriptFields, uploadSession } from "./api.js";
-import type { UploadPayload } from "./api.js";
-import { writeConfig } from "./config.js";
-import { runUpload } from "./commands/upload.js";
-import { MAX_ATTEMPTS, enqueue, listPending, recordFailure } from "./queue.js";
-import { projectSlug, queueDir } from "./paths.js";
+import { buildTranscriptFields, uploadSession } from "../api.js";
+import type { UploadPayload } from "../api.js";
+import { writeConfig } from "../config.js";
+import { runUpload } from "../commands/upload.js";
+import { MAX_ATTEMPTS, enqueue, listPending, recordFailure } from "../queue.js";
+import { projectSlug, queueDir } from "../paths.js";
 
 const run = promisify(execFile);
 
