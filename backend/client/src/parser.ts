@@ -89,6 +89,9 @@ function buildToolResult(
 ): ToolResult {
   const detail = isObject(record.toolUseResult) ? record.toolUseResult : undefined;
   const fallback = typeof record.toolUseResult === "string" ? record.toolUseResult : "";
+  const file = detail && isObject(detail.file) ? detail.file : undefined;
+  const whole = file && file.startLine === 1 && file.numLines === file.totalLines;
+
   return {
     recordIndex,
     uuid: record.uuid,
@@ -97,6 +100,7 @@ function buildToolResult(
     text: blockText(block) || fallback,
     stdout: detail && typeof detail.stdout === "string" ? detail.stdout : undefined,
     stderr: detail && typeof detail.stderr === "string" ? detail.stderr : undefined,
+    fileContent: whole && typeof file.content === "string" ? file.content : undefined,
     interrupted: detail?.interrupted === true,
   };
 }
@@ -237,12 +241,18 @@ function pushLine(state: ParseState, line: string): void {
   pushBlocks(state, record, state.records.length - 1);
 }
 
-function buildMainPath(records: TranscriptRecord[]): Set<string> {
+function buildByUuid(records: TranscriptRecord[]): Map<string, TranscriptRecord> {
   const byUuid = new Map<string, TranscriptRecord>();
   for (const record of records) {
     if (typeof record.uuid === "string") byUuid.set(record.uuid, record);
   }
+  return byUuid;
+}
 
+function buildMainPath(
+  records: TranscriptRecord[],
+  byUuid: Map<string, TranscriptRecord>,
+): Set<string> {
   let tip: TranscriptRecord | undefined;
   for (let i = records.length - 1; i >= 0; i -= 1) {
     const record = records[i]!;
@@ -285,6 +295,8 @@ function finish(state: ParseState): ParsedSession {
     if (record.isSidechain === true) sidechainRecords += 1;
   }
 
+  const byUuid = buildByUuid(state.records);
+
   return {
     sessionId,
     records: state.records,
@@ -292,7 +304,8 @@ function finish(state: ParseState): ParsedSession {
     toolUses: state.toolUses,
     fileEdits: state.fileEdits,
     filesRead: state.filesRead,
-    mainPath: buildMainPath(state.records),
+    byUuid,
+    mainPath: buildMainPath(state.records, byUuid),
     meta: {
       cwd,
       gitBranch,
@@ -326,6 +339,24 @@ export async function parseTranscriptFile(filePath: string): Promise<ParsedSessi
 
 export function onMainPath(session: ParsedSession, uuid: string | undefined): boolean {
   return typeof uuid === "string" && session.mainPath.has(uuid);
+}
+
+export function onAbandonedBranch(session: ParsedSession, uuid: string | undefined): boolean {
+  if (typeof uuid !== "string" || session.mainPath.size === 0) return false;
+  if (session.mainPath.has(uuid)) return false;
+
+  const visited = new Set<string>();
+  let current = session.byUuid.get(uuid);
+
+  while (current && typeof current.uuid === "string" && !visited.has(current.uuid)) {
+    visited.add(current.uuid);
+    const parent = current.parentUuid;
+    if (typeof parent !== "string") return false;
+    if (session.mainPath.has(parent)) return true;
+    current = session.byUuid.get(parent);
+  }
+
+  return false;
 }
 
 export function hasSkips(skipped: SkipStats): boolean {

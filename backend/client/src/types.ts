@@ -39,7 +39,28 @@ export interface ToolResult {
   text: string;
   stdout?: string;
   stderr?: string;
+  fileContent?: string;
   interrupted: boolean;
+}
+
+export type SignalCategory =
+  | "abandoned_approach"
+  | "unverified_assumption"
+  | "known_gap"
+  | "test_modified_to_pass"
+  | "external_dependency";
+
+export interface Candidate {
+  category: SignalCategory;
+  sessionId?: string;
+  uuid?: string;
+  toolUseId?: string;
+  filePath?: string;
+  recordIndex: number;
+  startedAt?: string;
+  endedAt?: string;
+  weight: number;
+  detail: string;
 }
 
 export interface ToolUse {
@@ -93,6 +114,7 @@ export interface ParsedSession {
   toolUses: ToolUse[];
   fileEdits: Map<string, FileEdit[]>;
   filesRead: Set<string>;
+  byUuid: Map<string, TranscriptRecord>;
   mainPath: Set<string>;
   meta: SessionMeta;
   skipped: SkipStats;
