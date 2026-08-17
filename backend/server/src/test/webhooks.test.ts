@@ -10,11 +10,22 @@ function sign(body: Buffer, secret = SECRET): string {
   return `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 }
 
+const CREATED_AT = "2026-08-17T12:00:00Z";
+
+function pullRequest(overrides: Record<string, unknown> = {}): unknown {
+  return {
+    draft: false,
+    created_at: CREATED_AT,
+    head: { sha: HEAD_SHA, ref: "feat/api" },
+    ...overrides,
+  };
+}
+
 function event(overrides: Record<string, unknown> = {}): unknown {
   return {
     action: "opened",
     number: 42,
-    pull_request: { draft: false, head: { sha: HEAD_SHA } },
+    pull_request: pullRequest(),
     repository: { full_name: "acme/api" },
     installation: { id: 777 },
     ...overrides,
@@ -49,7 +60,7 @@ test("analyzePrJob keeps the four actions the analysis reacts to", () => {
 });
 
 test("analyzePrJob stays silent on drafts until they are marked ready", () => {
-  const draft = { pull_request: { draft: true, head: { sha: HEAD_SHA } } };
+  const draft = { pull_request: pullRequest({ draft: true }) };
 
   assert.equal(analyzePrJob(event({ ...draft, action: "opened" })), undefined);
   assert.equal(analyzePrJob(event({ ...draft, action: "synchronize" })), undefined);
@@ -62,12 +73,23 @@ test("analyzePrJob returns what the worker needs, and nothing when a field is mi
     prNumber: 42,
     prHeadSha: HEAD_SHA,
     installationId: 777,
+    branch: "feat/api",
+    prCreatedAt: CREATED_AT,
   });
 
   assert.equal(analyzePrJob(event({ installation: undefined })), undefined);
   assert.equal(analyzePrJob(event({ repository: {} })), undefined);
   assert.equal(analyzePrJob(event({ number: undefined })), undefined);
   assert.equal(analyzePrJob(event({ pull_request: { draft: false } })), undefined);
+  // The branch fallback has nothing to work with without these two.
+  assert.equal(
+    analyzePrJob(event({ pull_request: pullRequest({ created_at: undefined }) })),
+    undefined,
+  );
+  assert.equal(
+    analyzePrJob(event({ pull_request: pullRequest({ head: { sha: HEAD_SHA } }) })),
+    undefined,
+  );
   assert.equal(analyzePrJob({}), undefined);
   assert.equal(analyzePrJob(undefined), undefined);
 });

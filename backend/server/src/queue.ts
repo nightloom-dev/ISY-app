@@ -1,5 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import { prisma } from "./db.js";
+import { installationOctokit, prCommitShas } from "./github.js";
+import { matchSessions } from "./matching.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
 
 const ANALYZE_PR = "analyze_pr";
@@ -77,10 +79,57 @@ async function reclaimStale(log: FastifyBaseLogger): Promise<void> {
   if (count > 0) log.warn({ count }, "returned stale running jobs to the queue");
 }
 
+/**
+ * A PR nobody has a session for leaves a trace in the database and nothing in
+ * GitHub — silence is the product decision, not an error (§6.3).
+ * `stage` is the first of the three the cascade knows: none of them ran.
+ */
+async function recordSilent(payload: AnalyzePrPayload): Promise<void> {
+  await prisma.analysis.create({
+    data: {
+      repoFullName: payload.repoFullName,
+      prNumber: payload.prNumber,
+      prHeadSha: payload.prHeadSha,
+      sessionIds: [],
+      stage: "heuristics",
+      outcome: "silent",
+      signals: [],
+    },
+  });
+}
+
+async function analyzePr(payload: AnalyzePrPayload, log: FastifyBaseLogger): Promise<void> {
+  const octokit = await installationOctokit(payload.installationId);
+  const commitShas = await prCommitShas(octokit, payload.repoFullName, payload.prNumber);
+
+  const { sessions, matchedBy } = await matchSessions({
+    repoFullName: payload.repoFullName,
+    branch: payload.branch,
+    prCreatedAt: new Date(payload.prCreatedAt),
+    commitShas,
+  });
+
+  const context = {
+    repo: payload.repoFullName,
+    prNumber: payload.prNumber,
+    commits: commitShas.length,
+    sessions: sessions.length,
+    matchedBy,
+  };
+
+  if (sessions.length === 0) {
+    await recordSilent(payload);
+    log.info(context, "no sessions for this pull request, staying silent");
+    return;
+  }
+
+  // Day 5 runs the cascade (§7) over these sessions.
+  log.info(context, "matched sessions to the pull request");
+}
+
 async function handle(job: Job, log: FastifyBaseLogger): Promise<void> {
   if (job.kind !== ANALYZE_PR) throw new Error(`unknown job kind: ${job.kind}`);
-  // Day 4 replaces this: match sessions to the PR (§6.3), then run the cascade (§7).
-  log.info({ jobId: job.id, payload: job.payload }, "analyze_pr is not implemented yet");
+  await analyzePr(job.payload as AnalyzePrPayload, log);
 }
 
 async function runJob(job: Job, log: FastifyBaseLogger): Promise<void> {
