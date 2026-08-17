@@ -1,0 +1,217 @@
+// Named, not default: the CJS build of Ajv has no callable default under ESM.
+import { Ajv } from "ajv";
+import type { Stage0Result } from "isy/stage0";
+import type { ParsedSession, SignalCategory } from "isy/types";
+import type { JSONSchema, LlmProvider, LlmResponse } from "./llm.js";
+
+const CATEGORIES: SignalCategory[] = [
+  "abandoned_approach",
+  "unverified_assumption",
+  "known_gap",
+  "test_modified_to_pass",
+  "external_dependency",
+];
+
+/**
+ * Caps on the compressed session view (§7.3). Thinking blocks dominate the
+ * volume, so they get an explicit budget and everything else a plain cap.
+ *
+ * ponytail: the numbers are guesses. §12 sets the honest ones once a corpus of
+ * real sessions exists — until then a long session loses its oldest thinking.
+ */
+export const MAX_THINKING_CHARS = 40_000;
+export const MAX_THINKING_BLOCK_CHARS = 2_000;
+export const MAX_TOOLS_PER_SESSION = 300;
+export const MAX_CANDIDATES_PER_SESSION = 100;
+const TRIAGE_MAX_TOKENS = 600;
+
+export interface TriageResponse {
+  worth_deep_analysis: boolean;
+  reason: string;
+  likely_categories: SignalCategory[];
+}
+
+export const TRIAGE_SCHEMA: JSONSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["worth_deep_analysis", "reason", "likely_categories"],
+  properties: {
+    worth_deep_analysis: { type: "boolean" },
+    reason: { type: "string", maxLength: 500 },
+    likely_categories: {
+      type: "array",
+      maxItems: CATEGORIES.length,
+      items: { type: "string", enum: CATEGORIES },
+    },
+  },
+};
+
+const TRIAGE_SYSTEM_PROMPT = `You triage coding-agent sessions attached to a pull request.
+A later, expensive stage reads the full transcripts and the PR diff. Your only job is to
+decide whether that expensive stage is justified for this pull request.
+
+You are given, per session: counters, the candidates a deterministic detector already
+found, the agent's thinking blocks, and tool-call metadata (name, file, result size).
+You never see tool results, file contents or command output.
+
+Signal categories:
+- abandoned_approach: the agent built something, then reverted it after errors or dead ends.
+- unverified_assumption: the agent concluded something about the system without checking it.
+- known_gap: the agent noted a scenario it did not cover.
+- test_modified_to_pass: a test was weakened so CI would go green.
+- external_dependency: a new library or package was added.
+
+Answer with JSON only, matching the schema. Rules:
+1. Be conservative. If you are unsure, answer worth_deep_analysis: false. A missed signal
+   costs less than a noisy comment on someone's pull request.
+2. Detector candidates are hints, not conclusions. Candidates that look like routine work
+   (a dependency the task obviously required, a test edited alongside the feature it covers)
+   do not justify deep analysis on their own.
+3. "reason" is one sentence, in your own words. Never quote the developer's prompts or the
+   agent's thinking verbatim — paraphrase.
+4. "likely_categories" lists only categories you actually expect the deep stage to confirm.
+   An empty list is fine.`;
+
+interface TriageTool {
+  name: string;
+  file?: string;
+  resultBytes: number;
+  isError?: true;
+}
+
+interface TriageSession {
+  sessionId?: string;
+  assistantRecords: number;
+  editToolUses: number;
+  thinkingBlocks: number;
+  eligible: boolean;
+  reason?: string;
+  candidates: {
+    category: SignalCategory;
+    filePath?: string;
+    weight: number;
+    detail: string;
+  }[];
+  candidatesOmitted?: number;
+  thinking: string[];
+  thinkingOmitted?: number;
+  tools: TriageTool[];
+  toolsOmitted?: number;
+}
+
+export interface TriageInput {
+  sessions: TriageSession[];
+}
+
+export interface Stage0Session {
+  session: ParsedSession;
+  stage0: Stage0Result;
+}
+
+function toolFile(input: Record<string, unknown>): string | undefined {
+  for (const key of ["file_path", "notebook_path", "path", "pattern"]) {
+    const value = input[key];
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+function truncate(text: string, limit: number): string {
+  return text.length <= limit ? text : `${text.slice(0, limit)}…[truncated]`;
+}
+
+/**
+ * The compressed view stage 1 runs on (§7.3): candidates, thinking and tool
+ * metadata. Tool result bodies stay out — that is the whole point of the stage,
+ * and `stage1.test.ts` guards it.
+ */
+export function buildTriageInput(sessions: readonly Stage0Session[]): TriageInput {
+  let thinkingBudget = MAX_THINKING_CHARS;
+
+  return {
+    sessions: sessions.map(({ session, stage0 }) => {
+      const thinking: string[] = [];
+      let thinkingOmitted = 0;
+
+      for (const block of session.blocks) {
+        if (block.type !== "thinking" || !block.text) continue;
+        const text = truncate(block.text, MAX_THINKING_BLOCK_CHARS);
+        if (text.length > thinkingBudget) {
+          thinkingOmitted += 1;
+          continue;
+        }
+        thinkingBudget -= text.length;
+        thinking.push(text);
+      }
+
+      const tools = session.toolUses.slice(0, MAX_TOOLS_PER_SESSION).map((use) => {
+        const tool: TriageTool = {
+          name: use.name,
+          file: toolFile(use.input),
+          resultBytes: use.result?.text.length ?? 0,
+        };
+        if (use.result?.isError) tool.isError = true;
+        return tool;
+      });
+
+      const candidates = stage0.candidates
+        .slice(0, MAX_CANDIDATES_PER_SESSION)
+        .map(({ category, filePath, weight, detail }) => ({
+          category,
+          filePath,
+          weight,
+          detail,
+        }));
+
+      return {
+        sessionId: session.sessionId,
+        assistantRecords: session.meta.assistantRecords,
+        editToolUses: session.meta.editToolUses,
+        thinkingBlocks: session.meta.thinkingBlocks,
+        eligible: stage0.eligible,
+        reason: stage0.reason,
+        candidates,
+        candidatesOmitted: omitted(stage0.candidates.length, candidates.length),
+        thinking,
+        thinkingOmitted: thinkingOmitted || undefined,
+        tools,
+        toolsOmitted: omitted(session.toolUses.length, tools.length),
+      };
+    }),
+  };
+}
+
+function omitted(total: number, kept: number): number | undefined {
+  return total > kept ? total - kept : undefined;
+}
+
+const ajv = new Ajv({ allErrors: true });
+const validateTriage = ajv.compile<TriageResponse>(TRIAGE_SCHEMA);
+
+/** Throws on anything the schema rejects: the queue retries the whole job (§5.2). */
+export function parseTriageResponse(json: unknown): TriageResponse {
+  if (!validateTriage(json)) {
+    throw new Error(`triage response does not match the schema: ${ajv.errorsText(validateTriage.errors)}`);
+  }
+  return json;
+}
+
+export function triageModel(): string {
+  return process.env.ISY_MODEL_TRIAGE ?? "deepseek-v4-flash";
+}
+
+export async function runStage1(
+  input: TriageInput,
+  provider: LlmProvider,
+): Promise<{ triage: TriageResponse; usage: LlmResponse }> {
+  const usage = await provider.complete({
+    model: triageModel(),
+    system: TRIAGE_SYSTEM_PROMPT,
+    user: JSON.stringify(input),
+    responseSchema: TRIAGE_SCHEMA,
+    maxTokens: TRIAGE_MAX_TOKENS,
+    schemaName: "isy_triage",
+  });
+
+  return { triage: parseTriageResponse(usage.json), usage };
+}

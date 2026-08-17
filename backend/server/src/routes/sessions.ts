@@ -1,7 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../db.js";
+import { storeTranscript } from "../storage.js";
 import { bearerToken, createRateLimiter, hashToken } from "../tokens.js";
 
 export const MAX_BODY_BYTES = 50 * 1024 * 1024;
@@ -67,28 +66,6 @@ async function rateLimit(request: FastifyRequest, reply: FastifyReply): Promise<
       .header("retry-after", "3600")
       .send({ error: `rate limit is ${RATE_LIMIT_PER_HOUR} uploads per hour` });
   }
-}
-
-function dataDir(): string {
-  return resolve(process.env.ISY_DATA_DIR ?? "data");
-}
-
-/**
- * ponytail: writes to the local disk (a PaaS volume). §5.3 wants S3-compatible
- * storage — swap the body of this function once a bucket exists, `rawPath` is
- * already the only thing the database knows about.
- */
-async function storeTranscript(
-  userId: string,
-  claudeSessionId: string,
-  digest: string,
-  raw: Buffer,
-): Promise<string> {
-  const dir = join(dataDir(), "sessions", userId);
-  await mkdir(dir, { recursive: true });
-  const path = join(dir, `${claudeSessionId}-${digest}.jsonl.gz`);
-  await writeFile(path, raw);
-  return path;
 }
 
 const sessionBodySchema = {

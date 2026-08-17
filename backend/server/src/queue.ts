@@ -1,6 +1,9 @@
 import type { FastifyBaseLogger } from "fastify";
+import { CascadeError, runCascade } from "./cascade.js";
+import type { CascadeResult } from "./cascade.js";
 import { prisma } from "./db.js";
 import { installationOctokit, prCommitShas } from "./github.js";
+import { deepseekProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
 
@@ -80,25 +83,39 @@ async function reclaimStale(log: FastifyBaseLogger): Promise<void> {
 }
 
 /**
- * A PR nobody has a session for leaves a trace in the database and nothing in
+ * Every run of the cascade leaves one row, whatever it decided (§5.1). A PR
+ * nobody has a session for leaves a trace in the database and nothing in
  * GitHub — silence is the product decision, not an error (§6.3).
- * `stage` is the first of the three the cascade knows: none of them ran.
  */
-async function recordSilent(payload: AnalyzePrPayload): Promise<void> {
+async function recordAnalysis(
+  payload: AnalyzePrPayload,
+  result: Pick<CascadeResult, "stage" | "sessionIds"> & Partial<CascadeResult>,
+  outcome: "silent" | "published" | "error",
+  error?: string,
+): Promise<void> {
   await prisma.analysis.create({
     data: {
       repoFullName: payload.repoFullName,
       prNumber: payload.prNumber,
       prHeadSha: payload.prHeadSha,
-      sessionIds: [],
-      stage: "heuristics",
-      outcome: "silent",
+      sessionIds: result.sessionIds,
+      stage: result.stage,
+      outcome,
       signals: [],
+      tokensIn: result.tokensIn,
+      tokensOut: result.tokensOut,
+      costUsd: result.costUsd,
+      durationMs: result.durationMs,
+      error,
     },
   });
 }
 
-async function analyzePr(payload: AnalyzePrPayload, log: FastifyBaseLogger): Promise<void> {
+async function analyzePr(
+  payload: AnalyzePrPayload,
+  attempts: number,
+  log: FastifyBaseLogger,
+): Promise<void> {
   const octokit = await installationOctokit(payload.installationId);
   const commitShas = await prCommitShas(octokit, payload.repoFullName, payload.prNumber);
 
@@ -118,18 +135,30 @@ async function analyzePr(payload: AnalyzePrPayload, log: FastifyBaseLogger): Pro
   };
 
   if (sessions.length === 0) {
-    await recordSilent(payload);
+    await recordAnalysis(payload, { stage: "heuristics", sessionIds: [] }, "silent");
     log.info(context, "no sessions for this pull request, staying silent");
     return;
   }
 
-  // Day 5 runs the cascade (§7) over these sessions.
   log.info(context, "matched sessions to the pull request");
+
+  try {
+    const result = await runCascade(sessions, deepseekProvider(), log);
+    await recordAnalysis(payload, result, result.outcome);
+  } catch (cause) {
+    // Only the last attempt is worth a row: earlier ones are still going to run.
+    if (retryDelayMs(attempts) === undefined) {
+      const stage = cause instanceof CascadeError ? cause.stage : "heuristics";
+      const message = cause instanceof Error ? cause.message : String(cause);
+      await recordAnalysis(payload, { stage, sessionIds: [] }, "error", message);
+    }
+    throw cause;
+  }
 }
 
 async function handle(job: Job, log: FastifyBaseLogger): Promise<void> {
   if (job.kind !== ANALYZE_PR) throw new Error(`unknown job kind: ${job.kind}`);
-  await analyzePr(job.payload as AnalyzePrPayload, log);
+  await analyzePr(job.payload as AnalyzePrPayload, job.attempts, log);
 }
 
 async function runJob(job: Job, log: FastifyBaseLogger): Promise<void> {
