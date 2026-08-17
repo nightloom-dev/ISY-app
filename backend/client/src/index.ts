@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { runAnalyze } from "./commands/analyze.js";
 import { runInit } from "./commands/init.js";
 import { runLogout } from "./commands/logout.js";
 import { runStatus } from "./commands/status.js";
@@ -7,7 +8,9 @@ import { formatUploadReport, runUpload } from "./commands/upload.js";
 import { errorMessage, logLine } from "./log.js";
 
 const COMMANDS = new Set(["init", "status", "upload", "logout", "analyze"]);
-const USAGE = "Usage: isy <init|status|upload|logout|analyze> [--silent] [--json] [--token <token>]";
+const USAGE =
+  "Usage: isy <init|status|upload|logout> [--silent] [--json] [--token <token>]\n" +
+  "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]";
 
 const silentRequested = process.argv.includes("--silent");
 
@@ -25,6 +28,7 @@ function parse() {
         silent: { type: "boolean", default: false },
         json: { type: "boolean", default: false },
         token: { type: "string" },
+        stage: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
       },
     });
@@ -35,7 +39,8 @@ function parse() {
 
 async function run(
   command: string,
-  values: { json: boolean; silent: boolean; token?: string },
+  values: { json: boolean; silent: boolean; token?: string; stage?: string },
+  positionals: string[],
 ): Promise<void> {
   switch (command) {
     case "status":
@@ -49,6 +54,8 @@ async function run(
       if (!values.silent) console.log(formatUploadReport(report));
       return;
     }
+    case "analyze":
+      return runAnalyze({ files: positionals.slice(1), stage: values.stage, json: values.json });
     default:
       throw new Error("not implemented yet");
   }
@@ -68,7 +75,7 @@ if (!COMMANDS.has(command)) {
 }
 
 try {
-  await run(command, values);
+  await run(command, values, positionals);
 } catch (error) {
   fail(`${command}: ${errorMessage(error)}`, silent);
 }

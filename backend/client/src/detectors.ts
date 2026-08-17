@@ -140,12 +140,12 @@ function trackContent(session: ParsedSession): Candidate[] {
     return existing;
   };
 
-  const record = (file: FileState, filePath: string, use: ToolUse): void => {
+  const record = (file: FileState, filePath: string, use: ToolUse, isEdit: boolean): void => {
     if (file.content === undefined) return;
     const key = digest(file.content);
     const firstSeen = file.seen.get(key);
 
-    if (firstSeen !== undefined && file.edited && firstSeen < use.recordIndex) {
+    if (isEdit && firstSeen !== undefined && file.edited && firstSeen < use.recordIndex) {
       candidates.push({
         category: "abandoned_approach",
         sessionId: session.sessionId,
@@ -173,14 +173,14 @@ function trackContent(session: ParsedSession): Candidate[] {
 
     if (use.name === "Read" && typeof use.result?.fileContent === "string") {
       file.content = use.result.fileContent;
-      record(file, filePath, use);
+      record(file, filePath, use, false);
       continue;
     }
 
     if (use.name === "Write" && typeof use.input.content === "string") {
       file.content = use.input.content;
       file.edited = true;
-      record(file, filePath, use);
+      record(file, filePath, use, true);
       continue;
     }
 
@@ -201,7 +201,7 @@ function trackContent(session: ParsedSession): Candidate[] {
         file.content = applyEdit(file.content, from, to, use.input.replace_all === true);
       }
 
-      record(file, filePath, use);
+      record(file, filePath, use, true);
     }
   }
 
@@ -347,4 +347,228 @@ export function detectAbandonedApproach(session: ParsedSession): Candidate[] {
     ...detectGitReverts(session),
     ...detectAbandonedBranches(session),
   ]);
+}
+
+const MANIFESTS = new Set([
+  "package.json",
+  "Cargo.toml",
+  "pyproject.toml",
+  "requirements.txt",
+  "go.mod",
+  "Gemfile",
+  "composer.json",
+  "pom.xml",
+  "build.gradle",
+]);
+
+const VERSION_VALUE = /^(\*|latest|workspace:|file:|github:|npm:|link:|[\^~>=<]*\d)/;
+const SHELL_BREAK = /^(&&|\|\||;|\||>|>>|<)$/;
+const REDIRECTION = /^\d*[<>]|^&/;
+
+const NOT_A_DEPENDENCY = new Set([
+  "version",
+  "packageManager",
+  "node",
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "php",
+]);
+
+const VALUE_FLAGS = new Set([
+  "--features",
+  "-F",
+  "--registry",
+  "--tag",
+  "--prefix",
+  "--index-url",
+  "--extra-index-url",
+  "-i",
+  "--python",
+  "--target",
+  "--rename",
+]);
+
+const INSTALL_COMMANDS: { pattern: RegExp; manager: string }[] = [
+  { pattern: /\bnpm\s+(?:install|i|add)\b/, manager: "npm" },
+  { pattern: /\bpnpm\s+(?:add|install)\b/, manager: "pnpm" },
+  { pattern: /\byarn\s+add\b/, manager: "yarn" },
+  { pattern: /\bcargo\s+add\b/, manager: "cargo" },
+  { pattern: /\bpip3?\s+install\b/, manager: "pip" },
+  { pattern: /\bpoetry\s+add\b/, manager: "poetry" },
+  { pattern: /\bgo\s+get\b/, manager: "go" },
+  { pattern: /\buv\s+(?:add|pip\s+install)\b/, manager: "uv" },
+];
+
+export function isManifest(filePath: string): boolean {
+  return MANIFESTS.has(basename(filePath));
+}
+
+function jsonDependencies(text: string): Set<string> {
+  const names = new Set<string>();
+  for (const match of text.matchAll(/"([@A-Za-z0-9._/-]+)"\s*:\s*"([^"]*)"/g)) {
+    const [, name, value] = match;
+    if (!name || !value) continue;
+    if (NOT_A_DEPENDENCY.has(name)) continue;
+    if (VERSION_VALUE.test(value)) names.add(name);
+  }
+  return names;
+}
+
+function otherDependencies(text: string): Set<string> {
+  const names = new Set<string>();
+  const patterns = [
+    /^\s*([A-Za-z0-9._-]+)\s*=\s*[{"']/gm,
+    /^\s*([A-Za-z0-9._-]+)\s*(?:==|>=|<=|~=|!=)/gm,
+    /^\s*gem\s+["']([^"']+)["']/gm,
+    /<artifactId>([^<]+)<\/artifactId>/g,
+    /^\s*(?:require\s+)?([a-z0-9.-]+\.[a-z]{2,}\/[^\s]+)\s+v[0-9]/gm,
+    /(?:implementation|api|testImplementation)\s+["']([^"':]+:[^"':]+)/g,
+  ];
+
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      if (match[1]) names.add(match[1]);
+    }
+  }
+  return names;
+}
+
+export function addedDependencies(
+  filePath: string,
+  oldString: string,
+  newString: string,
+): string[] {
+  const extract = basename(filePath) === "package.json" || basename(filePath) === "composer.json"
+    ? jsonDependencies
+    : (text: string) => new Set([...jsonDependencies(text), ...otherDependencies(text)]);
+
+  const before = extract(oldString);
+  return [...extract(newString)].filter((name) => !before.has(name)).sort();
+}
+
+function packagesInSegment(segment: string, afterIndex: number): string[] | undefined {
+  const packages: string[] = [];
+  let skipNext = false;
+
+  for (const token of segment.slice(afterIndex).trim().split(/\s+/)) {
+    if (token.length === 0) continue;
+    if (SHELL_BREAK.test(token) || REDIRECTION.test(token)) break;
+
+    if (skipNext) {
+      skipNext = false;
+      continue;
+    }
+    if (token === "-r" || token === "--requirement" || token === "-e" || token === "--editable") {
+      return undefined;
+    }
+    if (token.startsWith("-")) {
+      if (VALUE_FLAGS.has(token)) skipNext = true;
+      continue;
+    }
+
+    const cleaned = token.replace(/["']/g, "");
+    const trimmed = cleaned.replace(/[.,;:]+$/, "");
+    if (trimmed.length > 0) packages.push(trimmed);
+    if (trimmed !== cleaned) break;
+  }
+
+  return packages.length > 0 ? packages : undefined;
+}
+
+export function installedPackages(command: string): { manager: string; packages: string[] } | undefined {
+  for (const segment of command.split(/\n|;|&&|\|\||\||&/)) {
+    for (const { pattern, manager } of INSTALL_COMMANDS) {
+      const match = pattern.exec(segment);
+      if (!match) continue;
+
+      const packages = packagesInSegment(segment, match.index + match[0].length);
+      if (packages) return { manager, packages };
+    }
+  }
+  return undefined;
+}
+
+export function detectExternalDependency(session: ParsedSession): Candidate[] {
+  const candidates: Candidate[] = [];
+
+  for (const [filePath, edits] of session.fileEdits) {
+    if (!isManifest(filePath)) continue;
+
+    for (const edit of edits) {
+      const added = addedDependencies(filePath, edit.oldString ?? "", edit.newString ?? edit.content ?? "");
+      if (added.length === 0) continue;
+
+      candidates.push({
+        category: "external_dependency",
+        sessionId: session.sessionId,
+        uuid: edit.uuid,
+        toolUseId: edit.toolUseId,
+        filePath,
+        recordIndex: edit.recordIndex,
+        startedAt: edit.timestamp,
+        endedAt: edit.timestamp,
+        weight: 0.7,
+        detail: `added to ${basename(filePath)}: ${added.join(", ")}`,
+      });
+    }
+  }
+
+  for (const use of session.toolUses) {
+    if (use.name !== "Bash") continue;
+    const command = typeof use.input.command === "string" ? use.input.command : undefined;
+    if (!command) continue;
+
+    const installed = installedPackages(command);
+    if (!installed) continue;
+
+    candidates.push({
+      category: "external_dependency",
+      sessionId: session.sessionId,
+      uuid: use.uuid,
+      toolUseId: use.id,
+      recordIndex: use.recordIndex,
+      startedAt: use.timestamp,
+      endedAt: use.timestamp,
+      weight: 0.7,
+      detail: `installed with ${installed.manager}: ${installed.packages.join(", ")}`,
+    });
+  }
+
+  return dedupe(candidates);
+}
+
+function wasLookedUp(session: ParsedSession, filePath: string): boolean {
+  for (const known of session.filesRead) {
+    if (known === filePath) return true;
+    if (filePath.startsWith(known.endsWith("/") ? known : `${known}/`)) return true;
+  }
+  return false;
+}
+
+export function detectUnverifiedAssumption(session: ParsedSession): Candidate[] {
+  const candidates: Candidate[] = [];
+
+  for (const [filePath, edits] of session.fileEdits) {
+    const first = edits[0];
+    if (!first) continue;
+    if (first.tool !== "Edit" && first.tool !== "MultiEdit") continue;
+    if (wasLookedUp(session, filePath)) continue;
+
+    candidates.push({
+      category: "unverified_assumption",
+      sessionId: session.sessionId,
+      uuid: first.uuid,
+      toolUseId: first.toolUseId,
+      filePath,
+      recordIndex: first.recordIndex,
+      startedAt: first.timestamp,
+      endedAt: edits[edits.length - 1]?.timestamp,
+      weight: 0.35,
+      detail: "file was edited without ever being read or searched in this session",
+    });
+  }
+
+  return candidates;
 }

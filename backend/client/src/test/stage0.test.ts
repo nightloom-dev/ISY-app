@@ -214,6 +214,27 @@ test("does not flag a file that only moves forward", () => {
   assert.deepEqual(detectAbandonedApproach(session), []);
 });
 
+test("does not treat re-reading a file after editing it as a revert", () => {
+  const session = padded([
+    assistant("r1", "pad19", [{ type: "tool_use", id: "t0", name: "Read", input: { file_path: "/r/a.ts" } }]),
+    result("rr1", "r1", "t0", {
+      toolUseResult: { file: { filePath: "/r/a.ts", content: "const a = 1;\n", numLines: 1, startLine: 1, totalLines: 1 } },
+    }),
+    assistant("e1", "rr1", [
+      { type: "tool_use", id: "t1", name: "Edit", input: { file_path: "/r/a.ts", old_string: "const a = 1;", new_string: "const a = 2;" } },
+    ]),
+    assistant("r2", "e1", [{ type: "tool_use", id: "t2", name: "Read", input: { file_path: "/r/a.ts" } }]),
+    result("rr2", "r2", "t2", {
+      toolUseResult: { file: { filePath: "/r/a.ts", content: "const a = 2;\n", numLines: 1, startLine: 1, totalLines: 1 } },
+    }),
+  ]);
+
+  assert.deepEqual(
+    detectAbandonedApproach(session).filter((c) => c.detail.includes("returned to a state")),
+    [],
+  );
+});
+
 test("treats a repeated read with no edits between as unremarkable", () => {
   const session = padded([
     assistant("r1", "pad19", [{ type: "tool_use", id: "t0", name: "Read", input: { file_path: "/r/a.ts" } }]),
@@ -326,10 +347,10 @@ test("stage 0 returns both categories sorted by position in the session", () => 
 
   const result = runStage0(session);
   assert.equal(result.eligible, true);
-  assert.deepEqual(
-    [...new Set(result.candidates.map((candidate) => candidate.category))].sort(),
-    ["abandoned_approach", "test_modified_to_pass"],
-  );
+
+  const categories = new Set(result.candidates.map((candidate) => candidate.category));
+  assert.ok(categories.has("abandoned_approach"));
+  assert.ok(categories.has("test_modified_to_pass"));
 
   const indices = result.candidates.map((candidate) => candidate.recordIndex);
   assert.deepEqual(indices, [...indices].sort((a, b) => a - b));
