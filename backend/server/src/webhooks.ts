@@ -15,6 +15,10 @@ export interface AnalyzePrPayload {
   prNumber: number;
   prHeadSha: string;
   installationId: number;
+  /** Head branch, for the fallback when no SHA matches (§6.3). */
+  branch: string;
+  /** ISO string: the payload is stored as JSON, which has no date type. */
+  prCreatedAt: string;
 }
 
 /** Checks `X-Hub-Signature-256` against the raw body (§6.2). */
@@ -30,7 +34,11 @@ export function verifySignature(secret: string, body: Buffer, header: string | u
 interface PullRequestEvent {
   action?: string;
   number?: number;
-  pull_request?: { draft?: boolean; head?: { sha?: string } };
+  pull_request?: {
+    draft?: boolean;
+    created_at?: string;
+    head?: { sha?: string; ref?: string };
+  };
   repository?: { full_name?: string };
   installation?: { id?: number };
 }
@@ -54,15 +62,20 @@ export function analyzePrJob(event: unknown): AnalyzePrPayload | undefined {
 
   const repoFullName = repository?.full_name;
   const prHeadSha = pullRequest?.head?.sha;
+  // Both come with the event, which saves the worker a GET /pulls/{n} (§6.3).
+  const branch = pullRequest?.head?.ref;
+  const prCreatedAt = pullRequest?.created_at;
   const installationId = installation?.id;
   if (
     !repoFullName ||
     !prHeadSha ||
+    !branch ||
+    !prCreatedAt ||
     typeof number !== "number" ||
     typeof installationId !== "number"
   ) {
     return undefined;
   }
 
-  return { repoFullName, prNumber: number, prHeadSha, installationId };
+  return { repoFullName, prNumber: number, prHeadSha, installationId, branch, prCreatedAt };
 }
