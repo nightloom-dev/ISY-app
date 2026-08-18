@@ -5,12 +5,13 @@ import { runCheck } from "./commands/check.js";
 import { runInit } from "./commands/init.js";
 import { runLogout } from "./commands/logout.js";
 import { runStatus } from "./commands/status.js";
-import { formatUploadReport, runUpload } from "./commands/upload.js";
+import { formatUploadAlert, formatUploadReport, runUpload } from "./commands/upload.js";
 import { errorMessage, logLine } from "./log.js";
 
 const COMMANDS = new Set(["init", "status", "check", "upload", "logout", "analyze"]);
 const USAGE =
-  "Usage: isy <init|status|upload|logout> [--silent] [--json] [--token <token>]\n" +
+  "Usage: isy <init|status|logout> [--silent] [--json] [--token <token>]\n" +
+  "       isy upload [--silent] [--hook]\n" +
   "       isy check [--ping] [--json] [--hook]\n" +
   "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]\n" +
   "                   [--expect <dir>] [--update]";
@@ -69,6 +70,18 @@ async function run(
     case "logout":
       return runLogout();
     case "upload": {
+      // A SessionEnd hook must not break the session it reports on (§4.2).
+      if (values.hook) {
+        try {
+          const report = await runUpload({ silent: true }, process.cwd());
+          const alert = formatUploadAlert(report);
+          if (alert) console.log(JSON.stringify({ systemMessage: alert }));
+        } catch {
+          return;
+        }
+        return;
+      }
+
       const report = await runUpload({ silent: values.silent }, process.cwd());
       if (!values.silent) console.log(formatUploadReport(report));
       return;

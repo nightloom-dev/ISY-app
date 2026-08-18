@@ -21,7 +21,7 @@ export interface UploadPayload {
 }
 
 export type UploadOutcome =
-  | { status: "ok" }
+  | { status: "ok"; sessionId?: string; deduplicated?: boolean }
   | { status: "retry"; error: string }
   | { status: "permanent"; error: string };
 
@@ -40,8 +40,26 @@ export async function buildTranscriptFields(
   return { contentHash, transcript };
 }
 
+function accepted(body: string): UploadOutcome {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return { status: "ok" };
+  }
+
+  if (typeof parsed !== "object" || parsed === null) return { status: "ok" };
+  const record = parsed as { id?: unknown; deduplicated?: unknown };
+
+  return {
+    status: "ok",
+    sessionId: typeof record.id === "string" ? record.id : undefined,
+    deduplicated: record.deduplicated === true,
+  };
+}
+
 function classify(status: number, body: string): UploadOutcome {
-  if (status >= 200 && status < 300) return { status: "ok" };
+  if (status >= 200 && status < 300) return accepted(body);
   if (status === 401 || status === 403) {
     return { status: "permanent", error: `authentication rejected (${status}), run: isy init` };
   }

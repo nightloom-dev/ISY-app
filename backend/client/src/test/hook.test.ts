@@ -156,3 +156,24 @@ test("removes both hooks and leaves settings.json clean", async () => {
   assert.equal(result.model, "opus");
   assert.equal(result.hooks, undefined);
 });
+
+test("replaces the hook an older isy wrote instead of stacking a second one", async () => {
+  await writeSettings({
+    hooks: { SessionEnd: [{ hooks: [{ type: "command", command: "npx isy upload --silent" }] }] },
+  });
+
+  assert.equal(await installHook(), "installed");
+  const hooks = (await settings()).hooks as Record<string, { hooks: { command: string }[] }[]>;
+
+  assert.equal(hooks.SessionEnd?.length, 1);
+  assert.equal(hooks.SessionEnd?.[0]?.hooks[0]?.command, HOOK_COMMAND);
+});
+
+test("removes a hook left behind by an older isy", async () => {
+  await writeSettings({
+    hooks: { SessionEnd: [{ hooks: [{ type: "command", command: "npx isy upload --silent" }] }] },
+  });
+
+  assert.equal(await removeHook(), "removed");
+  assert.equal((await settings()).hooks, undefined);
+});

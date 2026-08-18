@@ -23,6 +23,7 @@ export interface UploadReport {
   queued: number;
   abandoned: number;
   drained: number;
+  deduplicated: boolean;
   skipped?: string;
 }
 
@@ -106,7 +107,13 @@ export async function runUpload(
   options: { silent: boolean },
   cwd: string,
 ): Promise<UploadReport> {
-  const report: UploadReport = { sent: 0, queued: 0, abandoned: 0, drained: 0 };
+  const report: UploadReport = {
+    sent: 0,
+    queued: 0,
+    abandoned: 0,
+    drained: 0,
+    deduplicated: false,
+  };
   const deadline = Date.now() + TOTAL_BUDGET_MS;
 
   const config = await readConfig();
@@ -157,6 +164,7 @@ export async function runUpload(
   const outcome = await uploadSession(payload, api);
   if (outcome.status === "ok") {
     report.sent = 1;
+    report.deduplicated = outcome.deduplicated === true;
     await updateConfig({ lastUploadAt: new Date().toISOString() });
   } else if (outcome.status === "retry") {
     await enqueue(payload, outcome.error);
@@ -181,4 +189,25 @@ export function formatUploadReport(report: UploadReport): string {
   if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
 
   return parts.length > 0 ? `isy: ${parts.join(", ")}` : "isy: nothing to upload";
+}
+
+// The client never sees the analysis itself: a job is created when a pull request
+// webhook matches this session by commit SHA (§6.3), which can be minutes later or
+// never. The alert says what actually happened, not what we hope happens next.
+export function formatUploadAlert(report: UploadReport): string | undefined {
+  if (report.skipped) return undefined;
+
+  const parts: string[] = [];
+  if (report.sent > 0) {
+    parts.push(
+      report.deduplicated
+        ? "session already uploaded, nothing new to analyse"
+        : "session uploaded, analysis runs when it reaches a pull request",
+    );
+  }
+  if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
+  if (report.queued > 0) parts.push("upload failed, queued for retry");
+  if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
+
+  return parts.length > 0 ? `ISY: ${parts.join(" · ")}` : undefined;
 }

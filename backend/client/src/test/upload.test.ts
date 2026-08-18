@@ -11,7 +11,7 @@ import { gunzipSync } from "node:zlib";
 import { buildTranscriptFields, uploadSession } from "../api.js";
 import type { UploadPayload } from "../api.js";
 import { writeConfig } from "../config.js";
-import { runUpload } from "../commands/upload.js";
+import { formatUploadAlert, runUpload } from "../commands/upload.js";
 import { MAX_ATTEMPTS, enqueue, listPending, recordFailure } from "../queue.js";
 import { projectSlug, queueDir } from "../paths.js";
 
@@ -25,6 +25,8 @@ let baseUrl: string;
 
 const requests: { status: number; body: unknown }[] = [];
 let nextStatus = 200;
+let nextDeduplicated = false;
+let nextBody: string | undefined;
 
 const savedHome = process.env.ISY_HOME;
 const savedClaude = process.env.CLAUDE_CONFIG_DIR;
@@ -74,7 +76,12 @@ before(async () => {
       }
       requests.push({ status: nextStatus, body });
       res.writeHead(nextStatus, { "content-type": "application/json" });
-      res.end(JSON.stringify({ ok: nextStatus < 300 }));
+      res.end(
+        nextBody ??
+          (nextStatus < 300
+            ? JSON.stringify({ id: "ses_1", deduplicated: nextDeduplicated })
+            : JSON.stringify({ ok: false })),
+      );
     });
   });
 
@@ -131,6 +138,8 @@ after(async () => {
 beforeEach(async () => {
   requests.length = 0;
   nextStatus = 200;
+  nextDeduplicated = false;
+  nextBody = undefined;
   await mkdir(queueDir(), { recursive: true });
   for (const name of await readdir(queueDir())) await unlink(join(queueDir(), name));
   await writeConfig({ token: "test-token", apiBaseUrl: baseUrl });
@@ -147,7 +156,7 @@ test("hashes and compresses the transcript reproducibly", async () => {
 
 test("sends a gzip body with the bearer token and the documented fields", async () => {
   const outcome = await uploadSession(samplePayload(), { baseUrl, token: "test-token" });
-  assert.deepEqual(outcome, { status: "ok" });
+  assert.deepEqual(outcome, { status: "ok", sessionId: "ses_1", deduplicated: false });
 
   const body = requests[0]?.body as UploadPayload;
   assert.equal(body.sessionId, "s1");
@@ -269,4 +278,51 @@ test("records the upload time in the config after a successful send", async () =
     lastUploadAt?: string;
   };
   assert.ok(config.lastUploadAt, "lastUploadAt should be recorded");
+});
+
+test("passes the server's deduplicated flag back to the caller", async () => {
+  nextDeduplicated = true;
+  const outcome = await uploadSession(samplePayload(), { baseUrl, token: "test-token" });
+  assert.deepEqual(outcome, { status: "ok", sessionId: "ses_1", deduplicated: true });
+});
+
+test("accepts an upload whose response body is not JSON", async () => {
+  nextBody = "created";
+  assert.deepEqual(await uploadSession(samplePayload(), { baseUrl, token: "t" }), { status: "ok" });
+});
+
+test("announces an upload without promising an analysis that has not started", () => {
+  assert.equal(
+    formatUploadAlert({ sent: 1, queued: 0, abandoned: 0, drained: 0, deduplicated: false }),
+    "ISY: session uploaded, analysis runs when it reaches a pull request",
+  );
+  assert.equal(
+    formatUploadAlert({ sent: 1, queued: 0, abandoned: 0, drained: 0, deduplicated: true }),
+    "ISY: session already uploaded, nothing new to analyse",
+  );
+});
+
+test("stays quiet when there is nothing worth interrupting the session for", () => {
+  assert.equal(
+    formatUploadAlert({ sent: 0, queued: 0, abandoned: 0, drained: 0, deduplicated: false }),
+    undefined,
+  );
+  assert.equal(
+    formatUploadAlert({
+      sent: 0,
+      queued: 0,
+      abandoned: 0,
+      drained: 0,
+      deduplicated: false,
+      skipped: "no token configured",
+    }),
+    undefined,
+  );
+});
+
+test("reports a retry and a drained backlog in the same alert", () => {
+  assert.equal(
+    formatUploadAlert({ sent: 0, queued: 1, abandoned: 0, drained: 2, deduplicated: false }),
+    "ISY: 2 queued session(s) sent · upload failed, queued for retry",
+  );
 });
