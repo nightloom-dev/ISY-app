@@ -1,7 +1,14 @@
 import type { FastifyBaseLogger } from "fastify";
+import type { Octokit } from "@octokit/rest";
+import { CascadeError, runCascade } from "./cascade.js";
+import type { CascadeResult } from "./cascade.js";
 import { prisma } from "./db.js";
-import { installationOctokit, prCommitShas } from "./github.js";
+import type { Prisma } from "./generated/prisma/client.js";
+import { installationOctokit, isDiffUnavailable, prCommitShas, prDiff } from "./github.js";
+import { deepseekProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
+import { clearSticky, findSticky, upsertSticky } from "./publish.js";
+import { renderEmptyReport, renderReport } from "./report.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
 
 const ANALYZE_PR = "analyze_pr";
@@ -80,25 +87,103 @@ async function reclaimStale(log: FastifyBaseLogger): Promise<void> {
 }
 
 /**
- * A PR nobody has a session for leaves a trace in the database and nothing in
+ * Every run of the cascade leaves one row, whatever it decided (§5.1). A PR
+ * nobody has a session for leaves a trace in the database and nothing in
  * GitHub — silence is the product decision, not an error (§6.3).
- * `stage` is the first of the three the cascade knows: none of them ran.
+ *
+ * Returns the row id: the report link in the comment is built from it (§8).
  */
-async function recordSilent(payload: AnalyzePrPayload): Promise<void> {
-  await prisma.analysis.create({
+async function recordAnalysis(
+  payload: AnalyzePrPayload,
+  result: Pick<CascadeResult, "stage" | "sessionIds"> & Partial<CascadeResult>,
+  outcome: "silent" | "published" | "error",
+  error?: string,
+): Promise<string> {
+  const analysis = await prisma.analysis.create({
     data: {
       repoFullName: payload.repoFullName,
       prNumber: payload.prNumber,
       prHeadSha: payload.prHeadSha,
-      sessionIds: [],
-      stage: "heuristics",
-      outcome: "silent",
-      signals: [],
+      sessionIds: result.sessionIds,
+      stage: result.stage,
+      outcome,
+      // The whole kept list, not the capped display one: the report page shows
+      // the signals the comment left out (§9).
+      signals: (result.signalsAll ?? []) as unknown as Prisma.InputJsonValue,
+      tokensIn: result.tokensIn,
+      tokensOut: result.tokensOut,
+      costUsd: result.costUsd,
+      durationMs: result.durationMs,
+      error,
     },
+    select: { id: true },
   });
+  return analysis.id;
 }
 
-async function analyzePr(payload: AnalyzePrPayload, log: FastifyBaseLogger): Promise<void> {
+/**
+ * Records the run and brings the sticky comment in line with it (§6.4): the
+ * report when the gate published, the "no signals left" text when a comment
+ * already exists and the signals are gone, nothing in GitHub otherwise.
+ */
+async function settle(
+  octokit: Octokit,
+  payload: AnalyzePrPayload,
+  result: Pick<CascadeResult, "stage" | "sessionIds"> & Partial<CascadeResult>,
+  log: FastifyBaseLogger,
+  context: Record<string, unknown>,
+): Promise<void> {
+  const publish = result.publish === true;
+
+  // The row comes before every GitHub call: the report link is built from its id
+  // (§8), and a listing that fails on a rate limit must not throw away the record
+  // of a run that already paid for both LLM stages.
+  // Emptying a comment is not a publication: the outcome follows the gate, so
+  // `published` keeps meaning "these signals reached the pull request" (§5.1).
+  //
+  // ponytail: a publication that fails after this leaves a row claiming
+  // `published` and the retry adds a second one. Cheaper than holding a
+  // transaction open across a GitHub call; revisit if the rows get noisy.
+  const analysisId = await recordAnalysis(payload, result, publish ? "published" : "silent");
+
+  const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
+
+  let commentId: number | undefined;
+  if (publish) {
+    commentId = await upsertSticky(
+      octokit,
+      payload.repoFullName,
+      payload.prNumber,
+      existing,
+      renderReport({
+        signals: result.signals ?? [],
+        sessionCount: result.sessionIds.length,
+        analysisId,
+      }),
+    );
+  } else if (existing !== undefined) {
+    commentId = await clearSticky(
+      octokit,
+      payload.repoFullName,
+      payload.prNumber,
+      existing,
+      renderEmptyReport(),
+    );
+  } else {
+    return;
+  }
+
+  log.info(
+    { ...context, analysisId, commentId, signals: result.signals?.length ?? 0 },
+    publish ? "published the report comment" : "cleared the existing report comment",
+  );
+}
+
+async function analyzePr(
+  payload: AnalyzePrPayload,
+  attempts: number,
+  log: FastifyBaseLogger,
+): Promise<void> {
   const octokit = await installationOctokit(payload.installationId);
   const commitShas = await prCommitShas(octokit, payload.repoFullName, payload.prNumber);
 
@@ -118,18 +203,47 @@ async function analyzePr(payload: AnalyzePrPayload, log: FastifyBaseLogger): Pro
   };
 
   if (sessions.length === 0) {
-    await recordSilent(payload);
+    // Silent, but not inert: a force-push that leaves the PR with no matching
+    // session still has to retire the findings of the run that had one (§6.4).
+    await settle(octokit, payload, { stage: "heuristics", sessionIds: [] }, log, context);
     log.info(context, "no sessions for this pull request, staying silent");
     return;
   }
 
-  // Day 5 runs the cascade (§7) over these sessions.
   log.info(context, "matched sessions to the pull request");
+
+  // Called by the cascade only if stage 2 actually runs, so a pull request that
+  // goes silent earlier never spends a GitHub call on a diff nobody reads.
+  const fetchDiff = async (): Promise<{ text: string; truncated: boolean }> => {
+    try {
+      return await prDiff(octokit, payload.repoFullName, payload.prNumber);
+    } catch (cause) {
+      // An oversized or unborn diff is not worth retrying: stage 2 works without
+      // it, it just cannot tell whether an edit survived into the PR (§7.4).
+      if (!isDiffUnavailable(cause)) throw cause;
+      log.warn({ err: cause, ...context }, "pull request diff unavailable, stage 2 runs without it");
+      return { text: "", truncated: true };
+    }
+  };
+
+  try {
+    const result = await runCascade(sessions, deepseekProvider(), log, fetchDiff);
+
+    await settle(octokit, payload, result, log, context);
+  } catch (cause) {
+    // Only the last attempt is worth a row: earlier ones are still going to run.
+    if (retryDelayMs(attempts) === undefined) {
+      const stage = cause instanceof CascadeError ? cause.stage : "heuristics";
+      const message = cause instanceof Error ? cause.message : String(cause);
+      await recordAnalysis(payload, { stage, sessionIds: [] }, "error", message);
+    }
+    throw cause;
+  }
 }
 
 async function handle(job: Job, log: FastifyBaseLogger): Promise<void> {
   if (job.kind !== ANALYZE_PR) throw new Error(`unknown job kind: ${job.kind}`);
-  await analyzePr(job.payload as AnalyzePrPayload, log);
+  await analyzePr(job.payload as AnalyzePrPayload, job.attempts, log);
 }
 
 async function runJob(job: Job, log: FastifyBaseLogger): Promise<void> {

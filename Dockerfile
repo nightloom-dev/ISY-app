@@ -13,6 +13,11 @@ COPY backend/client/package.json backend/client/
 COPY backend/server/package.json backend/server/
 RUN npm ci
 
+COPY backend/client backend/client
+# isy (backend/client) must be built first: isy-server imports isy/parser etc.,
+# which resolve to backend/client/dist via the workspace symlink.
+RUN npm run build -w isy
+
 COPY backend/server backend/server
 # prisma.config.ts resolves DATABASE_URL eagerly, but `generate` never connects —
 # any syntactically valid URL works here. The real one comes from the PaaS at runtime.

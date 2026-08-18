@@ -6,6 +6,12 @@
   "bin": {
     "isy": "dist/index.js"
   },
+  "//": "The server runs the same stage 0 as `isy analyze`, so the parser and the detectors are shared instead of copied (§7.2, §13).",
+  "exports": {
+    "./parser": "./dist/parser.js",
+    "./stage0": "./dist/stage0.js",
+    "./types": "./dist/types.js"
+  },
   "engines": {
     "node": ">=20"
   },
