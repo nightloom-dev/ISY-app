@@ -1,4 +1,5 @@
 import type { SignalCategory } from "isy/types";
+import type { CascadeStage } from "./cascade.js";
 import type { Signal } from "./stage2.js";
 
 /**
@@ -9,6 +10,7 @@ export const MARKER = "<!-- isy:report:v1 -->";
 
 const HEADING = "### 🔍 ISY — agent session notes";
 const NO_SIGNALS = "No signals in the latest revision. Previous findings were resolved or removed.";
+const CLEAN = "Analysed, nothing above the publication threshold.";
 
 /** Human-readable names, never the machine keys (§8). */
 const CATEGORY_LABELS: Record<SignalCategory, string> = {
@@ -18,6 +20,20 @@ const CATEGORY_LABELS: Record<SignalCategory, string> = {
   test_modified_to_pass: "Test weakened to pass",
   external_dependency: "New dependency",
 };
+
+/** How far the cascade got, in the reviewer's words rather than §7's stage numbers. */
+const STAGE_LABELS: Record<CascadeStage, string> = {
+  heuristics: "heuristics",
+  flash: "triage",
+  pro: "deep analysis",
+};
+
+/** What one run of the cascade did, independent of what it found. */
+export interface RunSummary {
+  sessionCount: number;
+  stage: CascadeStage;
+  analysisId: string;
+}
 
 export interface ReportInput {
   /** Already deduped, thresholded and ordered by the gate (§7.6). */
@@ -33,7 +49,17 @@ export interface ReportInput {
 function reportLink(analysisId: string): string {
   const baseUrl = process.env.PUBLIC_BASE_URL;
   if (!baseUrl) return "";
-  return ` · [full report](${baseUrl.replace(/\/+$/, "")}/r/${analysisId})`;
+  return `[full report](${baseUrl.replace(/\/+$/, "")}/r/${analysisId})`;
+}
+
+function sessionsPhrase(count: number): string {
+  if (count === 0) return "no matching sessions";
+  return `${count} session${count === 1 ? "" : "s"} analysed`;
+}
+
+/** The footer's lead line: the parts that exist, separated by a middle dot. */
+function line(...parts: (string | false | undefined)[]): string {
+  return parts.filter(Boolean).join(" · ");
 }
 
 function section(signal: Signal): string {
@@ -50,16 +76,36 @@ function footer(lead?: string): string {
 
 /** The comment body for a pull request the gate cleared for publication (§8). */
 export function renderReport({ signals, sessionCount, analysisId }: ReportInput): string {
-  const sessions = `${sessionCount} session${sessionCount === 1 ? "" : "s"} analysed`;
-  return [HEADING, ...signals.map(section), footer(`${sessions}${reportLink(analysisId)}`)].join(
-    "\n\n",
-  );
+  return [
+    HEADING,
+    ...signals.map(section),
+    footer(line(sessionsPhrase(sessionCount), reportLink(analysisId))),
+  ].join("\n\n");
 }
 
 /**
- * What an existing comment becomes once its signals are gone (§6.4 rule 4).
+ * The comment for a run that found nothing worth publishing (§6.4 rule 4).
  * Updated rather than deleted: deletion breaks the links in the PR timeline.
+ *
+ * The lead line is what makes a clean pull request distinguishable from one
+ * ISY never looked at — the run is on the record even when the report is
+ * empty. A pull request with no sessions at all still gets no comment: that
+ * silence is the product decision (§6.3), and the caller keeps it.
+ *
+ * `hadSignals` picks the wording: retiring findings that were published before
+ * is a different message from a run that never had any.
  */
-export function renderEmptyReport(): string {
-  return [HEADING, NO_SIGNALS, footer()].join("\n\n");
+export function renderNoSignals({
+  sessionCount,
+  stage,
+  analysisId,
+  hadSignals,
+}: RunSummary & { hadSignals: boolean }): string {
+  return [
+    HEADING,
+    hadSignals ? NO_SIGNALS : CLEAN,
+    footer(
+      line(sessionsPhrase(sessionCount), sessionCount > 0 && STAGE_LABELS[stage], reportLink(analysisId)),
+    ),
+  ].join("\n\n");
 }

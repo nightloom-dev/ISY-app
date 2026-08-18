@@ -173,6 +173,18 @@ test("sticky comment", { skip: database ? false : "no DATABASE_URL" }, async (t)
     assert.equal(await commentIdOf(8), undefined);
   });
 
+  await t.test("a run-summary comment is created already empty of findings", async () => {
+    const { octokit, calls } = fakeOctokit([]);
+
+    const id = await upsertSticky(octokit, REPO, 10, undefined, EMPTY, true);
+    assert.equal(calls.created, 1);
+
+    // Marked emptied on creation, so the silent run after it rewrites nothing.
+    const again = fakeOctokit([own(id, EMPTY)]);
+    assert.equal(await clearSticky(again.octokit, REPO, 10, id, EMPTY), id);
+    assert.deepEqual(again.calls.updated, []);
+  });
+
   await t.test("a human quoting the report is never mistaken for ours", async () => {
     const { octokit } = fakeOctokit([{ id: 700, body: `> quoted\n${MARKER}` }]);
 

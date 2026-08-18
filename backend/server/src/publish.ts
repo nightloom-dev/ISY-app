@@ -98,6 +98,9 @@ async function createComment(
  * Writes the report into the one comment ISY owns on this pull request (§6.4).
  * Every later run edits that same comment, so a PR under active review keeps a
  * single set of notes instead of a new one per push.
+ *
+ * `emptied` records whether the body carries findings. A run-summary comment
+ * sets it, which is what lets a later silent run skip rewriting the same text.
  */
 export async function upsertSticky(
   octokit: Octokit,
@@ -105,6 +108,7 @@ export async function upsertSticky(
   prNumber: number,
   existing: number | undefined,
   body: string,
+  emptied = false,
 ): Promise<number> {
   const [owner, repo] = splitRepo(repoFullName);
 
@@ -121,7 +125,7 @@ export async function upsertSticky(
     }
   }
 
-  await remember(repoFullName, prNumber, commentId, false);
+  await remember(repoFullName, prNumber, commentId, emptied);
   return commentId;
 }
 

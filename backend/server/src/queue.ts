@@ -8,7 +8,7 @@ import { installationOctokit, isDiffUnavailable, prCommitShas, prDiff } from "./
 import { deepseekProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
-import { renderEmptyReport, renderReport } from "./report.js";
+import { renderNoSignals, renderReport } from "./report.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
 
 const ANALYZE_PR = "analyze_pr";
@@ -147,6 +147,11 @@ async function settle(
   const analysisId = await recordAnalysis(payload, result, publish ? "published" : "silent");
 
   const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
+  const summary = {
+    sessionCount: result.sessionIds.length,
+    stage: result.stage,
+    analysisId,
+  };
 
   let commentId: number | undefined;
   if (publish) {
@@ -155,27 +160,42 @@ async function settle(
       payload.repoFullName,
       payload.prNumber,
       existing,
-      renderReport({
-        signals: result.signals ?? [],
-        sessionCount: result.sessionIds.length,
-        analysisId,
-      }),
+      renderReport({ signals: result.signals ?? [], ...summary }),
     );
   } else if (existing !== undefined) {
+    // Already carrying the no-signals text: `clearSticky` skips the write, so
+    // the wording chosen here only reaches GitHub when findings are retired.
     commentId = await clearSticky(
       octokit,
       payload.repoFullName,
       payload.prNumber,
       existing,
-      renderEmptyReport(),
+      renderNoSignals({ ...summary, hadSignals: true }),
+    );
+  } else if (summary.sessionCount > 0) {
+    // Sessions were read and nothing cleared the gate. The run still goes on the
+    // pull request: otherwise a clean PR is indistinguishable from one ISY never
+    // analysed. Marked emptied, so later silent runs cost no write.
+    commentId = await upsertSticky(
+      octokit,
+      payload.repoFullName,
+      payload.prNumber,
+      undefined,
+      renderNoSignals({ ...summary, hadSignals: false }),
+      true,
     );
   } else {
+    // No sessions and no comment to retire: complete silence (§6.3).
     return;
   }
 
   log.info(
     { ...context, analysisId, commentId, signals: result.signals?.length ?? 0 },
-    publish ? "published the report comment" : "cleared the existing report comment",
+    publish
+      ? "published the report comment"
+      : existing !== undefined
+        ? "cleared the existing report comment"
+        : "published the run summary comment",
   );
 }
 

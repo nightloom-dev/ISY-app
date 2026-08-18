@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MARKER, renderEmptyReport, renderReport } from "../report.js";
+import { MARKER, renderNoSignals, renderReport } from "../report.js";
 import type { Signal } from "../stage2.js";
 
 const BASE_URL = process.env.PUBLIC_BASE_URL;
@@ -20,15 +20,30 @@ function signal(overrides: Partial<Signal> = {}): Signal {
   };
 }
 
-function render(signals: Signal[], sessionCount = 2, baseUrl?: string): string {
+function withBaseUrl(baseUrl: string | undefined, render: () => string): string {
   if (baseUrl === undefined) delete process.env.PUBLIC_BASE_URL;
   else process.env.PUBLIC_BASE_URL = baseUrl;
   try {
-    return renderReport({ signals, sessionCount, analysisId: "clxyz123" });
+    return render();
   } finally {
     if (BASE_URL === undefined) delete process.env.PUBLIC_BASE_URL;
     else process.env.PUBLIC_BASE_URL = BASE_URL;
   }
+}
+
+function render(signals: Signal[], sessionCount = 2, baseUrl?: string): string {
+  return withBaseUrl(baseUrl, () => renderReport({ signals, sessionCount, analysisId: "clxyz123" }));
+}
+
+function renderNone(
+  sessionCount: number,
+  stage: "heuristics" | "flash" | "pro",
+  hadSignals: boolean,
+  baseUrl?: string,
+): string {
+  return withBaseUrl(baseUrl, () =>
+    renderNoSignals({ sessionCount, stage, hadSignals, analysisId: "clxyz123" }),
+  );
 }
 
 test("a report carries a section per signal and the sticky marker", () => {
@@ -72,9 +87,22 @@ test("without a base URL the footer drops the link instead of breaking it", () =
   assert.ok(!body.includes("full report"));
 });
 
-test("the empty report replaces the findings and keeps the marker", () => {
-  const body = renderEmptyReport();
+test("a run that found nothing still says it happened", () => {
+  const body = renderNone(2, "flash", false);
+
+  assert.match(body, /Analysed, nothing above the publication threshold\./);
+  assert.match(body, /\n---\n2 sessions analysed · triage\n<!-- isy:report:v1 -->$/);
+});
+
+test("retiring published findings keeps the previous-findings wording", () => {
+  const body = renderNone(1, "pro", true, "https://isy.dev");
 
   assert.match(body, /No signals in the latest revision\./);
-  assert.match(body, /\n---\n<!-- isy:report:v1 -->$/);
+  assert.match(body, /1 session analysed · deep analysis · \[full report\]/);
+});
+
+test("a run with no matching sessions has no stage to report", () => {
+  const body = renderNone(0, "heuristics", true);
+
+  assert.match(body, /\n---\nno matching sessions\n<!-- isy:report:v1 -->$/);
 });
