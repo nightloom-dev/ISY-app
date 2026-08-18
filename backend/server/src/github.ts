@@ -56,7 +56,7 @@ export async function prCommitShas(
   return commits.map((commit) => commit.sha);
 }
 
-function splitRepo(repoFullName: string): [string, string] {
+export function splitRepo(repoFullName: string): [string, string] {
   const [owner, repo] = repoFullName.split("/");
   if (!owner || !repo) throw new Error(`repository is not owner/repo: ${repoFullName}`);
   return [owner, repo];

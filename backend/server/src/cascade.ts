@@ -15,7 +15,6 @@ export type CascadeStage = "heuristics" | "flash" | "pro";
 export interface CascadeResult {
   /** The last stage that ran, which is what `Analysis.stage` records (§5.1). */
   stage: CascadeStage;
-  outcome: "silent" | "published";
   /** Sessions whose transcript was actually read. */
   sessionIds: string[];
   candidates: number;
@@ -24,8 +23,11 @@ export interface CascadeResult {
   publish: boolean;
   /** Signals for the report: deduped, thresholded, ordered, capped. */
   signals: Signal[];
-  /** Signals stage 2 returned that survived cleanup, before the display threshold. */
-  signalsTotal: number;
+  /**
+   * Every signal that survived cleanup, including the ones the display
+   * threshold keeps out of the comment: the report page shows the lot (§9).
+   */
+  signalsAll: Signal[];
   tokensIn: number;
   tokensOut: number;
   costUsd: number;
@@ -94,12 +96,11 @@ export async function runCascade(
   const startedAt = Date.now();
   const silent = (stage: CascadeStage, rest: Partial<CascadeResult> = {}): CascadeResult => ({
     stage,
-    outcome: "silent",
     sessionIds: [],
     candidates: 0,
     publish: false,
     signals: [],
-    signalsTotal: 0,
+    signalsAll: [],
     tokensIn: 0,
     tokensOut: 0,
     costUsd: 0,
@@ -183,6 +184,6 @@ export async function runCascade(
     ...silent("pro", total),
     publish: gate.publish,
     signals: gate.display,
-    signalsTotal: gate.kept.length,
+    signalsAll: gate.kept,
   };
 }

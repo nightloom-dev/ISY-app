@@ -71,6 +71,8 @@ model PrComment {
   repoFullName String
   prNumber     Int
   commentId    BigInt
+  /// The comment already holds the "no signals left" text (§6.4 rule 4).
+  emptied      Boolean  @default(false)
   updatedAt    DateTime @updatedAt
 
   @@unique([repoFullName, prNumber])

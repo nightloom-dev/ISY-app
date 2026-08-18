@@ -113,7 +113,6 @@ test("no stage 0 candidates means silence, and nothing is fetched or called", as
   const result = await runCascade(sessions, provider([], calls), log, diffFetcher(fetches));
 
   assert.equal(result.stage, "heuristics");
-  assert.equal(result.outcome, "silent");
   assert.equal(result.publish, false);
   assert.deepEqual(result.sessionIds, ["s1"]);
   assert.equal(calls.count, 0);
@@ -138,7 +137,6 @@ test("a declining triage stays silent and still records what it cost", async () 
 
   assert.equal(fetches.count, 0);
   assert.equal(result.stage, "flash");
-  assert.equal(result.outcome, "silent");
   assert.equal(result.publish, false);
   // The exact count belongs to the stage 0 detectors: what matters here is that
   // candidates existed, so stage 1 got to run.
@@ -165,7 +163,7 @@ test("an approving triage runs stage 2 and the gate decides on the signal", asyn
   assert.equal(result.stage, "pro");
   assert.equal(result.publish, true);
   assert.equal(result.signals.length, 1);
-  assert.equal(result.signalsTotal, 1);
+  assert.equal(result.signalsAll.length, 1);
   assert.equal(result.triage?.likely_categories[0], "external_dependency");
   // Both stages are billed to this analysis.
   assert.equal(result.tokensIn, 2400);
@@ -184,7 +182,6 @@ test("stage 2 finding nothing keeps the pull request silent", async () => {
   );
 
   assert.equal(result.stage, "pro");
-  assert.equal(result.outcome, "silent");
   assert.equal(result.publish, false);
   assert.deepEqual(result.signals, []);
 });
