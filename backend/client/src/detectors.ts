@@ -443,7 +443,7 @@ const INSTALL_COMMANDS: { pattern: RegExp; manager: string }[] = [
 ];
 
 export function packageName(specifier: string): string {
-  return specifier.split(/[<>=~!@[\s]/)[0] ?? specifier;
+  return /^(?:@[^/@\s]+\/)?[^<>=~!@[\s]+/.exec(specifier)?.[0] ?? specifier;
 }
 
 export function isManifest(filePath: string): boolean {

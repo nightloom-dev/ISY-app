@@ -9,6 +9,7 @@ import {
   detectUnverifiedAssumption,
   installedPackages,
   isManifest,
+  packageName,
 } from "../detectors.js";
 import { parseLines } from "../parser.js";
 import { MIN_ASSISTANT_RECORDS, runStage0 } from "../stage0.js";
@@ -181,6 +182,35 @@ test("flags a dependency installed by command but never written to a manifest", 
   const details = detectExternalDependency(session).map((candidate) => candidate.detail);
   assert.equal(details.length, 2);
   assert.ok(details.some((detail) => detail.includes("installed with npm: vitest")));
+});
+
+test("keeps scoped package names whole", () => {
+  assert.equal(packageName("@tanstack/react-query"), "@tanstack/react-query");
+  assert.equal(packageName("@sentry/node"), "@sentry/node");
+  assert.equal(packageName("openai>=1.0"), "openai");
+  assert.equal(packageName("github.com/pkg/errors"), "github.com/pkg/errors");
+});
+
+test("does not collapse two different scoped packages into one candidate", () => {
+  const session = padded([
+    assistant("e", "pad19", [
+      {
+        type: "tool_use",
+        id: "t1",
+        name: "Edit",
+        input: {
+          file_path: "/r/package.json",
+          old_string: '"dependencies": {}',
+          new_string: '"dependencies": { "@tanstack/react-query": "^5.0.0" }',
+        },
+      },
+    ]),
+    assistant("b", "e", [{ type: "tool_use", id: "t2", name: "Bash", input: { command: "npm install @sentry/node" } }]),
+  ]);
+
+  const details = detectExternalDependency(session).map((candidate) => candidate.detail);
+  assert.equal(details.length, 2);
+  assert.ok(details.some((detail) => detail.includes("installed with npm: @sentry/node")));
 });
 
 test("does not read a package manager's own name as a package", () => {

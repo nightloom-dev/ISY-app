@@ -157,6 +157,8 @@ export function shellReadPaths(command: string): string[] {
     if (!SHELL_READERS.test(segment)) continue;
 
     for (const raw of segment.trim().split(/\s+/).slice(1)) {
+      if (/^\d*[<>]|^&/.test(raw)) break;
+
       const token = raw.replace(/["'`]/g, "");
       if (token.startsWith("-") || token.startsWith("$")) continue;
 
