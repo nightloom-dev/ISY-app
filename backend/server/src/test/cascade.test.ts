@@ -62,44 +62,84 @@ async function sessionRow(id: string, transcript: string): Promise<never> {
   return { id, rawPath } as never;
 }
 
-function provider(json: unknown, calls: { count: number }): LlmProvider {
+const DIFF = { text: "diff --git a/src/pay.ts b/src/pay.ts", truncated: false };
+
+/** Counts the fetches so a silent pull request can be shown to cost none. */
+function diffFetcher(fetches: { count: number }) {
+  return async () => {
+    fetches.count += 1;
+    return DIFF;
+  };
+}
+
+const APPROVING_TRIAGE = {
+  worth_deep_analysis: true,
+  reason: "a package landed with no sign it was needed",
+  likely_categories: ["external_dependency"],
+};
+
+function signal(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    category: "external_dependency",
+    severity: "high",
+    confidence: 0.85,
+    title: "left-pad added mid-session",
+    body: "A padding helper was installed for one call site that the standard library covers.",
+    files: ["package.json"],
+    diffLine: null,
+    anchor: { sessionId: "session-1", uuid: "uuid-1", kind: "tool_use" },
+    survivedToDiff: true,
+    ...overrides,
+  };
+}
+
+/** Answers the stages in order, so each call can carry its own response shape. */
+function provider(responses: readonly unknown[], calls: { count: number }): LlmProvider {
+  const queue = [...responses];
   return {
     async complete(): Promise<LlmResponse> {
       calls.count += 1;
-      return { json, tokensIn: 1200, tokensOut: 40, costUsd: 0.0001 };
+      if (queue.length === 0) throw new Error("the cascade called the model more than expected");
+      return { json: queue.shift(), tokensIn: 1200, tokensOut: 40, costUsd: 0.0001 };
     },
   };
 }
 
-test("no stage 0 candidates means silence, and the model is never called", async () => {
+test("no stage 0 candidates means silence, and nothing is fetched or called", async () => {
   const calls = { count: 0 };
+  const fetches = { count: 0 };
   const sessions = [await sessionRow("s1", shortTranscript())];
 
-  const result = await runCascade(sessions, provider({}, calls), log);
+  const result = await runCascade(sessions, provider([], calls), log, diffFetcher(fetches));
 
   assert.equal(result.stage, "heuristics");
   assert.equal(result.outcome, "silent");
-  assert.equal(result.proceedToDeep, false);
+  assert.equal(result.publish, false);
   assert.deepEqual(result.sessionIds, ["s1"]);
   assert.equal(calls.count, 0);
+  // Stage 2 is the only consumer of the diff, and it never ran.
+  assert.equal(fetches.count, 0);
 });
 
 test("a declining triage stays silent and still records what it cost", async () => {
   const calls = { count: 0 };
+  const fetches = { count: 0 };
   const sessions = [await sessionRow("s2", transcriptWithCandidate())];
 
   const result = await runCascade(
     sessions,
     provider(
-      { worth_deep_analysis: false, reason: "the dependency fits the task", likely_categories: [] },
+      [{ worth_deep_analysis: false, reason: "the dependency fits the task", likely_categories: [] }],
       calls,
     ),
     log,
+    diffFetcher(fetches),
   );
 
+  assert.equal(fetches.count, 0);
   assert.equal(result.stage, "flash");
   assert.equal(result.outcome, "silent");
-  assert.equal(result.proceedToDeep, false);
+  assert.equal(result.publish, false);
   // The exact count belongs to the stage 0 detectors: what matters here is that
   // candidates existed, so stage 1 got to run.
   assert.ok(result.candidates >= 1);
@@ -108,25 +148,60 @@ test("a declining triage stays silent and still records what it cost", async () 
   assert.equal(calls.count, 1);
 });
 
-test("an approving triage hands the pull request to stage 2", async () => {
+test("an approving triage runs stage 2 and the gate decides on the signal", async () => {
   const calls = { count: 0 };
+  const fetches = { count: 0 };
   const sessions = [await sessionRow("s3", transcriptWithCandidate())];
 
   const result = await runCascade(
     sessions,
-    provider(
-      {
-        worth_deep_analysis: true,
-        reason: "a package landed with no sign it was needed",
-        likely_categories: ["external_dependency"],
-      },
-      calls,
-    ),
+    provider([APPROVING_TRIAGE, { signals: [signal()] }], calls),
     log,
+    diffFetcher(fetches),
   );
 
-  assert.equal(result.proceedToDeep, true);
+  assert.equal(calls.count, 2);
+  assert.equal(fetches.count, 1);
+  assert.equal(result.stage, "pro");
+  assert.equal(result.publish, true);
+  assert.equal(result.signals.length, 1);
+  assert.equal(result.signalsTotal, 1);
   assert.equal(result.triage?.likely_categories[0], "external_dependency");
+  // Both stages are billed to this analysis.
+  assert.equal(result.tokensIn, 2400);
+  assert.equal(result.costUsd, 0.0002);
+});
+
+test("stage 2 finding nothing keeps the pull request silent", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s3b", transcriptWithCandidate())];
+
+  const result = await runCascade(
+    sessions,
+    provider([APPROVING_TRIAGE, { signals: [] }], calls),
+    log,
+    diffFetcher({ count: 0 }),
+  );
+
+  assert.equal(result.stage, "pro");
+  assert.equal(result.outcome, "silent");
+  assert.equal(result.publish, false);
+  assert.deepEqual(result.signals, []);
+});
+
+test("a signal the gate holds back is still reported as no publication", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s3c", transcriptWithCandidate())];
+
+  const result = await runCascade(
+    sessions,
+    provider([APPROVING_TRIAGE, { signals: [signal({ severity: "low", confidence: 0.6 })] }], calls),
+    log,
+    diffFetcher({ count: 0 }),
+  );
+
+  assert.equal(result.publish, false);
+  assert.equal(result.signals.length, 1);
 });
 
 test("a garbled triage response fails the job", async () => {
@@ -134,9 +209,44 @@ test("a garbled triage response fails the job", async () => {
   const sessions = [await sessionRow("s4", transcriptWithCandidate())];
 
   await assert.rejects(
-    runCascade(sessions, provider({ worth_deep_analysis: "maybe" }, calls), log),
+    runCascade(
+      sessions,
+      provider([{ worth_deep_analysis: "maybe" }], calls),
+      log,
+      diffFetcher({ count: 0 }),
+    ),
     (error: Error & { stage?: string }) => error.stage === "flash",
   );
+});
+
+test("a garbled deep response fails the job in stage 2", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s4b", transcriptWithCandidate())];
+
+  await assert.rejects(
+    runCascade(
+      sessions,
+      provider([APPROVING_TRIAGE, { signals: [signal({ confidence: 3 })] }], calls),
+      log,
+      diffFetcher({ count: 0 }),
+    ),
+    (error: Error & { stage?: string }) => error.stage === "pro",
+  );
+});
+
+test("a diff the worker could not fetch fails the job in stage 2", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s4c", transcriptWithCandidate())];
+  const failing = async (): Promise<never> => {
+    throw new Error("503 from GitHub");
+  };
+
+  await assert.rejects(
+    runCascade(sessions, provider([APPROVING_TRIAGE, { signals: [] }], calls), log, failing),
+    (error: Error & { stage?: string }) => error.stage === "pro",
+  );
+  // The model was never asked to read a pull request nobody could describe.
+  assert.equal(calls.count, 1);
 });
 
 test("a session whose raw transcript is gone is dropped, not fatal", async () => {
@@ -144,7 +254,7 @@ test("a session whose raw transcript is gone is dropped, not fatal", async () =>
   const missing = { id: "s5", rawPath: join(tmpdir(), "isy-does-not-exist.jsonl.gz") } as never;
   const sessions = [missing, await sessionRow("s6", shortTranscript())];
 
-  const result = await runCascade(sessions, provider({}, calls), log);
+  const result = await runCascade(sessions, provider([], calls), log, diffFetcher({ count: 0 }));
 
   assert.deepEqual(result.sessionIds, ["s6"]);
 });

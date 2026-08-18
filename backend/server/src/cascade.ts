@@ -2,10 +2,13 @@ import type { FastifyBaseLogger } from "fastify";
 import { parseLines } from "isy/parser";
 import { runStage0 } from "isy/stage0";
 import type { Session } from "./generated/prisma/client.js";
+import { applyGate } from "./gate.js";
 import type { LlmProvider } from "./llm.js";
 import { readTranscript } from "./storage.js";
 import { buildTriageInput, runStage1 } from "./stage1.js";
 import type { Stage0Session, TriageResponse } from "./stage1.js";
+import { buildDeepInput, runStage2 } from "./stage2.js";
+import type { DeepDiff, Signal } from "./stage2.js";
 
 export type CascadeStage = "heuristics" | "flash" | "pro";
 
@@ -17,8 +20,12 @@ export interface CascadeResult {
   sessionIds: string[];
   candidates: number;
   triage?: TriageResponse;
-  /** Stage 2 is day 6: for now the cascade only reports that it would run. */
-  proceedToDeep: boolean;
+  /** What the publication gate decided (§7.6) — the code decides, not the model. */
+  publish: boolean;
+  /** Signals for the report: deduped, thresholded, ordered, capped. */
+  signals: Signal[];
+  /** Signals stage 2 returned that survived cleanup, before the display threshold. */
+  signalsTotal: number;
   tokensIn: number;
   tokensOut: number;
   costUsd: number;
@@ -36,6 +43,11 @@ export class CascadeError extends Error {
   }
 }
 
+/** Stage 2 needs the raw text as well, so the loader keeps it alongside the parse. */
+interface Loaded extends Stage0Session {
+  raw: string;
+}
+
 /**
  * A session whose raw transcript is unreadable is dropped rather than failing
  * the pull request: the remaining sessions still carry signal, and retrying
@@ -44,8 +56,8 @@ export class CascadeError extends Error {
 async function load(
   sessions: readonly Session[],
   log: FastifyBaseLogger,
-): Promise<{ parsed: Stage0Session[]; ids: string[] }> {
-  const parsed: Stage0Session[] = [];
+): Promise<{ parsed: Loaded[]; ids: string[] }> {
+  const parsed: Loaded[] = [];
   const ids: string[] = [];
 
   for (const row of sessions) {
@@ -57,7 +69,7 @@ async function load(
       continue;
     }
     const session = parseLines(text.split("\n"));
-    parsed.push({ session, stage0: runStage0(session) });
+    parsed.push({ session, stage0: runStage0(session), raw: text });
     ids.push(row.id);
   }
 
@@ -65,13 +77,19 @@ async function load(
 }
 
 /**
- * Stages 0 and 1 of §7. Each one can end the analysis in `SILENT`, and the
+ * The three stages of §7. Each one can end the analysis in `SILENT`, and the
  * expensive stage never runs on a pull request the cheap ones already cleared.
+ * Publication itself is the caller's job: this function only decides.
+ *
+ * `fetchDiff` is a thunk, not a value: stage 2 is its only consumer, so a pull
+ * request that goes silent at stage 0 or 1 costs no GitHub call and cannot fail
+ * the job on a transient API error.
  */
 export async function runCascade(
   sessions: readonly Session[],
   provider: LlmProvider,
   log: FastifyBaseLogger,
+  fetchDiff: () => Promise<DeepDiff>,
 ): Promise<CascadeResult> {
   const startedAt = Date.now();
   const silent = (stage: CascadeStage, rest: Partial<CascadeResult> = {}): CascadeResult => ({
@@ -79,7 +97,9 @@ export async function runCascade(
     outcome: "silent",
     sessionIds: [],
     candidates: 0,
-    proceedToDeep: false,
+    publish: false,
+    signals: [],
+    signalsTotal: 0,
     tokensIn: 0,
     tokensOut: 0,
     costUsd: 0,
@@ -87,7 +107,7 @@ export async function runCascade(
     ...rest,
   });
 
-  let parsed: Stage0Session[];
+  let parsed: Loaded[];
   let ids: string[];
   try {
     ({ parsed, ids } = await load(sessions, log));
@@ -122,7 +142,47 @@ export async function runCascade(
     return silent("flash", usage);
   }
 
-  // Day 6 runs stage 2 (Pro) on this pull request and decides on publication.
-  log.info({ ...usage, triage: undefined }, "stage 1 asked for deep analysis");
-  return silent("flash", { ...usage, proceedToDeep: true });
+  let deep;
+  try {
+    const deepInput = buildDeepInput(
+      parsed.map(({ session, stage0, raw }) => ({
+        sessionId: session.sessionId,
+        raw,
+        candidates: stage0.candidates,
+      })),
+      await fetchDiff(),
+      triage.triage,
+    );
+    deep = await runStage2(deepInput, provider);
+  } catch (cause) {
+    throw new CascadeError("pro", cause);
+  }
+
+  // Both stages are billed to this analysis, so the costs add up rather than replace.
+  const total = {
+    ...usage,
+    tokensIn: usage.tokensIn + deep.usage.tokensIn,
+    tokensOut: usage.tokensOut + deep.usage.tokensOut,
+    costUsd: usage.costUsd + deep.usage.costUsd,
+  };
+
+  const gate = applyGate(deep.signals);
+  log.info(
+    {
+      ...total,
+      triage: undefined,
+      returned: deep.signals.length,
+      kept: gate.kept.length,
+      display: gate.display.length,
+      publish: gate.publish,
+    },
+    gate.publish ? "publication gate passed" : "publication gate held the comment back",
+  );
+
+  return {
+    ...silent("pro", total),
+    publish: gate.publish,
+    signals: gate.display,
+    signalsTotal: gate.kept.length,
+  };
 }

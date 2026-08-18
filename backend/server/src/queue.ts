@@ -2,7 +2,8 @@ import type { FastifyBaseLogger } from "fastify";
 import { CascadeError, runCascade } from "./cascade.js";
 import type { CascadeResult } from "./cascade.js";
 import { prisma } from "./db.js";
-import { installationOctokit, prCommitShas } from "./github.js";
+import type { Prisma } from "./generated/prisma/client.js";
+import { installationOctokit, isDiffUnavailable, prCommitShas, prDiff } from "./github.js";
 import { deepseekProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
@@ -101,7 +102,7 @@ async function recordAnalysis(
       sessionIds: result.sessionIds,
       stage: result.stage,
       outcome,
-      signals: [],
+      signals: (result.signals ?? []) as unknown as Prisma.InputJsonValue,
       tokensIn: result.tokensIn,
       tokensOut: result.tokensOut,
       costUsd: result.costUsd,
@@ -142,8 +143,27 @@ async function analyzePr(
 
   log.info(context, "matched sessions to the pull request");
 
+  // Called by the cascade only if stage 2 actually runs, so a pull request that
+  // goes silent earlier never spends a GitHub call on a diff nobody reads.
+  const fetchDiff = async (): Promise<{ text: string; truncated: boolean }> => {
+    try {
+      return await prDiff(octokit, payload.repoFullName, payload.prNumber);
+    } catch (cause) {
+      // An oversized or unborn diff is not worth retrying: stage 2 works without
+      // it, it just cannot tell whether an edit survived into the PR (§7.4).
+      if (!isDiffUnavailable(cause)) throw cause;
+      log.warn({ err: cause, ...context }, "pull request diff unavailable, stage 2 runs without it");
+      return { text: "", truncated: true };
+    }
+  };
+
   try {
-    const result = await runCascade(sessions, deepseekProvider(), log);
+    const result = await runCascade(sessions, deepseekProvider(), log, fetchDiff);
+    // Publication itself lands on day 7; until then a passing gate is a log line
+    // and a stored signal list, never an `outcome` claiming a comment exists.
+    if (result.publish) {
+      log.warn({ ...context, signals: result.signals.length }, "gate passed, no renderer yet");
+    }
     await recordAnalysis(payload, result, result.outcome);
   } catch (cause) {
     // Only the last attempt is worth a row: earlier ones are still going to run.
