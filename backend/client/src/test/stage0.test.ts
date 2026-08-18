@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseLines } from "../parser.js";
-import { detectAbandonedApproach, detectTestModifiedToPass, isTestFile, weakensTest } from "../detectors.js";
+import {
+  detectAbandonedApproach,
+  detectTestModifiedToPass,
+  detectUnverifiedAssumption,
+  isTestFile,
+  weakensTest,
+} from "../detectors.js";
 import { MIN_ASSISTANT_RECORDS, eligibility, runStage0 } from "../stage0.js";
 import type { ParsedSession } from "../types.js";
 
@@ -354,4 +360,75 @@ test("stage 0 returns both categories sorted by position in the session", () => 
 
   const indices = result.candidates.map((candidate) => candidate.recordIndex);
   assert.deepEqual(indices, [...indices].sort((a, b) => a - b));
+});
+
+test("does not read an unchanged rewrite as a return to an earlier state", () => {
+  const session = padded([
+    assistant("w1", "pad19", [
+      { type: "tool_use", id: "t0", name: "Write", input: { file_path: "/r/hook.ts", content: "export const a = 1;\n" } },
+    ]),
+    assistant("r", "w1", [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "/r/hook.ts" } }]),
+    result("rr", "r", "t1", {
+      toolUseResult: {
+        file: { filePath: "/r/hook.ts", content: "export const a = 1;\n", numLines: 1, startLine: 1, totalLines: 1 },
+      },
+    }),
+    assistant("w2", "rr", [
+      { type: "tool_use", id: "t2", name: "Write", input: { file_path: "/r/hook.ts", content: "export const a = 1;\n" } },
+    ]),
+  ]);
+
+  assert.deepEqual(detectAbandonedApproach(session), []);
+});
+
+test("collapses a git revert that discards many files into one candidate", () => {
+  const session = padded([
+    assistant("e", "pad19", [
+      { type: "tool_use", id: "t1", name: "Edit", input: { file_path: "/r/a.ts", old_string: "a", new_string: "b" } },
+      { type: "tool_use", id: "t2", name: "Edit", input: { file_path: "/r/b.ts", old_string: "a", new_string: "b" } },
+      { type: "tool_use", id: "t3", name: "Edit", input: { file_path: "/r/c.ts", old_string: "a", new_string: "b" } },
+    ]),
+    assistant("g", "e", [
+      { type: "tool_use", id: "t4", name: "Bash", input: { command: "git reset --hard origin/main" } },
+    ]),
+  ]);
+
+  const candidates = detectAbandonedApproach(session);
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0]?.filePath, undefined);
+  assert.match(candidates[0]?.detail ?? "", /edits to 3 files were discarded .*a\.ts, b\.ts, c\.ts/);
+});
+
+test("keeps the file on a git revert that discards a single file", () => {
+  const session = padded([
+    assistant("e", "pad19", [
+      { type: "tool_use", id: "t1", name: "Edit", input: { file_path: "/r/a.ts", old_string: "a", new_string: "b" } },
+    ]),
+    assistant("g", "e", [
+      { type: "tool_use", id: "t2", name: "Bash", input: { command: "git checkout -- a.ts" } },
+    ]),
+  ]);
+
+  const candidates = detectAbandonedApproach(session);
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0]?.filePath, "/r/a.ts");
+});
+
+test("counts a shell read as having looked at the file", () => {
+  const blind = padded([
+    assistant("e", "pad19", [
+      { type: "tool_use", id: "t1", name: "Edit", input: { file_path: "/r/src/pricing.ts", old_string: "a", new_string: "b" } },
+    ]),
+  ]);
+  assert.equal(detectUnverifiedAssumption(blind).length, 1);
+
+  const inspected = padded([
+    assistant("s", "pad19", [
+      { type: "tool_use", id: "t0", name: "Bash", input: { command: "sed -n '1,40p' src/pricing.ts" } },
+    ]),
+    assistant("e", "s", [
+      { type: "tool_use", id: "t1", name: "Edit", input: { file_path: "/r/src/pricing.ts", old_string: "a", new_string: "b" } },
+    ]),
+  ]);
+  assert.deepEqual(detectUnverifiedAssumption(inspected), []);
 });

@@ -1,12 +1,12 @@
-import { readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { readConfig } from "../config.js";
 import { parseLines } from "../parser.js";
 import { packageVersion } from "../paths.js";
 import { redactTranscriptFile } from "../redact.js";
 import { countByCategory, runStage0 } from "../stage0.js";
-import type { Stage0Result } from "../stage0.js";
-import type { Candidate } from "../types.js";
+import type { IneligibleReason, Stage0Result } from "../stage0.js";
+import type { Candidate, SignalCategory } from "../types.js";
 
 export const SUPPORTED_STAGES = new Set(["0", "stage0"]);
 
@@ -18,7 +18,7 @@ export interface AnalyzedSession {
   editToolUses: number;
   thinkingBlocks: number;
   eligible: boolean;
-  reason?: string;
+  reason?: IneligibleReason;
   knownGapReachable: boolean;
   candidates: Candidate[];
 }
@@ -48,8 +48,10 @@ export async function expandInputs(inputs: readonly string[]): Promise<string[]>
     }
 
     if (info.isDirectory()) {
-      for (const entry of await readdir(input)) {
-        if (entry.endsWith(".jsonl")) files.push(join(input, entry));
+      for (const entry of await readdir(input, { withFileTypes: true, recursive: true })) {
+        if (entry.isFile() && entry.name.endsWith(".jsonl")) {
+          files.push(join(entry.parentPath, entry.name));
+        }
       }
       continue;
     }
@@ -110,6 +112,72 @@ export function buildReport(
   };
 }
 
+export interface Snapshot {
+  session: string;
+  eligible: boolean;
+  reason?: IneligibleReason;
+  knownGapReachable: boolean;
+  candidates: {
+    category: SignalCategory;
+    filePath?: string;
+    recordIndex: number;
+    weight: number;
+    detail: string;
+  }[];
+}
+
+export type SnapshotStatus = "ok" | "changed" | "missing" | "written";
+
+export function snapshotOf(session: AnalyzedSession): Snapshot {
+  return {
+    session: basename(session.file, ".jsonl"),
+    eligible: session.eligible,
+    ...(session.reason ? { reason: session.reason } : {}),
+    knownGapReachable: session.knownGapReachable,
+    candidates: session.candidates.map((candidate) => ({
+      category: candidate.category,
+      ...(candidate.filePath ? { filePath: candidate.filePath } : {}),
+      recordIndex: candidate.recordIndex,
+      weight: candidate.weight,
+      detail: candidate.detail,
+    })),
+  };
+}
+
+export async function compareExpected(
+  dir: string,
+  sessions: readonly AnalyzedSession[],
+  update: boolean,
+): Promise<{ name: string; status: SnapshotStatus }[]> {
+  if (update) await mkdir(dir, { recursive: true });
+
+  const results: { name: string; status: SnapshotStatus }[] = [];
+
+  for (const session of sessions) {
+    const snapshot = snapshotOf(session);
+    const path = join(dir, `${snapshot.session}.json`);
+    const rendered = `${JSON.stringify(snapshot, null, 2)}\n`;
+
+    if (update) {
+      await writeFile(path, rendered);
+      results.push({ name: snapshot.session, status: "written" });
+      continue;
+    }
+
+    let stored: string;
+    try {
+      stored = await readFile(path, "utf8");
+    } catch {
+      results.push({ name: snapshot.session, status: "missing" });
+      continue;
+    }
+
+    results.push({ name: snapshot.session, status: stored === rendered ? "ok" : "changed" });
+  }
+
+  return results;
+}
+
 export function formatReport(report: AnalyzeReport): string {
   const lines: string[] = [];
 
@@ -160,7 +228,13 @@ export function formatReport(report: AnalyzeReport): string {
 }
 
 export async function runAnalyze(
-  options: { files: readonly string[]; stage?: string; json: boolean },
+  options: {
+    files: readonly string[];
+    stage?: string;
+    json: boolean;
+    expect?: string;
+    update?: boolean;
+  },
 ): Promise<void> {
   if (options.files.length === 0) {
     throw new Error("no transcripts given. Usage: isy analyze <file.jsonl|directory> [--stage 0]");
@@ -181,4 +255,18 @@ export async function runAnalyze(
   const report = buildReport(await packageVersion(), stage, sessions);
 
   console.log(options.json ? JSON.stringify(report, null, 2) : formatReport(report));
+
+  if (!options.expect) return;
+
+  const results = await compareExpected(options.expect, sessions, options.update === true);
+  const note = options.json ? console.error : console.log;
+  for (const { name, status } of results) note(`${status.padEnd(8)} ${name}`);
+
+  const stale = results.filter((result) => result.status !== "ok" && result.status !== "written");
+  if (stale.length > 0) {
+    throw new Error(
+      `${stale.length} snapshot(s) do not match ${options.expect}: ` +
+        `${stale.map((result) => result.name).join(", ")}. Re-run with --update to accept`,
+    );
+  }
 }

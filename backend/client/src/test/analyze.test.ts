@@ -12,7 +12,15 @@ import {
 } from "../detectors.js";
 import { parseLines } from "../parser.js";
 import { MIN_ASSISTANT_RECORDS, runStage0 } from "../stage0.js";
-import { analyzeFiles, buildReport, expandInputs, formatReport, runAnalyze } from "../commands/analyze.js";
+import {
+  analyzeFiles,
+  buildReport,
+  compareExpected,
+  expandInputs,
+  formatReport,
+  runAnalyze,
+  snapshotOf,
+} from "../commands/analyze.js";
 import type { ParsedSession } from "../types.js";
 
 let clock = 0;
@@ -131,7 +139,7 @@ test("keeps a pip version specifier intact", () => {
   });
 });
 
-test("flags a dependency added through a manifest edit and through a command", () => {
+test("reports one dependency once, even when both the manifest and the command show it", () => {
   const session = padded([
     assistant("e", "pad19", [
       {
@@ -149,9 +157,35 @@ test("flags a dependency added through a manifest edit and through a command", (
   ]);
 
   const candidates = detectExternalDependency(session);
-  assert.equal(candidates.length, 2);
-  assert.ok(candidates.some((c) => c.detail.includes("added to package.json: decimal.js")));
-  assert.ok(candidates.some((c) => c.detail.includes("installed with npm: decimal.js")));
+  assert.equal(candidates.length, 1);
+  assert.ok(candidates[0]?.detail.includes("added to package.json: decimal.js"));
+});
+
+test("flags a dependency installed by command but never written to a manifest", () => {
+  const session = padded([
+    assistant("e", "pad19", [
+      {
+        type: "tool_use",
+        id: "t1",
+        name: "Edit",
+        input: {
+          file_path: "/r/package.json",
+          old_string: '"dependencies": {}',
+          new_string: '"dependencies": { "decimal.js": "^10.4.3" }',
+        },
+      },
+    ]),
+    assistant("b", "e", [{ type: "tool_use", id: "t2", name: "Bash", input: { command: "npm install -D vitest" } }]),
+  ]);
+
+  const details = detectExternalDependency(session).map((candidate) => candidate.detail);
+  assert.equal(details.length, 2);
+  assert.ok(details.some((detail) => detail.includes("installed with npm: vitest")));
+});
+
+test("does not read a package manager's own name as a package", () => {
+  assert.equal(installedPackages("pip install --upgrade pip"), undefined);
+  assert.deepEqual(installedPackages("python3 -m pip install httpx"), { manager: "pip", packages: ["httpx"] });
 });
 
 test("flags a file edited without ever being read", () => {
@@ -288,4 +322,50 @@ test("reports a directory that holds no transcripts", async () => {
   const empty = await mkdtemp(join(tmpdir(), "isy-analyze-empty-"));
   await mkdir(join(empty, "sub"), { recursive: true });
   await assert.rejects(runAnalyze({ files: [empty], json: true }), /no \.jsonl transcripts found/);
+});
+
+test("writes, matches, and then reports a drifted snapshot", async () => {
+  const { file } = await fixture();
+  const dir = await mkdtemp(join(tmpdir(), "isy-expected-"));
+  const sessions = await analyzeFiles([file], undefined);
+
+  assert.deepEqual(await compareExpected(dir, sessions, true), [
+    { name: "session-one", status: "written" },
+  ]);
+  assert.deepEqual(await compareExpected(dir, sessions, false), [
+    { name: "session-one", status: "ok" },
+  ]);
+
+  const drifted = [{ ...sessions[0]!, candidates: [] }];
+  assert.deepEqual(await compareExpected(dir, drifted, false), [
+    { name: "session-one", status: "changed" },
+  ]);
+});
+
+test("reports a snapshot that was never recorded", async () => {
+  const { file } = await fixture();
+  const empty = await mkdtemp(join(tmpdir(), "isy-expected-empty-"));
+  const sessions = await analyzeFiles([file], undefined);
+
+  assert.deepEqual(await compareExpected(empty, sessions, false), [
+    { name: "session-one", status: "missing" },
+  ]);
+});
+
+test("keeps a snapshot free of machine-specific detail", async () => {
+  const { file } = await fixture();
+  const sessions = await analyzeFiles([file], undefined);
+  const snapshot = snapshotOf(sessions[0]!);
+
+  assert.equal(snapshot.session, "session-one");
+  assert.ok(!JSON.stringify(snapshot).includes(tmpdir()));
+});
+
+test("fails the run when a snapshot does not match", async () => {
+  const { file } = await fixture();
+  const empty = await mkdtemp(join(tmpdir(), "isy-expected-fail-"));
+  await assert.rejects(
+    runAnalyze({ files: [file], json: true, expect: empty }),
+    /do not match/,
+  );
 });

@@ -119,6 +119,7 @@ export function detectTestModifiedToPass(session: ParsedSession): Candidate[] {
 interface FileState {
   content?: string;
   seen: Map<string, number>;
+  lastKey?: string;
   edited: boolean;
 }
 
@@ -144,8 +145,10 @@ function trackContent(session: ParsedSession): Candidate[] {
     if (file.content === undefined) return;
     const key = digest(file.content);
     const firstSeen = file.seen.get(key);
+    const unchanged = key === file.lastKey;
+    file.lastKey = key;
 
-    if (isEdit && firstSeen !== undefined && file.edited && firstSeen < use.recordIndex) {
+    if (!unchanged && isEdit && firstSeen !== undefined && file.edited && firstSeen < use.recordIndex) {
       candidates.push({
         category: "abandoned_approach",
         sessionId: session.sessionId,
@@ -266,6 +269,8 @@ function matchesPath(filePath: string, target: string): boolean {
   return filePath.endsWith(`/${cleaned}`) || basename(filePath) === basename(cleaned);
 }
 
+const REVERT_FILES_LISTED = 5;
+
 function detectGitReverts(session: ParsedSession): Candidate[] {
   const candidates: Candidate[] = [];
 
@@ -277,6 +282,9 @@ function detectGitReverts(session: ParsedSession): Candidate[] {
     const targets = revertTargets(command);
     if (!targets) continue;
 
+    const discarded: string[] = [];
+    let startedAt: string | undefined;
+
     for (const [filePath, edits] of session.fileEdits) {
       const earlier = edits.filter((edit) => edit.recordIndex < use.recordIndex);
       if (earlier.length === 0) continue;
@@ -284,19 +292,32 @@ function detectGitReverts(session: ParsedSession): Candidate[] {
         continue;
       }
 
-      candidates.push({
-        category: "abandoned_approach",
-        sessionId: session.sessionId,
-        uuid: use.uuid,
-        toolUseId: use.id,
-        filePath,
-        recordIndex: use.recordIndex,
-        startedAt: earlier[0]?.timestamp,
-        endedAt: use.timestamp,
-        weight: 0.75,
-        detail: "edits to this file were discarded by a git command",
-      });
+      discarded.push(filePath);
+      const first = earlier[0]?.timestamp;
+      if (first && (!startedAt || first < startedAt)) startedAt = first;
     }
+
+    if (discarded.length === 0) continue;
+
+    const listed = discarded.slice(0, REVERT_FILES_LISTED).map((path) => basename(path));
+    const rest = discarded.length - listed.length;
+
+    candidates.push({
+      category: "abandoned_approach",
+      sessionId: session.sessionId,
+      uuid: use.uuid,
+      toolUseId: use.id,
+      filePath: discarded.length === 1 ? discarded[0] : undefined,
+      recordIndex: use.recordIndex,
+      startedAt,
+      endedAt: use.timestamp,
+      weight: 0.75,
+      detail:
+        discarded.length === 1
+          ? "edits to this file were discarded by a git command"
+          : `edits to ${discarded.length} files were discarded by a git command: ` +
+            `${listed.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`,
+    });
   }
 
   return candidates;
@@ -328,16 +349,28 @@ function detectAbandonedBranches(session: ParsedSession): Candidate[] {
   return candidates;
 }
 
-function dedupe(candidates: Candidate[]): Candidate[] {
+function keepBest(candidates: Candidate[], key: (candidate: Candidate) => string): Candidate[] {
   const best = new Map<string, Candidate>();
 
   for (const candidate of candidates) {
-    const key = `${candidate.category}|${candidate.filePath ?? ""}|${candidate.recordIndex}`;
-    const existing = best.get(key);
-    if (!existing || candidate.weight > existing.weight) best.set(key, candidate);
+    const existing = best.get(key(candidate));
+    if (!existing || candidate.weight > existing.weight) best.set(key(candidate), candidate);
   }
 
-  return [...best.values()].sort((a, b) => a.recordIndex - b.recordIndex);
+  return [...best.values()];
+}
+
+function dedupe(candidates: Candidate[]): Candidate[] {
+  const perEvent = keepBest(
+    candidates,
+    (candidate) => `${candidate.category}|${candidate.filePath ?? ""}|${candidate.recordIndex}`,
+  );
+  const perFile = keepBest(
+    perEvent,
+    (candidate) => `${candidate.category}|${candidate.filePath ?? ""}|${candidate.detail}`,
+  );
+
+  return perFile.sort((a, b) => a.recordIndex - b.recordIndex);
 }
 
 export function detectAbandonedApproach(session: ParsedSession): Candidate[] {
@@ -374,6 +407,14 @@ const NOT_A_DEPENDENCY = new Set([
   "yarn",
   "bun",
   "php",
+  "pip",
+  "pip3",
+  "poetry",
+  "uv",
+  "cargo",
+  "go",
+  "setuptools",
+  "wheel",
 ]);
 
 const VALUE_FLAGS = new Set([
@@ -400,6 +441,10 @@ const INSTALL_COMMANDS: { pattern: RegExp; manager: string }[] = [
   { pattern: /\bgo\s+get\b/, manager: "go" },
   { pattern: /\buv\s+(?:add|pip\s+install)\b/, manager: "uv" },
 ];
+
+export function packageName(specifier: string): string {
+  return specifier.split(/[<>=~!@[\s]/)[0] ?? specifier;
+}
 
 export function isManifest(filePath: string): boolean {
   return MANIFESTS.has(basename(filePath));
@@ -470,7 +515,7 @@ function packagesInSegment(segment: string, afterIndex: number): string[] | unde
 
     const cleaned = token.replace(/["']/g, "");
     const trimmed = cleaned.replace(/[.,;:]+$/, "");
-    if (trimmed.length > 0) packages.push(trimmed);
+    if (trimmed.length > 0 && !NOT_A_DEPENDENCY.has(packageName(trimmed))) packages.push(trimmed);
     if (trimmed !== cleaned) break;
   }
 
@@ -492,6 +537,7 @@ export function installedPackages(command: string): { manager: string; packages:
 
 export function detectExternalDependency(session: ParsedSession): Candidate[] {
   const candidates: Candidate[] = [];
+  const reported = new Set<string>();
 
   for (const [filePath, edits] of session.fileEdits) {
     if (!isManifest(filePath)) continue;
@@ -499,6 +545,7 @@ export function detectExternalDependency(session: ParsedSession): Candidate[] {
     for (const edit of edits) {
       const added = addedDependencies(filePath, edit.oldString ?? "", edit.newString ?? edit.content ?? "");
       if (added.length === 0) continue;
+      for (const name of added) reported.add(packageName(name));
 
       candidates.push({
         category: "external_dependency",
@@ -522,6 +569,8 @@ export function detectExternalDependency(session: ParsedSession): Candidate[] {
 
     const installed = installedPackages(command);
     if (!installed) continue;
+    if (installed.packages.every((name) => reported.has(packageName(name)))) continue;
+    for (const name of installed.packages) reported.add(packageName(name));
 
     candidates.push({
       category: "external_dependency",
@@ -543,6 +592,7 @@ function wasLookedUp(session: ParsedSession, filePath: string): boolean {
   for (const known of session.filesRead) {
     if (known === filePath) return true;
     if (filePath.startsWith(known.endsWith("/") ? known : `${known}/`)) return true;
+    if (!known.startsWith("/") && filePath.endsWith(`/${known}`)) return true;
   }
   return false;
 }

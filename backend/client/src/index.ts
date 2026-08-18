@@ -10,7 +10,8 @@ import { errorMessage, logLine } from "./log.js";
 const COMMANDS = new Set(["init", "status", "upload", "logout", "analyze"]);
 const USAGE =
   "Usage: isy <init|status|upload|logout> [--silent] [--json] [--token <token>]\n" +
-  "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]";
+  "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]\n" +
+  "                   [--expect <dir>] [--update]";
 
 const silentRequested = process.argv.includes("--silent");
 
@@ -29,6 +30,8 @@ function parse() {
         json: { type: "boolean", default: false },
         token: { type: "string" },
         stage: { type: "string" },
+        expect: { type: "string" },
+        update: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
     });
@@ -39,7 +42,14 @@ function parse() {
 
 async function run(
   command: string,
-  values: { json: boolean; silent: boolean; token?: string; stage?: string },
+  values: {
+    json: boolean;
+    silent: boolean;
+    token?: string;
+    stage?: string;
+    expect?: string;
+    update: boolean;
+  },
   positionals: string[],
 ): Promise<void> {
   switch (command) {
@@ -55,7 +65,13 @@ async function run(
       return;
     }
     case "analyze":
-      return runAnalyze({ files: positionals.slice(1), stage: values.stage, json: values.json });
+      return runAnalyze({
+        files: positionals.slice(1),
+        stage: values.stage,
+        json: values.json,
+        expect: values.expect,
+        update: values.update,
+      });
     default:
       throw new Error("not implemented yet");
   }

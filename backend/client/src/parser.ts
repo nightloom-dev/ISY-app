@@ -147,6 +147,30 @@ function pushLookup(state: ParseState, use: ToolUse): void {
   if (target) state.filesRead.add(target);
 }
 
+const SHELL_READERS =
+  /^\s*(?:sudo\s+)?(cat|head|tail|less|more|bat|nl|wc|sed|awk|rg|grep|egrep|fgrep|jq|yq|xxd|od|file|stat|diff|git\s+show|git\s+diff|git\s+log|git\s+blame)\b/;
+
+export function shellReadPaths(command: string): string[] {
+  const paths: string[] = [];
+
+  for (const segment of command.split(/\n|;|&&|\|\||\||&/)) {
+    if (!SHELL_READERS.test(segment)) continue;
+
+    for (const raw of segment.trim().split(/\s+/).slice(1)) {
+      const token = raw.replace(/["'`]/g, "");
+      if (token.startsWith("-") || token.startsWith("$")) continue;
+
+      const path = token.includes(":") ? token.slice(token.lastIndexOf(":") + 1) : token;
+      if (path.includes("*") || path.includes("?")) continue;
+      if (!/\.[A-Za-z0-9]+$/.test(path) && !path.includes("/")) continue;
+
+      paths.push(path.replace(/^\.\//, ""));
+    }
+  }
+
+  return paths;
+}
+
 function pushToolUse(
   state: ParseState,
   record: TranscriptRecord,
@@ -175,6 +199,9 @@ function pushToolUse(
     pushFileEdits(state, use);
   }
   if (LOOKUP_TOOLS.has(name)) pushLookup(state, use);
+  if (name === "Bash" && typeof use.input.command === "string") {
+    for (const path of shellReadPaths(use.input.command)) state.filesRead.add(path);
+  }
 }
 
 function pushBlocks(state: ParseState, record: TranscriptRecord, recordIndex: number): void {
