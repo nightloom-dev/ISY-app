@@ -3,7 +3,14 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { HOOK_COMMAND, installHook, isHookInstalled, removeHook } from "../hook.js";
+import {
+  HOOK_COMMAND,
+  START_HOOK_COMMAND,
+  installHook,
+  installedHooks,
+  isHookInstalled,
+  removeHook,
+} from "../hook.js";
 
 let configDir: string;
 const saved = process.env.CLAUDE_CONFIG_DIR;
@@ -118,4 +125,34 @@ test("refuses to touch a settings.json it cannot parse", async () => {
 
   const raw = await readFile(join(configDir, "settings.json"), "utf8");
   assert.equal(raw, "{ this is not json");
+});
+
+test("installs both the upload hook and the session start announcement", async () => {
+  await installHook();
+
+  const hooks = (await settings()).hooks as Record<string, { hooks: { command: string }[] }[]>;
+  assert.equal(hooks.SessionEnd?.[0]?.hooks[0]?.command, HOOK_COMMAND);
+  assert.equal(hooks.SessionStart?.[0]?.hooks[0]?.command, START_HOOK_COMMAND);
+  assert.deepEqual(await installedHooks(), ["SessionEnd", "SessionStart"]);
+});
+
+test("does not call itself installed while one of the two hooks is missing", async () => {
+  await writeSettings({
+    hooks: { SessionEnd: [{ hooks: [{ type: "command", command: HOOK_COMMAND }] }] },
+  });
+
+  assert.equal(await isHookInstalled(), false);
+  assert.deepEqual(await installedHooks(), ["SessionEnd"]);
+  assert.equal(await installHook(), "installed");
+  assert.equal(await isHookInstalled(), true);
+});
+
+test("removes both hooks and leaves settings.json clean", async () => {
+  await writeSettings({ model: "opus" });
+  await installHook();
+  assert.equal(await removeHook(), "removed");
+
+  const result = await settings();
+  assert.equal(result.model, "opus");
+  assert.equal(result.hooks, undefined);
 });

@@ -1,19 +1,22 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { runAnalyze } from "./commands/analyze.js";
+import { runCheck } from "./commands/check.js";
 import { runInit } from "./commands/init.js";
 import { runLogout } from "./commands/logout.js";
 import { runStatus } from "./commands/status.js";
 import { formatUploadReport, runUpload } from "./commands/upload.js";
 import { errorMessage, logLine } from "./log.js";
 
-const COMMANDS = new Set(["init", "status", "upload", "logout", "analyze"]);
+const COMMANDS = new Set(["init", "status", "check", "upload", "logout", "analyze"]);
 const USAGE =
   "Usage: isy <init|status|upload|logout> [--silent] [--json] [--token <token>]\n" +
+  "       isy check [--ping] [--json] [--hook]\n" +
   "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]\n" +
   "                   [--expect <dir>] [--update]";
 
-const silentRequested = process.argv.includes("--silent");
+const silentRequested =
+  process.argv.includes("--silent") || process.argv.includes("--hook");
 
 function fail(message: string, silent: boolean): never {
   logLine(message);
@@ -32,6 +35,8 @@ function parse() {
         stage: { type: "string" },
         expect: { type: "string" },
         update: { type: "boolean", default: false },
+        hook: { type: "boolean", default: false },
+        ping: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
     });
@@ -49,12 +54,16 @@ async function run(
     stage?: string;
     expect?: string;
     update: boolean;
+    hook: boolean;
+    ping: boolean;
   },
   positionals: string[],
 ): Promise<void> {
   switch (command) {
     case "status":
       return runStatus({ json: values.json }, process.cwd());
+    case "check":
+      return runCheck({ json: values.json, hook: values.hook, ping: values.ping });
     case "init":
       return runInit({ token: values.token });
     case "logout":

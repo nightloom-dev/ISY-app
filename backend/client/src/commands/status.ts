@@ -1,7 +1,7 @@
-import { readdir } from "node:fs/promises";
 import { readConfig } from "../config.js";
 import { parseTranscriptFile } from "../parser.js";
-import { findSessions, packageVersion, projectDir, projectSlug, queueDir } from "../paths.js";
+import { findSessions, packageVersion, projectDir, projectSlug } from "../paths.js";
+import { countQueue } from "../queue.js";
 
 interface QueueCounts {
   pending: number;
@@ -40,23 +40,6 @@ export interface StatusReport {
 }
 
 const DEFAULT_API = "https://isy.dev";
-
-async function countQueue(): Promise<QueueCounts> {
-  let entries: string[];
-  try {
-    entries = await readdir(queueDir());
-  } catch {
-    return { pending: 0, failed: 0 };
-  }
-
-  let pending = 0;
-  let failed = 0;
-  for (const entry of entries) {
-    if (entry.endsWith(".failed")) failed += 1;
-    else if (entry.endsWith(".json")) pending += 1;
-  }
-  return { pending, failed };
-}
 
 export async function collectStatus(cwd: string): Promise<StatusReport> {
   const [version, config, queue, sessions] = await Promise.all([

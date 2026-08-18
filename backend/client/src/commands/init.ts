@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { DEFAULT_API_BASE_URL, verifyToken } from "../api.js";
 import { readConfig, writeConfig } from "../config.js";
-import { HOOK_COMMAND, installHook, settingsLocation } from "../hook.js";
+import { ISY_HOOKS, installHook, settingsLocation } from "../hook.js";
 import { logLine } from "../log.js";
 import { configPath } from "../paths.js";
 
@@ -56,8 +56,8 @@ export async function runInit(options: { token?: string }): Promise<void> {
   console.log(`Token stored in ${configPath()}`);
   console.log(
     hook === "installed"
-      ? `Added "${HOOK_COMMAND}" on SessionEnd in ${settingsLocation()}`
-      : `Hook already present in ${settingsLocation()}`,
+      ? `Added ${ISY_HOOKS.map((entry) => `"${entry.command}" on ${entry.event}`).join(" and ")} in ${settingsLocation()}`
+      : `Hooks already present in ${settingsLocation()}`,
   );
   if (verified.githubLogin) console.log(`Signed in as ${verified.githubLogin}`);
 }

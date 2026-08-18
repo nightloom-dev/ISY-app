@@ -4,6 +4,13 @@ import { claudeConfigDir, claudeSettingsPath } from "./paths.js";
 
 export const HOOK_EVENT = "SessionEnd";
 export const HOOK_COMMAND = "npx isy upload --silent";
+export const START_HOOK_EVENT = "SessionStart";
+export const START_HOOK_COMMAND = "npx isy check --hook";
+
+export const ISY_HOOKS: { event: string; command: string }[] = [
+  { event: HOOK_EVENT, command: HOOK_COMMAND },
+  { event: START_HOOK_EVENT, command: START_HOOK_COMMAND },
+];
 
 interface HookCommand {
   type?: string;
@@ -28,7 +35,14 @@ async function readSettings(): Promise<Record<string, unknown>> {
     return {};
   }
 
-  const parsed: unknown = JSON.parse(contents);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(contents);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw new Error(`${claudeSettingsPath()} is not valid JSON: ${reason}`);
+  }
+
   if (!isObject(parsed)) {
     throw new Error(`${claudeSettingsPath()} does not contain a JSON object`);
   }
@@ -44,57 +58,72 @@ async function writeSettings(settings: Record<string, unknown>): Promise<void> {
   await rename(temporary, target);
 }
 
-function matchers(settings: Record<string, unknown>): HookMatcher[] {
+function matchers(settings: Record<string, unknown>, event: string): HookMatcher[] {
   const hooks = settings.hooks;
   if (!isObject(hooks)) return [];
-  const event = hooks[HOOK_EVENT];
-  return Array.isArray(event) ? (event.filter(isObject) as HookMatcher[]) : [];
+  const entries = hooks[event];
+  return Array.isArray(entries) ? (entries.filter(isObject) as HookMatcher[]) : [];
 }
 
-function hasIsyHook(settings: Record<string, unknown>): boolean {
-  return matchers(settings).some((matcher) =>
+function hasHook(settings: Record<string, unknown>, event: string, command: string): boolean {
+  return matchers(settings, event).some((matcher) =>
     Array.isArray(matcher.hooks) &&
-    matcher.hooks.some((entry) => isObject(entry) && entry.command === HOOK_COMMAND),
+    matcher.hooks.some((entry) => isObject(entry) && entry.command === command),
   );
 }
 
 export async function isHookInstalled(): Promise<boolean> {
-  return hasIsyHook(await readSettings());
+  const settings = await readSettings();
+  return ISY_HOOKS.every((hook) => hasHook(settings, hook.event, hook.command));
+}
+
+export async function installedHooks(): Promise<string[]> {
+  const settings = await readSettings();
+  return ISY_HOOKS.filter((hook) => hasHook(settings, hook.event, hook.command)).map(
+    (hook) => hook.event,
+  );
 }
 
 export async function installHook(): Promise<"installed" | "already-present"> {
   const settings = await readSettings();
-  if (hasIsyHook(settings)) return "already-present";
+  const missing = ISY_HOOKS.filter((hook) => !hasHook(settings, hook.event, hook.command));
+  if (missing.length === 0) return "already-present";
 
   const hooks = isObject(settings.hooks) ? { ...settings.hooks } : {};
-  const existing = Array.isArray(hooks[HOOK_EVENT]) ? [...(hooks[HOOK_EVENT] as unknown[])] : [];
-  existing.push({ hooks: [{ type: "command", command: HOOK_COMMAND }] });
+  for (const hook of missing) {
+    const existing = Array.isArray(hooks[hook.event]) ? [...(hooks[hook.event] as unknown[])] : [];
+    existing.push({ hooks: [{ type: "command", command: hook.command }] });
+    hooks[hook.event] = existing;
+  }
 
-  hooks[HOOK_EVENT] = existing;
   await writeSettings({ ...settings, hooks });
   return "installed";
 }
 
 export async function removeHook(): Promise<"removed" | "absent"> {
   const settings = await readSettings();
-  if (!hasIsyHook(settings)) return "absent";
+  const present = ISY_HOOKS.filter((hook) => hasHook(settings, hook.event, hook.command));
+  if (present.length === 0) return "absent";
 
   const hooks = isObject(settings.hooks) ? { ...settings.hooks } : {};
-  const kept: unknown[] = [];
 
-  for (const matcher of matchers(settings)) {
-    if (!Array.isArray(matcher.hooks)) {
-      kept.push(matcher);
-      continue;
+  for (const hook of present) {
+    const kept: unknown[] = [];
+
+    for (const matcher of matchers(settings, hook.event)) {
+      if (!Array.isArray(matcher.hooks)) {
+        kept.push(matcher);
+        continue;
+      }
+      const remaining = matcher.hooks.filter(
+        (entry) => !(isObject(entry) && entry.command === hook.command),
+      );
+      if (remaining.length > 0) kept.push({ ...matcher, hooks: remaining });
     }
-    const remaining = matcher.hooks.filter(
-      (entry) => !(isObject(entry) && entry.command === HOOK_COMMAND),
-    );
-    if (remaining.length > 0) kept.push({ ...matcher, hooks: remaining });
-  }
 
-  if (kept.length > 0) hooks[HOOK_EVENT] = kept;
-  else delete hooks[HOOK_EVENT];
+    if (kept.length > 0) hooks[hook.event] = kept;
+    else delete hooks[hook.event];
+  }
 
   const next: Record<string, unknown> = { ...settings };
   if (Object.keys(hooks).length > 0) next.hooks = hooks;
