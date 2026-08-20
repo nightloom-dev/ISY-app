@@ -11,6 +11,7 @@ const saved = {
   home: process.env.ISY_HOME,
   claude: process.env.CLAUDE_CONFIG_DIR,
   kimi: process.env.KIMI_HOME,
+  codex: process.env.CODEX_HOME,
 };
 const NOW = Date.parse("2026-08-18T12:00:00.000Z");
 
@@ -22,9 +23,10 @@ before(async () => {
   claude = await mkdtemp(join(tmpdir(), "isy-check-claude-"));
   process.env.ISY_HOME = home;
   process.env.CLAUDE_CONFIG_DIR = claude;
-  // Pin Kimi to somewhere that does not exist: whether this machine happens to
-  // have Kimi installed must not change what these assertions see.
+  // Pin Kimi and Codex somewhere that does not exist: whether this machine happens to
+  // have them installed must not change what these assertions see.
   process.env.KIMI_HOME = join(home, "no-kimi-here");
+  process.env.CODEX_HOME = join(home, "no-codex-here");
 });
 
 after(() => {
@@ -34,6 +36,8 @@ after(() => {
   else process.env.CLAUDE_CONFIG_DIR = saved.claude;
   if (saved.kimi === undefined) delete process.env.KIMI_HOME;
   else process.env.KIMI_HOME = saved.kimi;
+  if (saved.codex === undefined) delete process.env.CODEX_HOME;
+  else process.env.CODEX_HOME = saved.codex;
 });
 
 async function configure(config: object): Promise<void> {

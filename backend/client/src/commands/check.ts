@@ -101,9 +101,9 @@ export async function collectCheck(options: { ping?: boolean } = {}): Promise<Ch
   return report;
 }
 
-function series(items: readonly string[]): string {
+export function series(items: readonly string[], conjunction = "and"): string {
   if (items.length <= 1) return items[0] ?? "";
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  return `${items.slice(0, -1).join(", ")} ${conjunction} ${items[items.length - 1]}`;
 }
 
 /** "SessionStart hook missing", or per CLI once more than one is installed. */
@@ -154,9 +154,9 @@ export async function runCheck(
   // no network, and any failure means silence rather than a broken launch.
   try {
     const report = await collectCheck();
-    // Each CLI shows a line its own way: Claude renders systemMessage from
-    // stdout, Kimi discards it and needs the terminal written to directly.
-    await detectAgent(undefined, options.agent).deliver(formatCheck(report, Date.now()));
+    // Each CLI shows a line its own way: Claude and Codex render systemMessage
+    // from stdout, Kimi discards it and needs the terminal written to directly.
+    await detectAgent(undefined, options.agent).deliver(formatCheck(report, Date.now()), "SessionStart");
   } catch {
     return;
   }

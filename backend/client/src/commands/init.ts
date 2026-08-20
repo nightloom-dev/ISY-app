@@ -56,7 +56,7 @@ export async function runInit(options: { token?: string }): Promise<void> {
   const agents = await presentAgents();
   if (agents.length === 0) {
     logLine("init: token stored, no supported CLI found");
-    console.log("No supported CLI found. Looked for Claude Code and Kimi CLI.");
+    console.log("No supported CLI found. Looked for Claude Code, Kimi CLI and Codex CLI.");
   }
 
   for (const agent of agents) {
@@ -67,6 +67,7 @@ export async function runInit(options: { token?: string }): Promise<void> {
         ? `Added ${agent.label} hooks (${agent.hooks().map((entry) => entry.event).join(", ")}) in ${agent.configLocation()}`
         : `${agent.label} hooks already present in ${agent.configLocation()}`,
     );
+    if (hook === "installed" && agent.afterInstall) console.log(agent.afterInstall);
   }
 
   if (verified.githubLogin) console.log(`Signed in as ${verified.githubLogin}`);

@@ -1,10 +1,12 @@
 import type { ParsedSession, SessionFile } from "../types.js";
 
-export type AgentId = "claude" | "kimi";
+export type AgentId = "claude" | "kimi" | "codex";
 
 /**
- * What a CLI hands us on stdin when it fires a hook. Claude Code sends
- * `transcript_path`; Kimi does not, and identifies itself with `client_type`.
+ * What a CLI hands us on stdin when it fires a hook. Claude Code and Codex CLI
+ * both send `transcript_path` under the same field names; Kimi sends neither
+ * and identifies itself with `client_type`. Because Codex's payload is
+ * indistinguishable from Claude's, its hooks pass `--agent codex` explicitly.
  */
 export interface HookInput {
   session_id?: string;
@@ -53,10 +55,17 @@ export interface Agent {
     options: { extraPatterns?: readonly string[]; cwd?: string },
   ): Promise<string[]>;
 
+  /** Anything the user must still do after hooks are written, if anything. */
+  afterInstall?: string;
+
   hooksInstalled(): Promise<string[]>;
   installHooks(): Promise<"installed" | "already-present">;
   removeHooks(): Promise<"removed" | "absent">;
 
-  /** Show one line to the user. Each CLI displays text its own way. */
-  deliver(message: string): Promise<void>;
+  /**
+   * Show one line to the user. Each CLI displays text its own way, and the same
+   * CLI can differ per event: Codex renders a hook's stdout at SessionStart but
+   * discards it at SessionEnd, so the event decides the route.
+   */
+  deliver(message: string, event?: string): Promise<void>;
 }

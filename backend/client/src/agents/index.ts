@@ -1,24 +1,28 @@
 import { claudeAgent } from "./claude.js";
+import { codexAgent } from "./codex.js";
 import { kimiAgent } from "./kimi.js";
 import type { Agent, AgentId, HookInput } from "./types.js";
 
 export { claudeAgent } from "./claude.js";
+export { codexAgent } from "./codex.js";
 export { kimiAgent } from "./kimi.js";
 export type { Agent, AgentHook, AgentId, HookInput } from "./types.js";
 
-export const AGENTS: Agent[] = [claudeAgent, kimiAgent];
+export const AGENTS: Agent[] = [claudeAgent, kimiAgent, codexAgent];
 
 export function agentById(id: AgentId): Agent {
-  return id === "kimi" ? kimiAgent : claudeAgent;
+  return AGENTS.find((agent) => agent.id === id) ?? claudeAgent;
 }
 
 export function isAgentId(value: string | undefined): value is AgentId {
-  return value === "claude" || value === "kimi";
+  return value === "claude" || value === "kimi" || value === "codex";
 }
 
 /**
- * Which CLI fired this hook. Kimi identifies itself in the payload; Claude Code
- * is the default, which keeps every existing install working untouched.
+ * Which CLI fired this hook. Kimi identifies itself in the payload; Codex sends
+ * the same fields Claude Code does and so cannot be told apart from it, which
+ * is why its hooks pass `--agent codex`. Claude Code is the default, which
+ * keeps every existing install working untouched.
  */
 export function detectAgent(hook: HookInput | undefined, override?: string): Agent {
   if (isAgentId(override)) return agentById(override);

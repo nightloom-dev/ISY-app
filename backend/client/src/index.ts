@@ -12,8 +12,8 @@ import { errorMessage, logLine } from "./log.js";
 const COMMANDS = new Set(["init", "status", "check", "upload", "logout", "analyze"]);
 const USAGE =
   "Usage: isy <init|status|logout> [--silent] [--json] [--token <token>]\n" +
-  "       isy upload [--silent] [--hook] [--agent <claude|kimi>]\n" +
-  "       isy check [--ping] [--json] [--hook] [--agent <claude|kimi>]\n" +
+  "       isy upload [--silent] [--hook] [--agent <claude|kimi|codex>]\n" +
+  "       isy check [--ping] [--json] [--hook] [--agent <claude|kimi|codex>]\n" +
   "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]\n" +
   "                   [--expect <dir>] [--update]";
 
@@ -79,7 +79,7 @@ async function run(
           const report = await runUpload({ silent: true, agent: values.agent }, process.cwd());
           const alert = formatUploadAlert(report);
           // Each CLI displays a line its own way; the wording is the same.
-          if (alert) await agentById(report.agent).deliver(alert);
+          if (alert) await agentById(report.agent).deliver(alert, "SessionEnd");
         } catch {
           return;
         }

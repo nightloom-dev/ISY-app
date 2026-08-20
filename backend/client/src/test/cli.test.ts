@@ -13,6 +13,7 @@ const savedEnv = {
   isyHome: process.env.ISY_HOME,
   claude: process.env.CLAUDE_CONFIG_DIR,
   kimi: process.env.KIMI_HOME,
+  codex: process.env.CODEX_HOME,
 };
 
 before(async () => {
@@ -20,9 +21,10 @@ before(async () => {
   claudeConfig = await mkdtemp(join(tmpdir(), "isy-claude-"));
   process.env.ISY_HOME = home;
   process.env.CLAUDE_CONFIG_DIR = claudeConfig;
-  // These assertions are about Claude Code, so pin Kimi somewhere that does not
-  // exist: whether this machine has Kimi installed must not change them.
+  // These assertions are about Claude Code, so pin Kimi and Codex somewhere that does not
+  // exist: whether this machine has them installed must not change them.
   process.env.KIMI_HOME = join(home, "no-kimi-here");
+  process.env.CODEX_HOME = join(home, "no-codex-here");
 });
 
 after(() => {
@@ -32,6 +34,8 @@ after(() => {
   else process.env.CLAUDE_CONFIG_DIR = savedEnv.claude;
   if (savedEnv.kimi === undefined) delete process.env.KIMI_HOME;
   else process.env.KIMI_HOME = savedEnv.kimi;
+  if (savedEnv.codex === undefined) delete process.env.CODEX_HOME;
+  else process.env.CODEX_HOME = savedEnv.codex;
 });
 
 test("encodes a working directory the way Claude Code names its project folder", () => {

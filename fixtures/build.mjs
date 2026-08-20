@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const OUT = join(ROOT, "induced");
 const KIMI_OUT = join(ROOT, "kimi");
+const CODEX_OUT = join(ROOT, "codex");
 const CWD = "/repo";
 const VERSION = "2.1.219";
 
@@ -168,6 +169,121 @@ class Session {
 
     return out.map((line) => JSON.stringify(line)).join("\n");
   }
+
+  // The same session as Codex CLI would have stored it: a rollout event log.
+  // Re-projected from the records above for the same reason kimiLines is, and
+  // deliberately lossy where Codex genuinely is: it has no Read tool, so a read
+  // becomes the shell command Codex would really have run.
+  codexLines() {
+    const first = this.records[0]?.timestamp;
+    const out = [
+      {
+        timestamp: first,
+        type: "session_meta",
+        payload: {
+          session_id: this.sessionId,
+          id: this.sessionId,
+          timestamp: first,
+          cwd: CWD,
+          originator: "codex-tui",
+          cli_version: CODEX_VERSION,
+          source: "cli",
+          base_instructions: { text: "You are Codex, a coding agent." },
+          git: { branch: "feature/checkout", commit_hash: "0".repeat(40) },
+        },
+      },
+    ];
+
+    // Which output shape a result takes depends on how the call was made.
+    const custom = new Set();
+    const item = (timestamp, payload) => out.push({ timestamp, type: "response_item", payload });
+
+    for (const record of this.records) {
+      const content = record.message?.content;
+      const timestamp = record.timestamp;
+
+      if (typeof content === "string") {
+        item(timestamp, { type: "message", role: "user", content: [{ type: "input_text", text: content }] });
+        continue;
+      }
+      if (!Array.isArray(content)) continue;
+
+      for (const block of content) {
+        if (block.type === "text") {
+          item(timestamp, {
+            type: "message",
+            role: "assistant",
+            content: [{ type: "output_text", text: block.text }],
+          });
+        } else if (block.type === "thinking") {
+          item(timestamp, {
+            type: "reasoning",
+            summary: [{ type: "summary_text", text: block.thinking }],
+            content: null,
+            encrypted_content: "gAAAAAB-fixture",
+          });
+        } else if (block.type === "tool_use") {
+          const patch = codexPatch(block.name, block.input);
+          if (patch) {
+            custom.add(block.id);
+            item(timestamp, {
+              type: "custom_tool_call",
+              name: "apply_patch",
+              call_id: block.id,
+              input: patch,
+            });
+          } else {
+            item(timestamp, {
+              type: "function_call",
+              name: "exec_command",
+              call_id: block.id,
+              arguments: JSON.stringify({ cmd: codexCommand(block.name, block.input) }),
+            });
+          }
+        } else if (block.type === "tool_result") {
+          const text = typeof block.content === "string" ? block.content : "";
+          item(timestamp, custom.has(block.tool_use_id)
+            ? {
+                type: "custom_tool_call_output",
+                call_id: block.tool_use_id,
+                output: [{ type: "input_text", text }],
+              }
+            : { type: "function_call_output", call_id: block.tool_use_id, output: text });
+        }
+      }
+    }
+
+    return out.map((line) => JSON.stringify(line)).join("\n");
+  }
+}
+
+const CODEX_VERSION = "0.145.0";
+
+/** Codex edits files through apply_patch envelopes, never an Edit tool. */
+function codexPatch(tool, input) {
+  if (tool === "Write") {
+    const body = String(input.content ?? "").split("\n").map((line) => `+${line}`);
+    return ["*** Begin Patch", `*** Add File: ${input.file_path}`, ...body, "*** End Patch"].join("\n");
+  }
+  if (tool !== "Edit" && tool !== "MultiEdit") return undefined;
+
+  const edits = tool === "MultiEdit" ? input.edits : [input];
+  const hunks = edits.flatMap((edit) => [
+    "@@",
+    ...String(edit.old_string ?? "").split("\n").map((line) => `-${line}`),
+    ...String(edit.new_string ?? "").split("\n").map((line) => `+${line}`),
+  ]);
+  return ["*** Begin Patch", `*** Update File: ${input.file_path}`, ...hunks, "*** End Patch"].join("\n");
+}
+
+/** Everything else Codex does from the shell, so project it as one. */
+function codexCommand(tool, input) {
+  if (tool === "Bash") return String(input.command ?? "");
+  // Codex has no Read: it reads files the way a person would.
+  if (tool === "Read") return `sed -n '1,400p' ${input.file_path}`;
+  if (tool === "Grep") return `rg -n ${JSON.stringify(String(input.pattern ?? ""))} ${input.path ?? "."}`;
+  if (tool === "Glob") return `find ${input.path ?? "."} -name ${JSON.stringify(String(input.pattern ?? "*"))}`;
+  return `${tool} ${JSON.stringify(input)}`;
 }
 
 // Kimi calls the file argument `path`; Grep and Glob take `path` in both CLIs.
@@ -338,9 +454,11 @@ const fixtures = {
 
 await mkdir(OUT, { recursive: true });
 await mkdir(KIMI_OUT, { recursive: true });
+await mkdir(CODEX_OUT, { recursive: true });
 for (const [name, build] of Object.entries(fixtures)) {
   const session = build();
   await writeFile(join(OUT, `session-${name}.jsonl`), `${session.lines()}\n`);
   await writeFile(join(KIMI_OUT, `session-${name}.jsonl`), `${session.kimiLines()}\n`);
+  await writeFile(join(CODEX_OUT, `session-${name}.jsonl`), `${session.codexLines()}\n`);
   console.log(`session-${name}.jsonl  ${session.records.length} records`);
 }

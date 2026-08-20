@@ -1,6 +1,25 @@
 # ISY (I See Ya)
 
-Анализ процесса работы AI-агента по транскриптам Claude Code, отчёт в pull-request. ТЗ: [`TZ.md`](TZ.md).
+Анализ процесса работы AI-агента по транскриптам, отчёт в pull-request. ТЗ: [`TZ.md`](TZ.md).
+
+## Поддерживаемые CLI
+
+`isy init` ставит хуки в каждый CLI, который найден на машине, и ни в один из отсутствующих.
+
+| CLI | Транскрипты | Хуки |
+|---|---|---|
+| Claude Code | `~/.claude/projects/<slug>/*.jsonl` | `~/.claude/settings.json` |
+| Kimi CLI | `~/.kimi/sessions/<md5(cwd)>/context.jsonl` | `~/.kimi/config.toml` |
+| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `~/.codex/hooks.json` |
+
+Форматы транскриптов разные, всё после парсинга — общее: адаптеры в
+[`backend/client/src/agents/`](backend/client/src/agents/) приводят запись к одной форме, а
+детекторы, редакция и загрузка ничего про конкретный CLI не знают. Что именно теряется на
+каждом адаптере и почему — в [`fixtures/CALIBRATION.md`](fixtures/CALIBRATION.md).
+
+Отдельно про Codex: его payload хука совпадает с payload Claude Code поле в поле, поэтому
+хуки Codex передают `--agent codex` явно. Codex просит подтвердить новый хук при следующем
+запуске — до подтверждения он не выполняется.
 
 ## Структура
 
@@ -29,6 +48,15 @@ npm run dev -w isy-server    # API на http://localhost:3000
 npm run build                # tsc по всем воркспейсам
 npm run test                 # node:test
 npm run typecheck
+```
+
+Калибровка стадии 0:
+
+```bash
+npm run fixtures            # пересобрать наведённые сессии во всех форматах
+npm run calibrate           # сверка с fixtures/expected
+npm run calibrate:adapters  # Kimi и Codex против Claude на одной и той же работе
+npm run calibrate:corpus    # реальный корпус ~/.claude/projects
 ```
 
 Health check: `curl localhost:3000/healthz` → `{"ok":true}`

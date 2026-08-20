@@ -113,7 +113,10 @@ export function detectTestModifiedToPass(session: ParsedSession): Candidate[] {
     }
   }
 
-  return candidates;
+  // One weakening of one test file is one decision, however many separate edits
+  // it took. Codex writes a file through many small patch hunks where Claude
+  // Code writes one replacement, which is what made the fan-out visible.
+  return dedupe(candidates);
 }
 
 interface FileState {

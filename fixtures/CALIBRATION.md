@@ -97,14 +97,16 @@ Worst session went from 29 candidates to 6. Distribution now: 7 sessions with no
 
 ## Kimi CLI corpus — 2026-08-20
 
-`npm run fixtures` now writes every induced session twice: `fixtures/induced/`
-as Claude Code stores it, `fixtures/kimi/` as Kimi CLI would. Both are projected
+`npm run fixtures` now writes every induced session once per CLI:
+`fixtures/induced/` as Claude Code stores it, `fixtures/kimi/` as Kimi CLI
+would, `fixtures/codex/` as Codex CLI would. Both are projected
 from the same `Session` object in `build.mjs`, so the two files always describe
 one piece of work and any difference in what stage 0 finds belongs to the Kimi
 adapter, not to the fixture.
 
-`npm run calibrate:kimi` runs both corpora and compares category, file and
-wording. Result: **8/8 sessions agree**, one accepted difference.
+`npm run calibrate:adapters` runs every corpus against the Claude one and
+compares category, file and wording. Result: **8/8 sessions agree**, one
+accepted difference.
 
 ### The accepted difference
 
@@ -150,3 +152,82 @@ documented message model plus tolerant fallbacks. A real capture must confirm:
 4. Whether `md5(cwd)` uses the raw hook `cwd` or a canonicalized path.
 5. Whether `/dev/tty` from a `SessionEnd` hook prints cleanly or garbles the TUI.
 6. Whether Kimi's `session_id` satisfies the server's `^[A-Za-z0-9._-]{1,128}$`.
+
+## Codex CLI corpus — 2026-08-20
+
+`fixtures/codex/` projects the same induced sessions as Codex rollout event
+logs. `npm run calibrate:adapters` compares them against the Claude corpus:
+**8/8 sessions agree**, one accepted difference — the same
+`abandoned-approach` wording split Kimi has, for a stronger reason. Codex has
+no `Read` tool at all: it reads files with `sed`/`cat` like a person, so there
+is no structured file content to seed the revert tracker, and its stdout will
+not be passed off as one.
+
+### What the adapter maps
+
+| Codex | ISY sees |
+|---|---|
+| `function_call` `exec_command` / `shell` / `local_shell_call` | `Bash` |
+| `custom_tool_call` `exec` (a JS harness) | `Bash`, when a `tools.exec_command({cmd:…})` is in the script |
+| `custom_tool_call` `apply_patch`, `*** Update File` | `MultiEdit`, one `edits[]` entry per hunk |
+| `apply_patch`, `*** Add File` | `Write` |
+| `apply_patch`, `*** Delete File` | `Edit` with no diff — nothing records what the file held |
+| `reasoning.summary[].text` | `thinking` |
+| `message` role user / assistant | the turn |
+
+Dropped on purpose: `session_meta.base_instructions` (the frozen system
+prompt), `reasoning.encrypted_content` (an opaque blob, megabytes per session),
+`role: "developer"` messages (harness-injected context, not the user's work),
+and `event_msg` lines, which restate what `response_item` already records.
+
+### Real Codex corpus, 2026-08-20
+
+330 rollouts from `~/.codex/sessions`, ~2.8 s. 94 eligible, 236 gated out
+(163 too short, 73 with no file edits), 73 of the eligible sessions silent.
+
+| | candidates | `abandoned` | `unverified` | `external` | `test_modified` | worst session |
+|---|---|---|---|---|---|---|
+| before | 98 | 6 | 7 | 10 | 75 | 15 |
+| after | 33 | 6 | 7 | 10 | 10 | 4 |
+
+**`test_modified_to_pass` fanned out per hunk.** It was the one detector never
+wired to `dedupe()` — the same fan-out that rule 2 above fixed for git reverts.
+Claude Code hid it: one `Edit` replaces one region, so a test file yields few
+edits. Codex writes the same change as a dozen small patch hunks, so one
+weakened test became fifteen identical candidates. Now deduplicated per
+(category, file, detail) like every other category. The Claude corpus is
+unchanged by the fix (173 transcripts, 46 eligible, 31 candidates).
+
+**`known_gap` is not always reachable on Codex**, unlike on Claude Code where
+all eligible sessions carry `thinking`. Only 76 of 330 rollouts hold reasoning
+in the clear: Codex stores reasoning as `encrypted_content` unless summaries
+are on, and an encrypted blob is not analysable. Of the eligible sessions, 27
+of 94 have the category reachable. This is a property of how the session was
+recorded, not something the adapter can recover.
+
+### Hook facts, read off the CLI itself
+
+Codex 0.145.0 embeds JSON Schemas for every hook, so these were read rather
+than guessed:
+
+- `SessionEnd` input carries `cwd`, `session_id`, `transcript_path`,
+  `hook_event_name`, `reason` — field for field Claude Code's payload, which is
+  why the agent cannot be told from the payload and the hooks pass
+  `--agent codex` outright.
+- `SessionStart` output supports `systemMessage`. **`SessionEnd` has no output
+  schema at all**, so nothing said there reaches the user. An upload's line is
+  parked and shown at the next SessionStart.
+- Hooks live in `~/.codex/hooks.json`, the same shape as Claude's
+  `settings.json`, and Codex keeps a trust ledger in `config.toml` keyed by
+  position (`hooks.json:session_start:0:0`). ISY therefore appends its matcher
+  group and never inserts ahead of one, or it would untrust the user's own
+  hooks. A newly written hook still needs the user's approval at next start.
+
+### Still unverified — needs one real Codex session
+
+1. Whether a detached `SessionEnd` hook (`nohup … &`) survives Codex's teardown
+   long enough to finish a 30 s upload budget on a slow network.
+2. Whether Codex's `session_id` satisfies the server's `^[A-Za-z0-9._-]{1,128}$`
+   — the uuids seen so far do.
+3. Whether `transcript_path` is ever null in practice, which is the case the
+   cwd fallback exists for.

@@ -1,0 +1,416 @@
+/**
+ * Codex CLI keeps a session as a `rollout-*.jsonl` event log: one JSON object
+ * per line, `{timestamp, type, payload}`. The conversation lives in
+ * `type: "response_item"` lines; everything else is bookkeeping.
+ *
+ * Output is Claude-Code-record-shaped JSONL, because the server re-parses the
+ * uploaded transcript with the same parseLines the client uses
+ * (backend/server/src/cascade.ts). One shape downstream, one adapter here.
+ *
+ * Everything here is deliberately tolerant: an unrecognised shape yields no
+ * record rather than a wrong one.
+ */
+
+/** Codex runs shell commands under several tool names across builds. */
+const SHELL_TOOLS = new Set(["exec_command", "shell", "shell_command", "local_shell_call"]);
+
+/** `tools.exec_command({cmd:"…"})` inside an `exec` harness script — bare or quoted key. */
+const EXEC_CMD = /exec_command\(\s*\{[^}]*?(?:\bcmd|"cmd")\s*:\s*("(?:[^"\\]|\\.)*")/s;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/** A Codex rollout opens with its session_meta line. */
+export function isCodexTranscript(firstLine: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(firstLine);
+    return isObject(parsed) && parsed.type === "session_meta";
+  } catch {
+    return false;
+  }
+}
+
+/** Text out of a content array of `{type, text}` parts, or a plain string. */
+function contentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+
+  const parts: string[] = [];
+  for (const part of content) {
+    if (typeof part === "string") parts.push(part);
+    else if (isObject(part) && typeof part.text === "string") parts.push(part.text);
+  }
+  return parts.join("\n");
+}
+
+/**
+ * Reasoning Codex actually recorded in the clear. `encrypted_content` is an
+ * opaque blob — megabytes of it per session — and is deliberately dropped:
+ * it cannot be analysed and must never reach the server.
+ */
+function reasoningText(payload: Record<string, unknown>): string | undefined {
+  const summary = contentText(payload.summary);
+  const content = contentText(payload.content);
+  const text = [summary, content].filter((part) => part.length > 0).join("\n");
+  return text.length > 0 ? text : undefined;
+}
+
+interface PatchEdit {
+  tool: string;
+  input: Record<string, unknown>;
+}
+
+interface Hunk {
+  old_string: string;
+  new_string: string;
+}
+
+/**
+ * One `apply_patch` envelope as Claude-shaped edit tool calls.
+ *
+ * A patch can touch several files, so this returns one call per file:
+ * `MultiEdit` carries every hunk of an updated file as an `edits` array, which
+ * is the shape parser.ts already unpacks into per-hunk FileEdits.
+ */
+export function parseApplyPatch(patch: string): PatchEdit[] {
+  const edits: PatchEdit[] = [];
+
+  /** The file section being read: an update collecting hunks, or a new file. */
+  let update: { path: string; hunks: Hunk[]; open?: { old: string[]; new: string[] } } | undefined;
+  let added: { path: string; body: string[] } | undefined;
+
+  const closeHunk = (): void => {
+    if (!update?.open) return;
+    // A section with no `+`/`-` at all is context Codex emitted for position only.
+    if (update.open.old.length > 0 || update.open.new.length > 0) {
+      update.hunks.push({
+        old_string: update.open.old.join("\n"),
+        new_string: update.open.new.join("\n"),
+      });
+    }
+    update.open = undefined;
+  };
+
+  const closeFile = (): void => {
+    closeHunk();
+
+    if (update) {
+      if (update.hunks.length > 0) {
+        edits.push({ tool: "MultiEdit", input: { file_path: update.path, edits: update.hunks } });
+      } else {
+        // A file named by the patch with nothing parsed under it: still an edit,
+        // just one whose before and after we could not recover.
+        edits.push({ tool: "Edit", input: { file_path: update.path } });
+      }
+      update = undefined;
+    }
+
+    if (added) {
+      edits.push({ tool: "Write", input: { file_path: added.path, content: added.body.join("\n") } });
+      added = undefined;
+    }
+  };
+
+  for (const line of patch.split("\n")) {
+    const updating = /^\*\*\* (?:Update|Move) File: (.+)$/.exec(line);
+    if (updating) {
+      closeFile();
+      update = { path: updating[1]!.trim(), hunks: [] };
+      continue;
+    }
+
+    const adding = /^\*\*\* Add File: (.+)$/.exec(line);
+    if (adding) {
+      closeFile();
+      added = { path: adding[1]!.trim(), body: [] };
+      continue;
+    }
+
+    const deleting = /^\*\*\* Delete File: (.+)$/.exec(line);
+    if (deleting) {
+      closeFile();
+      // Nothing records what the file held, so this is an edit with no diff.
+      edits.push({ tool: "Edit", input: { file_path: deleting[1]!.trim() } });
+      continue;
+    }
+
+    if (/^\*\*\* (?:Begin|End) Patch\s*$/.test(line)) {
+      closeFile();
+      continue;
+    }
+
+    if (added) {
+      if (line.startsWith("+")) added.body.push(line.slice(1));
+      continue;
+    }
+
+    if (!update) continue;
+
+    if (line.startsWith("@@")) {
+      closeHunk();
+      update.open = { old: [], new: [] };
+      continue;
+    }
+
+    update.open ??= { old: [], new: [] };
+    if (line.startsWith("-")) update.open.old.push(line.slice(1));
+    else if (line.startsWith("+")) update.open.new.push(line.slice(1));
+    else if (line.startsWith(" ")) {
+      // Context belongs to both sides, so old_string and new_string stay
+      // anchored the way an Edit's own strings are.
+      update.open.old.push(line.slice(1));
+      update.open.new.push(line.slice(1));
+    }
+  }
+
+  closeFile();
+  return edits;
+}
+
+
+/** JSON arguments, whether Codex sent an object or a serialised string. */
+function toolArguments(payload: Record<string, unknown>): Record<string, unknown> {
+  const raw = payload.arguments ?? payload.input;
+  if (isObject(raw)) return raw;
+  if (typeof raw !== "string") return {};
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isObject(parsed) ? parsed : {};
+  } catch {
+    // A truncated or non-JSON argument string: keep the call, lose the
+    // arguments. Better than dropping the tool use entirely.
+    return {};
+  }
+}
+
+/**
+ * An argv array as a command line. A `sh -c` wrapper unwraps to its script;
+ * anything else is the command itself, joined whole.
+ */
+function argvCommand(argv: unknown[]): string | undefined {
+  const parts = argv.filter((part): part is string => typeof part === "string");
+  if (parts.length === 0) return undefined;
+  // `["bash", "-lc", "<script>"]` — the script is the command that ran.
+  const shellish = /(?:^|\/)(?:ba|z)?sh$/.test(parts[0]!);
+  const flag = shellish ? parts.findIndex((part, i) => i > 0 && /^-[a-z]*c/.test(part)) : -1;
+  if (flag >= 0) return flag + 1 < parts.length ? parts[flag + 1] : undefined;
+  return parts.join(" ");
+}
+
+/** The shell command behind a Codex tool call, whatever wrapper it arrived in. */
+function shellCommand(name: string, payload: Record<string, unknown>): string | undefined {
+  if (SHELL_TOOLS.has(name)) {
+    const args = toolArguments(payload);
+    const direct = asString(args.cmd) ?? asString(args.command);
+    if (direct) return direct;
+    // Older builds send an argv array, as the Responses API shell tool does;
+    // `local_shell_call` keeps it under `action.command` instead.
+    const argv = Array.isArray(args.command)
+      ? args.command
+      : isObject(payload.action) && Array.isArray(payload.action.command)
+        ? payload.action.command
+        : undefined;
+    return argv ? argvCommand(argv) : undefined;
+  }
+
+  if (name !== "exec") return undefined;
+
+  // The `exec` harness is a JS snippet; the shell command sits inside it.
+  const script = asString(payload.input);
+  if (!script) return undefined;
+
+  const match = EXEC_CMD.exec(script);
+  if (!match) return undefined;
+  try {
+    const command: unknown = JSON.parse(match[1]!);
+    return typeof command === "string" ? command : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Claude-shaped tool_use blocks for one Codex tool call. */
+function toolUseBlocks(payload: Record<string, unknown>): Record<string, unknown>[] {
+  // A `local_shell_call` has no `name` — its type is the tool's name.
+  const name = asString(payload.name) ?? (payload.type === "local_shell_call" ? "local_shell_call" : undefined);
+  const callId = asString(payload.call_id) ?? asString(payload.id);
+  if (!name || !callId) return [];
+
+  const command = shellCommand(name, payload);
+  if (command !== undefined) {
+    return [{ type: "tool_use", id: callId, name: "Bash", input: { command } }];
+  }
+
+  if (name === "apply_patch") {
+    const patch = asString(payload.input) ?? asString(toolArguments(payload).input);
+    const edits = patch ? parseApplyPatch(patch) : [];
+    if (edits.length > 0) {
+      // The first edit keeps the bare call id so the tool result still lands on
+      // it; the rest are suffixed to stay unique.
+      return edits.map((edit, index) => ({
+        type: "tool_use",
+        id: index === 0 ? callId : `${callId}#${index}`,
+        name: edit.tool,
+        input: edit.input,
+      }));
+    }
+  }
+
+  // Anything else — update_plan, MCP calls, a JS-only `exec` script — is kept
+  // under its own name so it still counts as a tool use.
+  const input = name === "exec" ? { script: payload.input } : toolArguments(payload);
+  return [{ type: "tool_use", id: callId, name, input }];
+}
+
+/** The text of a tool result, whichever output shape Codex used. */
+function outputText(payload: Record<string, unknown>): string {
+  const output = payload.output;
+  if (typeof output === "string") return output;
+  return contentText(output);
+}
+
+/**
+ * Codex exec output carries its exit code — as `metadata.exit_code` in a JSON
+ * envelope, or as "Process exited with code N" in plain text. A non-zero code
+ * is what Claude records as `is_error`, and the failure detectors key off it.
+ */
+function execFailed(text: string): boolean {
+  const match = /Process exited with code (\d+)/.exec(text);
+  if (match) return match[1] !== "0";
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (isObject(parsed) && isObject(parsed.metadata) && typeof parsed.metadata.exit_code === "number") {
+      return parsed.metadata.exit_code !== 0;
+    }
+  } catch {
+    // Plain text with no exit marker: nothing to conclude.
+  }
+  return false;
+}
+
+export interface CodexOptions {
+  sessionId?: string;
+  cwd?: string;
+  version?: string;
+}
+
+/** Turn one Codex rollout into Claude-shaped transcript records. */
+export function toClaudeRecords(rollout: Iterable<string>, options: CodexOptions = {}): string[] {
+  const out: string[] = [];
+  let index = 0;
+  let parent: string | null = null;
+
+  let sessionId = options.sessionId;
+  let cwd = options.cwd;
+  let version = options.version;
+
+  const emit = (record: Record<string, unknown>): void => {
+    const uuid = `codex-${index}`;
+    out.push(
+      JSON.stringify({
+        ...record,
+        uuid,
+        parentUuid: parent,
+        sessionId,
+        cwd,
+        version: version ?? "codex",
+        isSidechain: false,
+      }),
+    );
+    parent = uuid;
+    index += 1;
+  };
+
+  for (const line of rollout) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!isObject(parsed)) continue;
+
+    const timestamp = asString(parsed.timestamp);
+    const payload = isObject(parsed.payload) ? parsed.payload : undefined;
+    if (!payload) continue;
+
+    if (parsed.type === "session_meta") {
+      // `base_instructions` is the frozen system prompt: never ours to analyse
+      // and never worth uploading.
+      sessionId ??= asString(payload.session_id) ?? asString(payload.id);
+      cwd ??= asString(payload.cwd);
+      version ??= asString(payload.cli_version);
+      continue;
+    }
+
+    // `event_msg` restates what `response_item` already records, and
+    // `turn_context` / `world_state` are bookkeeping.
+    if (parsed.type !== "response_item") continue;
+
+    const kind = asString(payload.type);
+
+    if (kind === "message") {
+      const role = asString(payload.role);
+      // `developer` messages are harness-injected context, not the user's work.
+      if (role !== "user" && role !== "assistant") continue;
+
+      const text = contentText(payload.content);
+      if (!text) continue;
+
+      emit({
+        type: role,
+        timestamp,
+        message: { role, content: [{ type: "text", text }] },
+      });
+      continue;
+    }
+
+    if (kind === "reasoning") {
+      const thinking = reasoningText(payload);
+      if (!thinking) continue;
+      emit({
+        type: "assistant",
+        timestamp,
+        message: { role: "assistant", content: [{ type: "thinking", thinking }] },
+      });
+      continue;
+    }
+
+    if (kind === "function_call" || kind === "custom_tool_call" || kind === "local_shell_call") {
+      const blocks = toolUseBlocks(payload);
+      if (blocks.length === 0) continue;
+      emit({ type: "assistant", timestamp, message: { role: "assistant", content: blocks } });
+      continue;
+    }
+
+    if (kind === "function_call_output" || kind === "custom_tool_call_output") {
+      const id = asString(payload.call_id);
+      if (!id) continue;
+      const text = outputText(payload);
+      const failed = execFailed(text);
+
+      emit({
+        type: "user",
+        timestamp,
+        message: {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: id, content: text, ...(failed ? { is_error: true } : {}) },
+          ],
+        },
+        toolUseResult: { stdout: text },
+      });
+    }
+  }
+
+  return out;
+}

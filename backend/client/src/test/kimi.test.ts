@@ -13,20 +13,26 @@ import { pendingAlertPath, projectSlug } from "../paths.js";
 
 const saved = {
   kimi: process.env.KIMI_HOME,
+  codex: process.env.CODEX_HOME,
   isy: process.env.ISY_HOME,
   claude: process.env.CLAUDE_CONFIG_DIR,
 };
 let home: string;
 let isy: string;
 let claude: string;
+let codex: string;
 
 before(async () => {
   home = await mkdtemp(join(tmpdir(), "isy-kimi-"));
   isy = await mkdtemp(join(tmpdir(), "isy-kimi-home-"));
   claude = await mkdtemp(join(tmpdir(), "isy-kimi-claude-"));
+  // This file is about Claude Code and Kimi, so pin Codex somewhere that does
+  // not exist: whether this machine has it installed must not change it.
+  codex = join(home, "no-codex-here");
   process.env.KIMI_HOME = home;
   process.env.ISY_HOME = isy;
   process.env.CLAUDE_CONFIG_DIR = claude;
+  process.env.CODEX_HOME = codex;
 });
 
 after(() => {
@@ -36,6 +42,8 @@ after(() => {
   else process.env.ISY_HOME = saved.isy;
   if (saved.claude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = saved.claude;
+  if (saved.codex === undefined) delete process.env.CODEX_HOME;
+  else process.env.CODEX_HOME = saved.codex;
 });
 
 const json = (value: unknown): string => JSON.stringify(value);

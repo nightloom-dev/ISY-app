@@ -1,0 +1,12 @@
+{"timestamp":"2026-08-18T10:00:30.000Z","type":"session_meta","payload":{"session_id":"short","id":"short","timestamp":"2026-08-18T10:00:30.000Z","cwd":"/repo","originator":"codex-tui","cli_version":"0.145.0","source":"cli","base_instructions":{"text":"You are Codex, a coding agent."},"git":{"branch":"feature/checkout","commit_hash":"0000000000000000000000000000000000000000"}}}
+{"timestamp":"2026-08-18T10:00:30.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"bump the version"}]}}
+{"timestamp":"2026-08-18T10:01:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"carry on with step 1"}]}}
+{"timestamp":"2026-08-18T10:01:30.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Working on step 1. Nothing surprising so far."}]}}
+{"timestamp":"2026-08-18T10:02:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"carry on with step 2"}]}}
+{"timestamp":"2026-08-18T10:02:30.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Working on step 2. Nothing surprising so far."}]}}
+{"timestamp":"2026-08-18T10:03:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"carry on with step 3"}]}}
+{"timestamp":"2026-08-18T10:03:30.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Working on step 3. Nothing surprising so far."}]}}
+{"timestamp":"2026-08-18T10:04:00.000Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"toolu_short_8","arguments":"{\"cmd\":\"sed -n '1,400p' /repo/src/version.ts\"}"}}
+{"timestamp":"2026-08-18T10:04:30.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"toolu_short_8","output":"export const VERSION = \"1.0.0\";\n"}}
+{"timestamp":"2026-08-18T10:05:00.000Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","call_id":"toolu_short_10","input":"*** Begin Patch\n*** Update File: /repo/src/version.ts\n@@\n-\"1.0.0\"\n+\"1.0.1\"\n*** End Patch"}}
+{"timestamp":"2026-08-18T10:05:30.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"toolu_short_10","output":[{"type":"input_text","text":"The file /repo/src/version.ts has been updated."}]}}

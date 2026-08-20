@@ -1,4 +1,6 @@
+import { createReadStream } from "node:fs";
 import { readFile, readdir, stat } from "node:fs/promises";
+import { createInterface } from "node:readline";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { SessionFile } from "./types.js";
@@ -97,4 +99,17 @@ export async function findSessions(cwd: string): Promise<SessionFile[]> {
 export async function latestSession(cwd: string): Promise<SessionFile | undefined> {
   const sessions = await findSessions(cwd);
   return sessions[0];
+}
+
+/** The first line of a file, without reading the rest: transcripts get large. */
+export async function firstLine(path: string): Promise<string> {
+  const input = createReadStream(path, { encoding: "utf8" });
+  const reader = createInterface({ input, crlfDelay: Infinity });
+  try {
+    for await (const line of reader) return line;
+    return "";
+  } finally {
+    reader.close();
+    input.destroy();
+  }
 }

@@ -1,4 +1,5 @@
 import { presentAgents } from "../agents/index.js";
+import { series } from "./check.js";
 import type { AgentId } from "../agents/index.js";
 import { readConfig } from "../config.js";
 import { packageVersion, projectSlug } from "../paths.js";
@@ -156,8 +157,8 @@ export function formatStatus(report: StatusReport): string {
     lines.push("");
     lines.push(
       report.agents.length === 0
-        ? "  no supported CLI found. Looked for Claude Code and Kimi CLI."
-        : `  no ${report.agents.map((agent) => agent.label).join(" or ")} sessions recorded for this directory`,
+        ? "  no supported CLI found. Looked for Claude Code, Kimi CLI and Codex CLI."
+        : `  no ${series(report.agents.map((agent) => agent.label), "or")} sessions recorded for this directory`,
     );
     return lines.join("\n");
   }
