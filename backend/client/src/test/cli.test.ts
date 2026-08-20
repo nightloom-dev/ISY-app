@@ -9,13 +9,20 @@ import { findSessions, projectSlug, queueDir } from "../paths.js";
 
 let home: string;
 let claudeConfig: string;
-const savedEnv = { isyHome: process.env.ISY_HOME, claude: process.env.CLAUDE_CONFIG_DIR };
+const savedEnv = {
+  isyHome: process.env.ISY_HOME,
+  claude: process.env.CLAUDE_CONFIG_DIR,
+  kimi: process.env.KIMI_HOME,
+};
 
 before(async () => {
   home = await mkdtemp(join(tmpdir(), "isy-home-"));
   claudeConfig = await mkdtemp(join(tmpdir(), "isy-claude-"));
   process.env.ISY_HOME = home;
   process.env.CLAUDE_CONFIG_DIR = claudeConfig;
+  // These assertions are about Claude Code, so pin Kimi somewhere that does not
+  // exist: whether this machine has Kimi installed must not change them.
+  process.env.KIMI_HOME = join(home, "no-kimi-here");
 });
 
 after(() => {
@@ -23,6 +30,8 @@ after(() => {
   else process.env.ISY_HOME = savedEnv.isyHome;
   if (savedEnv.claude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = savedEnv.claude;
+  if (savedEnv.kimi === undefined) delete process.env.KIMI_HOME;
+  else process.env.KIMI_HOME = savedEnv.kimi;
 });
 
 test("encodes a working directory the way Claude Code names its project folder", () => {
@@ -119,6 +128,8 @@ test("reports configuration, queue and the latest parsed session", async () => {
   assert.equal(report.latestSession?.malformedLines, 1);
 
   const text = formatStatus(report);
+  assert.match(text, /Claude Code\s+1 session\(s\)/);
+  assert.match(text, /latest\s+abc \(Claude Code\)/);
   assert.match(text, /token\s+configured \(octocat\)/);
   assert.match(text, /queue\s+1 pending, 1 failed/);
   assert.match(text, /latest\s+abc/);

@@ -1,5 +1,5 @@
+import { presentAgents } from "../agents/index.js";
 import { readConfig, writeConfig } from "../config.js";
-import { removeHook, settingsLocation } from "../hook.js";
 import { logLine } from "../log.js";
 import { configPath } from "../paths.js";
 
@@ -9,12 +9,17 @@ export async function runLogout(): Promise<void> {
 
   const { token: _token, githubLogin: _githubLogin, ...rest } = config;
   await writeConfig(rest);
-
-  const hook = await removeHook();
-  logLine(`logout: token ${hadToken ? "removed" : "absent"}, hook ${hook}`);
-
   console.log(hadToken ? `Token removed from ${configPath()}` : "No token was configured");
-  console.log(
-    hook === "removed" ? `Hook removed from ${settingsLocation()}` : "No ISY hook was installed",
-  );
+
+  let removed = 0;
+  for (const agent of await presentAgents()) {
+    const hook = await agent.removeHooks();
+    logLine(`logout: ${agent.id} hooks ${hook}`);
+    if (hook === "removed") {
+      removed += 1;
+      console.log(`${agent.label} hooks removed from ${agent.configLocation()}`);
+    }
+  }
+
+  if (removed === 0) console.log("No ISY hooks were installed");
 }

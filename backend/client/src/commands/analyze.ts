@@ -1,5 +1,9 @@
+import { createReadStream } from "node:fs";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { createInterface } from "node:readline";
+import { kimiAgent } from "../agents/index.js";
+import { isKimiTranscript } from "../agents/kimi-records.js";
 import { readConfig } from "../config.js";
 import { parseLines } from "../parser.js";
 import { packageVersion } from "../paths.js";
@@ -62,6 +66,33 @@ export async function expandInputs(inputs: readonly string[]): Promise<string[]>
   return [...new Set(files)].sort();
 }
 
+async function firstLine(path: string): Promise<string> {
+  const input = createReadStream(path, { encoding: "utf8" });
+  const reader = createInterface({ input, crlfDelay: Infinity });
+  try {
+    for await (const line of reader) return line;
+    return "";
+  } finally {
+    reader.close();
+    input.destroy();
+  }
+}
+
+/**
+ * Which CLI wrote this file. Sniffing beats a flag: a directory handed to
+ * `isy analyze` can hold transcripts from both.
+ */
+async function transcriptLines(
+  file: string,
+  extraPatterns: readonly string[] | undefined,
+): Promise<string[]> {
+  if (isKimiTranscript(await firstLine(file))) {
+    return kimiAgent.redactedLines(file, { extraPatterns });
+  }
+  const { lines } = await redactTranscriptFile(file, { extraPatterns });
+  return lines;
+}
+
 export async function analyzeFiles(
   files: readonly string[],
   extraPatterns: readonly string[] | undefined,
@@ -69,7 +100,7 @@ export async function analyzeFiles(
   const sessions: AnalyzedSession[] = [];
 
   for (const file of files) {
-    const { lines } = await redactTranscriptFile(file, { extraPatterns });
+    const lines = await transcriptLines(file, extraPatterns);
     const session = parseLines(lines);
     const result: Stage0Result = runStage0(session);
 

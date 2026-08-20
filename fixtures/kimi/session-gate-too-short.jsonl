@@ -1,0 +1,12 @@
+{"role":"_system_prompt","content":"You are Kimi, a coding agent."}
+{"role":"user","content":"bump the version","timestamp":"2026-08-18T10:00:30.000Z"}
+{"role":"user","content":"carry on with step 1","timestamp":"2026-08-18T10:01:00.000Z"}
+{"role":"assistant","content":"Working on step 1. Nothing surprising so far.","timestamp":"2026-08-18T10:01:30.000Z"}
+{"role":"user","content":"carry on with step 2","timestamp":"2026-08-18T10:02:00.000Z"}
+{"role":"assistant","content":"Working on step 2. Nothing surprising so far.","timestamp":"2026-08-18T10:02:30.000Z"}
+{"role":"user","content":"carry on with step 3","timestamp":"2026-08-18T10:03:00.000Z"}
+{"role":"assistant","content":"Working on step 3. Nothing surprising so far.","timestamp":"2026-08-18T10:03:30.000Z"}
+{"role":"assistant","content":"","timestamp":"2026-08-18T10:04:00.000Z","tool_calls":[{"id":"toolu_short_8","type":"function","function":{"name":"Read","arguments":"{\"path\":\"/repo/src/version.ts\"}"}}]}
+{"role":"tool","tool_call_id":"toolu_short_8","content":"export const VERSION = \"1.0.0\";\n","timestamp":"2026-08-18T10:04:30.000Z"}
+{"role":"assistant","content":"","timestamp":"2026-08-18T10:05:00.000Z","tool_calls":[{"id":"toolu_short_10","type":"function","function":{"name":"Edit","arguments":"{\"path\":\"/repo/src/version.ts\",\"old_string\":\"\\\"1.0.0\\\"\",\"new_string\":\"\\\"1.0.1\\\"\"}"}}]}
+{"role":"tool","tool_call_id":"toolu_short_10","content":"The file /repo/src/version.ts has been updated.","timestamp":"2026-08-18T10:05:30.000Z"}

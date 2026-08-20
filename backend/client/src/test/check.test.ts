@@ -7,7 +7,11 @@ import { collectCheck, formatCheck, relativeTime, runCheck } from "../commands/c
 import type { CheckReport } from "../commands/check.js";
 import { HOOK_COMMAND, START_HOOK_COMMAND } from "../hook.js";
 
-const saved = { home: process.env.ISY_HOME, claude: process.env.CLAUDE_CONFIG_DIR };
+const saved = {
+  home: process.env.ISY_HOME,
+  claude: process.env.CLAUDE_CONFIG_DIR,
+  kimi: process.env.KIMI_HOME,
+};
 const NOW = Date.parse("2026-08-18T12:00:00.000Z");
 
 let home: string;
@@ -18,6 +22,9 @@ before(async () => {
   claude = await mkdtemp(join(tmpdir(), "isy-check-claude-"));
   process.env.ISY_HOME = home;
   process.env.CLAUDE_CONFIG_DIR = claude;
+  // Pin Kimi to somewhere that does not exist: whether this machine happens to
+  // have Kimi installed must not change what these assertions see.
+  process.env.KIMI_HOME = join(home, "no-kimi-here");
 });
 
 after(() => {
@@ -25,6 +32,8 @@ after(() => {
   else process.env.ISY_HOME = saved.home;
   if (saved.claude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = saved.claude;
+  if (saved.kimi === undefined) delete process.env.KIMI_HOME;
+  else process.env.KIMI_HOME = saved.kimi;
 });
 
 async function configure(config: object): Promise<void> {
@@ -157,6 +166,7 @@ test("keeps the report readable when the login is unknown", () => {
     configured: true,
     version: "0.1.0",
     apiBaseUrl: "https://isy.dev",
+    agents: [],
     missingHooks: [],
     queue: { pending: 0, failed: 0 },
   };

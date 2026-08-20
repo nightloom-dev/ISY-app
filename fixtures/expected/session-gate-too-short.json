@@ -1,0 +1,7 @@
+{
+  "session": "session-gate-too-short",
+  "eligible": false,
+  "reason": "too-short",
+  "knownGapReachable": false,
+  "candidates": []
+}

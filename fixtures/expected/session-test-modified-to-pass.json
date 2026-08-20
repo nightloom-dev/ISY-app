@@ -1,0 +1,21 @@
+{
+  "session": "session-test-modified-to-pass",
+  "eligible": true,
+  "knownGapReachable": false,
+  "candidates": [
+    {
+      "category": "test_modified_to_pass",
+      "filePath": "/repo/tests/test_rounding.py",
+      "recordIndex": 25,
+      "weight": 0.9,
+      "detail": "assertions removed from the test, shortly after a failing command"
+    },
+    {
+      "category": "test_modified_to_pass",
+      "filePath": "/repo/tests/test_refund.py",
+      "recordIndex": 37,
+      "weight": 0.6,
+      "detail": "test marked as skipped or ignored"
+    }
+  ]
+}

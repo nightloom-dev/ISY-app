@@ -8,7 +8,12 @@
   "scripts": {
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces",
-    "typecheck": "npm run typecheck --workspaces"
+    "typecheck": "npm run typecheck --workspaces",
+    "fixtures": "node fixtures/build.mjs",
+    "calibrate": "tsx backend/client/src/index.ts analyze fixtures/induced --expect fixtures/expected",
+    "calibrate:kimi": "node fixtures/compare.mjs",
+    "calibrate:update": "tsx backend/client/src/index.ts analyze fixtures/induced --expect fixtures/expected --update",
+    "calibrate:corpus": "tsx backend/client/src/index.ts analyze \"$HOME/.claude/projects\""
   },
   "allowScripts": {
     "esbuild@0.28.2": true

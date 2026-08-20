@@ -33,6 +33,15 @@ export function queueDir(): string {
   return join(isyHome(), "queue");
 }
 
+/**
+ * Where an alert waits when it could not be shown at the moment it happened.
+ * Kimi discards hook stdout on its lifecycle events, so an alert raised as a
+ * session ends is parked here and drained at the next prompt.
+ */
+export function pendingAlertPath(): string {
+  return join(isyHome(), "pending-alert");
+}
+
 export function claudeConfigDir(): string {
   return process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
 }

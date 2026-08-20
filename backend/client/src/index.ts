@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { agentById } from "./agents/index.js";
 import { runAnalyze } from "./commands/analyze.js";
 import { runCheck } from "./commands/check.js";
 import { runInit } from "./commands/init.js";
@@ -11,8 +12,8 @@ import { errorMessage, logLine } from "./log.js";
 const COMMANDS = new Set(["init", "status", "check", "upload", "logout", "analyze"]);
 const USAGE =
   "Usage: isy <init|status|logout> [--silent] [--json] [--token <token>]\n" +
-  "       isy upload [--silent] [--hook]\n" +
-  "       isy check [--ping] [--json] [--hook]\n" +
+  "       isy upload [--silent] [--hook] [--agent <claude|kimi>]\n" +
+  "       isy check [--ping] [--json] [--hook] [--agent <claude|kimi>]\n" +
   "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]\n" +
   "                   [--expect <dir>] [--update]";
 
@@ -38,6 +39,7 @@ function parse() {
         update: { type: "boolean", default: false },
         hook: { type: "boolean", default: false },
         ping: { type: "boolean", default: false },
+        agent: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
       },
     });
@@ -57,6 +59,7 @@ async function run(
     update: boolean;
     hook: boolean;
     ping: boolean;
+    agent?: string;
   },
   positionals: string[],
 ): Promise<void> {
@@ -64,7 +67,7 @@ async function run(
     case "status":
       return runStatus({ json: values.json }, process.cwd());
     case "check":
-      return runCheck({ json: values.json, hook: values.hook, ping: values.ping });
+      return runCheck({ json: values.json, hook: values.hook, ping: values.ping, agent: values.agent });
     case "init":
       return runInit({ token: values.token });
     case "logout":
@@ -73,16 +76,17 @@ async function run(
       // A SessionEnd hook must not break the session it reports on (§4.2).
       if (values.hook) {
         try {
-          const report = await runUpload({ silent: true }, process.cwd());
+          const report = await runUpload({ silent: true, agent: values.agent }, process.cwd());
           const alert = formatUploadAlert(report);
-          if (alert) console.log(JSON.stringify({ systemMessage: alert }));
+          // Each CLI displays a line its own way; the wording is the same.
+          if (alert) await agentById(report.agent).deliver(alert);
         } catch {
           return;
         }
         return;
       }
 
-      const report = await runUpload({ silent: values.silent }, process.cwd());
+      const report = await runUpload({ silent: values.silent, agent: values.agent }, process.cwd());
       if (!values.silent) console.log(formatUploadReport(report));
       return;
     }

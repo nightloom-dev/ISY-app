@@ -1,6 +1,7 @@
+import { presentAgents } from "../agents/index.js";
+import type { AgentId } from "../agents/index.js";
 import { readConfig } from "../config.js";
-import { parseTranscriptFile } from "../parser.js";
-import { findSessions, packageVersion, projectDir, projectSlug } from "../paths.js";
+import { packageVersion, projectSlug } from "../paths.js";
 import { countQueue } from "../queue.js";
 
 interface QueueCounts {
@@ -9,6 +10,7 @@ interface QueueCounts {
 }
 
 interface LatestSessionReport {
+  agent: AgentId;
   sessionId: string;
   path: string;
   sizeBytes: number;
@@ -23,6 +25,14 @@ interface LatestSessionReport {
   unknownTypes: Record<string, number>;
 }
 
+export interface AgentSessions {
+  id: AgentId;
+  label: string;
+  transcriptDir: string;
+  sessions: number;
+  latest?: LatestSessionReport;
+}
+
 export interface StatusReport {
   version: string;
   tokenConfigured: boolean;
@@ -33,23 +43,63 @@ export interface StatusReport {
   project: {
     cwd: string;
     slug: string;
-    transcriptDir: string;
+    /** Across every CLI installed here. */
     sessions: number;
   };
+  agents: AgentSessions[];
+  /** The newest session for this directory, whichever CLI produced it. */
   latestSession?: LatestSessionReport;
 }
 
 const DEFAULT_API = "https://isy.dev";
 
 export async function collectStatus(cwd: string): Promise<StatusReport> {
-  const [version, config, queue, sessions] = await Promise.all([
+  const [version, config, queue, installed] = await Promise.all([
     packageVersion(),
     readConfig(),
     countQueue(),
-    findSessions(cwd),
+    presentAgents(),
   ]);
 
-  const report: StatusReport = {
+  const agents: AgentSessions[] = [];
+  for (const agent of installed) {
+    const sessions = await agent.sessionsIn(cwd);
+    const entry: AgentSessions = {
+      id: agent.id,
+      label: agent.label,
+      transcriptDir: agent.transcriptDir(cwd),
+      sessions: sessions.length,
+    };
+
+    const latest = sessions[0];
+    if (latest) {
+      const parsed = await agent.parsedSession(latest.path, cwd);
+      entry.latest = {
+        agent: agent.id,
+        sessionId: parsed.sessionId ?? latest.sessionId,
+        path: latest.path,
+        sizeBytes: latest.sizeBytes,
+        modifiedAt: latest.modifiedAt.toISOString(),
+        records: parsed.records.length,
+        assistantRecords: parsed.meta.assistantRecords,
+        sidechainRecords: parsed.meta.sidechainRecords,
+        toolUses: parsed.toolUses.length,
+        editedFiles: parsed.fileEdits.size,
+        thinkingBlocks: parsed.meta.thinkingBlocks,
+        malformedLines: parsed.skipped.malformedJson + parsed.skipped.notAnObject,
+        unknownTypes: parsed.skipped.unknownTypes,
+      };
+    }
+
+    agents.push(entry);
+  }
+
+  const newest = agents
+    .map((entry) => entry.latest)
+    .filter((latest) => latest !== undefined)
+    .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt))[0];
+
+  return {
     version,
     tokenConfigured: typeof config.token === "string" && config.token.length > 0,
     githubLogin: config.githubLogin,
@@ -59,31 +109,11 @@ export async function collectStatus(cwd: string): Promise<StatusReport> {
     project: {
       cwd,
       slug: projectSlug(cwd),
-      transcriptDir: projectDir(cwd),
-      sessions: sessions.length,
+      sessions: agents.reduce((total, entry) => total + entry.sessions, 0),
     },
+    agents,
+    latestSession: newest,
   };
-
-  const latest = sessions[0];
-  if (latest) {
-    const parsed = await parseTranscriptFile(latest.path);
-    report.latestSession = {
-      sessionId: parsed.sessionId ?? latest.sessionId,
-      path: latest.path,
-      sizeBytes: latest.sizeBytes,
-      modifiedAt: latest.modifiedAt.toISOString(),
-      records: parsed.records.length,
-      assistantRecords: parsed.meta.assistantRecords,
-      sidechainRecords: parsed.meta.sidechainRecords,
-      toolUses: parsed.toolUses.length,
-      editedFiles: parsed.fileEdits.size,
-      thinkingBlocks: parsed.meta.thinkingBlocks,
-      malformedLines: parsed.skipped.malformedJson + parsed.skipped.notAnObject,
-      unknownTypes: parsed.skipped.unknownTypes,
-    };
-  }
-
-  return report;
 }
 
 function humanSize(bytes: number): string {
@@ -112,22 +142,34 @@ export function formatStatus(report: StatusReport): string {
   lines.push(row("last upload", report.lastUploadAt ?? "never"));
   lines.push("");
   lines.push(row("project", report.project.cwd));
-  lines.push(row("transcripts", report.project.transcriptDir));
-  lines.push(row("sessions", String(report.project.sessions)));
+
+  // One block per CLI installed here, so it is obvious which one a session
+  // came from and where to go looking when the count is zero.
+  for (const agent of report.agents) {
+    lines.push("");
+    lines.push(row(agent.label, `${agent.sessions} session(s)`));
+    lines.push(row("", agent.transcriptDir));
+  }
 
   const latest = report.latestSession;
   if (!latest) {
     lines.push("");
-    lines.push("  no Claude Code sessions recorded for this directory");
+    lines.push(
+      report.agents.length === 0
+        ? "  no supported CLI found. Looked for Claude Code and Kimi CLI."
+        : `  no ${report.agents.map((agent) => agent.label).join(" or ")} sessions recorded for this directory`,
+    );
     return lines.join("\n");
   }
+
+  const source = report.agents.find((agent) => agent.id === latest.agent)?.label ?? latest.agent;
 
   const unknown = Object.entries(latest.unknownTypes)
     .map(([type, count]) => `${type}(${count})`)
     .join(", ");
 
   lines.push("");
-  lines.push(row("latest", latest.sessionId));
+  lines.push(row("latest", `${latest.sessionId} (${source})`));
   lines.push(row("size", `${humanSize(latest.sizeBytes)}, ${latest.modifiedAt}`));
   lines.push(
     row(

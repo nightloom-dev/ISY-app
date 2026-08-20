@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { DEFAULT_API_BASE_URL, verifyToken } from "../api.js";
 import { readConfig, writeConfig } from "../config.js";
-import { ISY_HOOKS, installHook, settingsLocation } from "../hook.js";
+import { presentAgents } from "../agents/index.js";
 import { logLine } from "../log.js";
 import { configPath } from "../paths.js";
 
@@ -50,14 +50,24 @@ export async function runInit(options: { token?: string }): Promise<void> {
   if (!verified.ok) throw new Error(verified.error);
 
   await writeConfig({ ...config, token, githubLogin: verified.githubLogin });
-  const hook = await installHook();
-
-  logLine(`init: token stored, hook ${hook}`);
   console.log(`Token stored in ${configPath()}`);
-  console.log(
-    hook === "installed"
-      ? `Added ${ISY_HOOKS.map((entry) => `"${entry.command}" on ${entry.event}`).join(" and ")} in ${settingsLocation()}`
-      : `Hooks already present in ${settingsLocation()}`,
-  );
+
+  // Hooks go into every CLI actually installed here, and none that is not.
+  const agents = await presentAgents();
+  if (agents.length === 0) {
+    logLine("init: token stored, no supported CLI found");
+    console.log("No supported CLI found. Looked for Claude Code and Kimi CLI.");
+  }
+
+  for (const agent of agents) {
+    const hook = await agent.installHooks();
+    logLine(`init: ${agent.id} hooks ${hook}`);
+    console.log(
+      hook === "installed"
+        ? `Added ${agent.label} hooks (${agent.hooks().map((entry) => entry.event).join(", ")}) in ${agent.configLocation()}`
+        : `${agent.label} hooks already present in ${agent.configLocation()}`,
+    );
+  }
+
   if (verified.githubLogin) console.log(`Signed in as ${verified.githubLogin}`);
 }

@@ -1,3 +1,5 @@
+import { detectAgent } from "../agents/index.js";
+import type { Agent, AgentId, HookInput } from "../agents/index.js";
 import { DEFAULT_API_BASE_URL, buildTranscriptFields, uploadSession } from "../api.js";
 import type { ApiOptions, UploadPayload } from "../api.js";
 import { readConfig, updateConfig } from "../config.js";
@@ -5,20 +7,15 @@ import { collectGitMetadata } from "../git.js";
 import type { GitMetadata } from "../git.js";
 import { logLine } from "../log.js";
 import { parseLines } from "../parser.js";
-import { latestSession, packageVersion } from "../paths.js";
+import { packageVersion } from "../paths.js";
 import { MAX_ATTEMPTS, abandon, drop, enqueue, isAbandoned, listPending, recordFailure } from "../queue.js";
-import { redactTranscriptFile } from "../redact.js";
 
 export const TOTAL_BUDGET_MS = 30_000;
 
-export interface HookInput {
-  session_id?: string;
-  transcript_path?: string;
-  cwd?: string;
-  hook_event_name?: string;
-}
+export type { HookInput } from "../agents/index.js";
 
 export interface UploadReport {
+  agent: AgentId;
   sent: number;
   queued: number;
   abandoned: number;
@@ -55,12 +52,15 @@ export async function readHookInput(
 }
 
 export async function buildPayload(
+  agent: Agent,
   transcriptPath: string,
   git: GitMetadata,
-  extraPatterns: readonly string[] | undefined,
+  options: { extraPatterns?: readonly string[]; cwd?: string },
   fallbackSessionId: string,
 ): Promise<UploadPayload> {
-  const { lines } = await redactTranscriptFile(transcriptPath, { extraPatterns });
+  // Whatever the CLI's native format, this comes back Claude-record shaped:
+  // the server re-parses the upload with the same parseLines (cascade.ts).
+  const lines = await agent.redactedLines(transcriptPath, options);
   const session = parseLines(lines);
   const { contentHash, transcript } = await buildTranscriptFields(lines);
   const now = new Date().toISOString();
@@ -104,10 +104,11 @@ async function drainQueue(api: ApiOptions, deadline: number, report: UploadRepor
 }
 
 export async function runUpload(
-  options: { silent: boolean },
+  options: { silent: boolean; agent?: string },
   cwd: string,
 ): Promise<UploadReport> {
   const report: UploadReport = {
+    agent: "claude",
     sent: 0,
     queued: 0,
     abandoned: 0,
@@ -129,11 +130,14 @@ export async function runUpload(
   };
 
   const hook = await readHookInput();
+  const agent = detectAgent(hook, options.agent);
+  report.agent = agent.id;
+
   const workingDir = hook?.cwd ?? cwd;
-  const transcriptPath = hook?.transcript_path ?? (await latestSession(workingDir))?.path;
+  const transcriptPath = await agent.transcriptFor(hook, workingDir);
 
   if (!transcriptPath) {
-    report.skipped = `no transcript found for ${workingDir}`;
+    report.skipped = `no ${agent.label} transcript found for ${workingDir}`;
     logLine(`upload: ${report.skipped}`);
     await drainQueue(api, deadline, report);
     return report;
@@ -148,9 +152,10 @@ export async function runUpload(
   }
 
   const payload = await buildPayload(
+    agent,
     transcriptPath,
     git.metadata,
-    config.extraRedactPatterns,
+    { extraPatterns: config.extraRedactPatterns, cwd: workingDir },
     hook?.session_id ?? "unknown",
   );
 

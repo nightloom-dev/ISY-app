@@ -1,0 +1,20 @@
+{
+  "session": "session-external-dependency",
+  "eligible": true,
+  "knownGapReachable": false,
+  "candidates": [
+    {
+      "category": "external_dependency",
+      "filePath": "/repo/package.json",
+      "recordIndex": 26,
+      "weight": 0.7,
+      "detail": "added to package.json: decimal.js"
+    },
+    {
+      "category": "external_dependency",
+      "recordIndex": 28,
+      "weight": 0.7,
+      "detail": "installed with npm: vitest"
+    }
+  ]
+}

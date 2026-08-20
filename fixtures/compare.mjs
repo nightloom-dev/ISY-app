@@ -1,0 +1,113 @@
+// Runs every induced session through stage 0 twice: once as Claude Code stored
+// it, once as Kimi CLI would have. Both files describe the same session, so a
+// difference is the Kimi adapter losing or inventing something.
+//
+// Record indices legitimately differ between the two shapes, so this compares
+// what the signal actually is — category, file, wording — not where it sat.
+import { execFile } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+async function analyse(dir) {
+  const { stdout } = await run(
+    "npx",
+    ["tsx", join(ROOT, "backend/client/src/index.ts"), "analyze", join(ROOT, "fixtures", dir), "--json"],
+    { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 },
+  );
+
+  const report = JSON.parse(stdout);
+  const byName = new Map();
+  for (const session of report.sessions) {
+    byName.set(session.file.replace(/^.*session-/, "").replace(/\.jsonl$/, ""), {
+      eligible: session.eligible,
+      reason: session.reason ?? null,
+      knownGapReachable: session.knownGapReachable,
+      signals: session.candidates
+        .map((c) => `${c.category} ${c.filePath ?? "-"} :: ${c.detail}`)
+        .sort(),
+    });
+  }
+  return byName;
+}
+
+/**
+ * Differences we have looked at and accepted, keyed by session. Anything not
+ * listed here fails the run.
+ *
+ * Claude Code's Read tool result carries the whole file as structured data
+ * (toolUseResult.file.content), which lets the content tracker say a file was
+ * returned to a state it already had. Kimi's tool result is plain text, so the
+ * same revert is caught by the edit-pair path instead and worded differently.
+ * Same category, same file, still reported — only the sentence differs.
+ *
+ * Not reconstructed on purpose: if Kimi's Read output carries line numbers or a
+ * header, feeding it to the revert tracker as file content would invent
+ * reverts. Resolve when a real Kimi Read result has been looked at.
+ */
+const KNOWN_DETAIL_DIFFERENCES = {
+  "abandoned-approach": ["abandoned_approach /repo/src/cache.ts"],
+};
+
+const signalKey = (signal) => signal.split(" :: ")[0];
+
+const [claude, kimi] = await Promise.all([analyse("induced"), analyse("kimi")]);
+
+let failed = 0;
+for (const name of [...claude.keys()].sort()) {
+  const a = claude.get(name);
+  const b = kimi.get(name);
+
+  const problems = [];
+  const notes = [];
+  if (!b) problems.push("missing from the Kimi corpus");
+  else {
+    if (a.eligible !== b.eligible) problems.push(`eligible ${a.eligible} vs ${b.eligible}`);
+    if (a.reason !== b.reason) problems.push(`reason ${a.reason} vs ${b.reason}`);
+    if (a.knownGapReachable !== b.knownGapReachable) {
+      problems.push(`knownGapReachable ${a.knownGapReachable} vs ${b.knownGapReachable}`);
+    }
+    const allowed = KNOWN_DETAIL_DIFFERENCES[name] ?? [];
+    const accepted = (signal) => {
+      const key = signalKey(signal);
+      // Accepted only when the other format still raises the same signal for
+      // the same file, and we have written down why the wording differs.
+      return (
+        allowed.includes(key) &&
+        a.signals.some((s) => signalKey(s) === key) &&
+        b.signals.some((s) => signalKey(s) === key)
+      );
+    };
+
+    for (const signal of a.signals) {
+      if (b.signals.includes(signal)) continue;
+      if (accepted(signal)) notes.push(`claude wording: ${signal}`);
+      else problems.push(`lost: ${signal}`);
+    }
+    for (const signal of b.signals) {
+      if (a.signals.includes(signal)) continue;
+      if (accepted(signal)) notes.push(`kimi wording:   ${signal}`);
+      else problems.push(`gained: ${signal}`);
+    }
+  }
+
+  if (problems.length === 0) {
+    console.log(`ok       ${name}  (${a.signals.length} signal(s))`);
+    for (const note of notes) console.log(`           note: ${note}`);
+    continue;
+  }
+
+  failed += 1;
+  console.log(`DIFFERS  ${name}`);
+  for (const problem of problems) console.log(`           ${problem}`);
+}
+
+console.log(
+  failed === 0
+    ? `\n${claude.size} session(s): Kimi and Claude transcripts of the same work agree.`
+    : `\n${failed} session(s) differ between the two transcript formats.`,
+);
+process.exit(failed === 0 ? 0 : 1);
