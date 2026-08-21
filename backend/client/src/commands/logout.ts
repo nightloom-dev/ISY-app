@@ -1,9 +1,10 @@
 import { presentAgents } from "../agents/index.js";
+import { removeGitHook } from "../githook.js";
 import { readConfig, writeConfig } from "../config.js";
 import { logLine } from "../log.js";
 import { configPath } from "../paths.js";
 
-export async function runLogout(): Promise<void> {
+export async function runLogout(cwd: string): Promise<void> {
   const config = await readConfig();
   const hadToken = typeof config.token === "string" && config.token.length > 0;
 
@@ -19,6 +20,13 @@ export async function runLogout(): Promise<void> {
       removed += 1;
       console.log(`${agent.label} hooks removed from ${agent.configLocation()}`);
     }
+  }
+
+  const gitHook = await removeGitHook(cwd);
+  logLine(`logout: post-commit hook ${gitHook}`);
+  if (gitHook === "removed") {
+    removed += 1;
+    console.log("post-commit hook removed from this repository");
   }
 
   if (removed === 0) console.log("No ISY hooks were installed");

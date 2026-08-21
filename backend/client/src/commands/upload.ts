@@ -1,14 +1,18 @@
-import { detectAgent } from "../agents/index.js";
+import { stat } from "node:fs/promises";
+import { detectAgent, presentAgents } from "../agents/index.js";
 import type { Agent, AgentId, HookInput } from "../agents/index.js";
 import { DEFAULT_API_BASE_URL, buildTranscriptFields, uploadSession } from "../api.js";
 import type { ApiOptions, UploadPayload } from "../api.js";
 import { readConfig, updateConfig } from "../config.js";
 import { collectGitMetadata } from "../git.js";
 import type { GitMetadata } from "../git.js";
+import type { IsyConfig, SessionFile } from "../types.js";
 import { logLine } from "../log.js";
 import { parseLines } from "../parser.js";
 import { packageVersion } from "../paths.js";
 import { MAX_ATTEMPTS, abandon, drop, enqueue, isAbandoned, listPending, recordFailure } from "../queue.js";
+import { looksUnchanged, readState, updateSession } from "../state.js";
+import type { ClientState, CommitMark } from "../state.js";
 
 export const TOTAL_BUDGET_MS = 30_000;
 
@@ -17,6 +21,8 @@ export type { HookInput } from "../agents/index.js";
 export interface UploadReport {
   agent: AgentId;
   sent: number;
+  /** Of those sent, how many the server had not already seen. */
+  fresh: number;
   queued: number;
   abandoned: number;
   drained: number;
@@ -55,7 +61,7 @@ export async function buildPayload(
   agent: Agent,
   transcriptPath: string,
   git: GitMetadata,
-  options: { extraPatterns?: readonly string[]; cwd?: string },
+  options: { extraPatterns?: readonly string[]; cwd?: string; commits?: CommitMark[] },
   fallbackSessionId: string,
 ): Promise<UploadPayload> {
   // Whatever the CLI's native format, this comes back Claude-record shaped:
@@ -74,6 +80,7 @@ export async function buildPayload(
     isyVersion: await packageVersion(),
     git,
     transcript,
+    ...(options.commits && options.commits.length > 0 ? { commits: options.commits } : {}),
   };
 }
 
@@ -103,13 +110,102 @@ async function drainQueue(api: ApiOptions, deadline: number, report: UploadRepor
   }
 }
 
+interface Target {
+  agent: Agent;
+  path: string;
+  /** Set when the target came from a scan, which already knows size and mtime. */
+  file?: SessionFile;
+}
+
+/**
+ * Every session recorded for this directory whose bytes are not already on the
+ * server, across every CLI installed here.
+ *
+ * Size and mtime both matching the last accepted upload means the content
+ * matches, so an unchanged transcript is never read — and a session that ended
+ * without a commit is still picked up here, however long ago it ended.
+ */
+async function changedSessions(cwd: string, state: ClientState): Promise<Target[]> {
+  const targets: Target[] = [];
+
+  for (const agent of await presentAgents()) {
+    for (const file of await agent.sessionsIn(cwd)) {
+      if (looksUnchanged(state[file.path] ?? {}, file)) continue;
+      targets.push({ agent, path: file.path, file });
+    }
+  }
+
+  return targets;
+}
+
+/** Size and mtime of a transcript, for the "did it change" check on the next run. */
+async function fingerprint(target: Target): Promise<{ sizeBytes: number; modifiedMs: number }> {
+  if (target.file) {
+    return { sizeBytes: target.file.sizeBytes, modifiedMs: target.file.modifiedAt.getTime() };
+  }
+  const info = await stat(target.path);
+  return { sizeBytes: info.size, modifiedMs: info.mtime.getTime() };
+}
+
+async function sendOne(
+  target: Target,
+  git: GitMetadata,
+  state: ClientState,
+  config: IsyConfig,
+  api: ApiOptions,
+  workingDir: string,
+  fallbackSessionId: string,
+  report: UploadReport,
+): Promise<void> {
+  const payload = await buildPayload(
+    target.agent,
+    target.path,
+    git,
+    {
+      extraPatterns: config.extraRedactPatterns,
+      cwd: workingDir,
+      commits: state[target.path]?.commits,
+    },
+    fallbackSessionId,
+  );
+
+  if (await isAbandoned(payload.sessionId, payload.contentHash)) {
+    report.skipped = `session ${payload.sessionId} was given up on after ${MAX_ATTEMPTS} attempts`;
+    logLine(`upload: ${report.skipped}`);
+    return;
+  }
+
+  const outcome = await uploadSession(payload, api);
+  if (outcome.status === "ok") {
+    report.sent += 1;
+    if (outcome.deduplicated !== true) report.fresh += 1;
+    // Recorded only once the server has it: a failed send must stay "changed"
+    // so the next commit tries again rather than skipping it forever.
+    const seen = await fingerprint(target);
+    await updateSession(target.path, (current) => ({
+      ...current,
+      uploadedHash: payload.contentHash,
+      ...seen,
+    }));
+    await updateConfig({ lastUploadAt: new Date().toISOString() });
+  } else if (outcome.status === "retry") {
+    await enqueue(payload, outcome.error);
+    report.queued += 1;
+    logLine(`upload: queued ${payload.sessionId} for retry: ${outcome.error}`);
+  } else {
+    report.abandoned += 1;
+    logLine(`upload: dropped ${payload.sessionId}: ${outcome.error}`);
+  }
+}
+
 export async function runUpload(
-  options: { silent: boolean; agent?: string },
+  options: { silent: boolean; agent?: string; all?: boolean },
   cwd: string,
 ): Promise<UploadReport> {
   const report: UploadReport = {
     agent: "claude",
     sent: 0,
+    fresh: 0,
     queued: 0,
     abandoned: 0,
     drained: 0,
@@ -134,10 +230,19 @@ export async function runUpload(
   report.agent = agent.id;
 
   const workingDir = hook?.cwd ?? cwd;
-  const transcriptPath = await agent.transcriptFor(hook, workingDir);
+  const state = await readState();
 
-  if (!transcriptPath) {
-    report.skipped = `no ${agent.label} transcript found for ${workingDir}`;
+  const targets = options.all
+    ? await changedSessions(workingDir, state)
+    : await (async (): Promise<Target[]> => {
+        const path = await agent.transcriptFor(hook, workingDir);
+        return path ? [{ agent, path }] : [];
+      })();
+
+  if (targets.length === 0) {
+    report.skipped = options.all
+      ? `nothing new to upload for ${workingDir}`
+      : `no ${agent.label} transcript found for ${workingDir}`;
     logLine(`upload: ${report.skipped}`);
     await drainQueue(api, deadline, report);
     return report;
@@ -151,34 +256,27 @@ export async function runUpload(
     return report;
   }
 
-  const payload = await buildPayload(
-    agent,
-    transcriptPath,
-    git.metadata,
-    { extraPatterns: config.extraRedactPatterns, cwd: workingDir },
-    hook?.session_id ?? "unknown",
-  );
-
-  if (await isAbandoned(payload.sessionId, payload.contentHash)) {
-    report.skipped = `session ${payload.sessionId} was given up on after ${MAX_ATTEMPTS} attempts`;
-    logLine(`upload: ${report.skipped}`);
-    await drainQueue(api, deadline, report);
-    return report;
+  for (const target of targets) {
+    // The budget covers the whole run, queue included: a directory holding a
+    // dozen stale sessions must not turn one commit into a minute of network.
+    if (Date.now() >= deadline) {
+      logLine(`upload: out of budget with ${targets.length - report.sent} session(s) left`);
+      break;
+    }
+    await sendOne(
+      target,
+      git.metadata,
+      state,
+      config,
+      api,
+      workingDir,
+      hook?.session_id ?? "unknown",
+      report,
+    );
   }
 
-  const outcome = await uploadSession(payload, api);
-  if (outcome.status === "ok") {
-    report.sent = 1;
-    report.deduplicated = outcome.deduplicated === true;
-    await updateConfig({ lastUploadAt: new Date().toISOString() });
-  } else if (outcome.status === "retry") {
-    await enqueue(payload, outcome.error);
-    report.queued = 1;
-    logLine(`upload: queued ${payload.sessionId} for retry: ${outcome.error}`);
-  } else {
-    report.abandoned = 1;
-    logLine(`upload: dropped ${payload.sessionId}: ${outcome.error}`);
-  }
+  // "Nothing new to analyse" only when every session sent was already known.
+  report.deduplicated = report.sent > 0 && report.fresh === 0;
 
   await drainQueue(api, deadline, report);
   return report;

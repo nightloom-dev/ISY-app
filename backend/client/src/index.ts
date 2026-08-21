@@ -3,16 +3,18 @@ import { parseArgs } from "node:util";
 import { agentById } from "./agents/index.js";
 import { runAnalyze } from "./commands/analyze.js";
 import { runCheck } from "./commands/check.js";
+import { runCommitCommand } from "./commands/commit.js";
 import { runInit } from "./commands/init.js";
 import { runLogout } from "./commands/logout.js";
 import { runStatus } from "./commands/status.js";
 import { formatUploadAlert, formatUploadReport, runUpload } from "./commands/upload.js";
 import { errorMessage, logLine } from "./log.js";
 
-const COMMANDS = new Set(["init", "status", "check", "upload", "logout", "analyze"]);
+const COMMANDS = new Set(["init", "status", "check", "upload", "commit", "logout", "analyze"]);
 const USAGE =
   "Usage: isy <init|status|logout> [--silent] [--json] [--token <token>]\n" +
-  "       isy upload [--silent] [--hook] [--agent <claude|kimi|codex>]\n" +
+  "       isy upload [--silent] [--hook] [--all] [--agent <claude|kimi|codex>]\n" +
+  "       isy commit [--hook] [--json]\n" +
   "       isy check [--ping] [--json] [--hook] [--agent <claude|kimi|codex>]\n" +
   "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]\n" +
   "                   [--expect <dir>] [--update]";
@@ -39,6 +41,7 @@ function parse() {
         update: { type: "boolean", default: false },
         hook: { type: "boolean", default: false },
         ping: { type: "boolean", default: false },
+        all: { type: "boolean", default: false },
         agent: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -59,6 +62,7 @@ async function run(
     update: boolean;
     hook: boolean;
     ping: boolean;
+    all: boolean;
     agent?: string;
   },
   positionals: string[],
@@ -69,14 +73,31 @@ async function run(
     case "check":
       return runCheck({ json: values.json, hook: values.hook, ping: values.ping, agent: values.agent });
     case "init":
-      return runInit({ token: values.token });
+      return runInit({ token: values.token }, process.cwd());
     case "logout":
-      return runLogout();
+      return runLogout(process.cwd());
+    // post-commit runs this. Git ignores what it returns — the commit is already
+    // made — but it must still never throw, or the user sees a stack trace after
+    // every commit.
+    case "commit": {
+      if (values.hook) {
+        try {
+          await runCommitCommand({ json: values.json, hook: true }, process.cwd());
+        } catch {
+          return;
+        }
+        return;
+      }
+      return runCommitCommand({ json: values.json, hook: false }, process.cwd());
+    }
     case "upload": {
       // A SessionEnd hook must not break the session it reports on (§4.2).
       if (values.hook) {
         try {
-          const report = await runUpload({ silent: true, agent: values.agent }, process.cwd());
+          const report = await runUpload(
+            { silent: true, agent: values.agent, all: values.all },
+            process.cwd(),
+          );
           const alert = formatUploadAlert(report);
           // Each CLI displays a line its own way; the wording is the same.
           if (alert) await agentById(report.agent).deliver(alert, "SessionEnd");
@@ -86,7 +107,10 @@ async function run(
         return;
       }
 
-      const report = await runUpload({ silent: values.silent, agent: values.agent }, process.cwd());
+      const report = await runUpload(
+        { silent: values.silent, agent: values.agent, all: values.all },
+        process.cwd(),
+      );
       if (!values.silent) console.log(formatUploadReport(report));
       return;
     }

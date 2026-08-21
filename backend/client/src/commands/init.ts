@@ -3,6 +3,7 @@ import { createInterface } from "node:readline/promises";
 import { DEFAULT_API_BASE_URL, verifyToken } from "../api.js";
 import { readConfig, writeConfig } from "../config.js";
 import { presentAgents } from "../agents/index.js";
+import { installGitHook, postCommitPath } from "../githook.js";
 import { logLine } from "../log.js";
 import { configPath } from "../paths.js";
 
@@ -29,7 +30,7 @@ async function promptForToken(): Promise<string | undefined> {
   }
 }
 
-export async function runInit(options: { token?: string }): Promise<void> {
+export async function runInit(options: { token?: string }, cwd: string): Promise<void> {
   const config = await readConfig();
   const baseUrl = config.apiBaseUrl ?? DEFAULT_API_BASE_URL;
   const authUrl = new URL("/auth/github", baseUrl).toString();
@@ -68,6 +69,21 @@ export async function runInit(options: { token?: string }): Promise<void> {
         : `${agent.label} hooks already present in ${agent.configLocation()}`,
     );
     if (hook === "installed" && agent.afterInstall) console.log(agent.afterInstall);
+  }
+
+  // The commit is what starts the loop: it is the first moment the transcript
+  // and the SHA it belongs to both exist. Per repository, so this only touches
+  // the one the user ran init in.
+  const gitHook = await installGitHook(cwd);
+  logLine(`init: post-commit hook ${gitHook}`);
+  if (gitHook === "not-a-repository") {
+    console.log(`${cwd} is not a git repository, so no post-commit hook was added.`);
+  } else {
+    console.log(
+      gitHook === "installed"
+        ? `Added the post-commit hook in ${await postCommitPath(cwd)}`
+        : `The post-commit hook is already present in ${await postCommitPath(cwd)}`,
+    );
   }
 
   if (verified.githubLogin) console.log(`Signed in as ${verified.githubLogin}`);

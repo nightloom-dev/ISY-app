@@ -113,3 +113,12 @@ export async function firstLine(path: string): Promise<string> {
     input.destroy();
   }
 }
+
+/**
+ * What this client already did with each session: what was uploaded, what was
+ * printed, which commits it spans. A cache — losing it costs one repeated
+ * upload the server deduplicates, never correctness.
+ */
+export function sessionStatePath(): string {
+  return join(isyHome(), "sessions.json");
+}

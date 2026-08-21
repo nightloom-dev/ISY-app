@@ -3,6 +3,7 @@ import { series } from "./check.js";
 import type { AgentId } from "../agents/index.js";
 import { DEFAULT_API_BASE_URL } from "../api.js";
 import { readConfig } from "../config.js";
+import { gitHookInstalled, gitHooksDir } from "../githook.js";
 import { packageVersion, projectSlug } from "../paths.js";
 import { countQueue } from "../queue.js";
 
@@ -47,6 +48,8 @@ export interface StatusReport {
     slug: string;
     /** Across every CLI installed here. */
     sessions: number;
+    /** The per-repository post-commit hook that starts the fast loop. */
+    gitHook: "installed" | "missing" | "not-a-repository";
   };
   agents: AgentSessions[];
   /** The newest session for this directory, whichever CLI produced it. */
@@ -94,6 +97,13 @@ export async function collectStatus(cwd: string): Promise<StatusReport> {
     agents.push(entry);
   }
 
+  const gitHook: StatusReport["project"]["gitHook"] =
+    (await gitHooksDir(cwd)) === undefined
+      ? "not-a-repository"
+      : (await gitHookInstalled(cwd))
+        ? "installed"
+        : "missing";
+
   const newest = agents
     .map((entry) => entry.latest)
     .filter((latest) => latest !== undefined)
@@ -110,6 +120,7 @@ export async function collectStatus(cwd: string): Promise<StatusReport> {
       cwd,
       slug: projectSlug(cwd),
       sessions: agents.reduce((total, entry) => total + entry.sessions, 0),
+      gitHook,
     },
     agents,
     latestSession: newest,
@@ -142,6 +153,16 @@ export function formatStatus(report: StatusReport): string {
   lines.push(row("last upload", report.lastUploadAt ?? "never"));
   lines.push("");
   lines.push(row("project", report.project.cwd));
+  if (report.project.gitHook !== "not-a-repository") {
+    lines.push(
+      row(
+        "post-commit",
+        report.project.gitHook === "installed"
+          ? "installed"
+          : "missing — run isy init here to analyse on every commit",
+      ),
+    );
+  }
 
   // One block per CLI installed here, so it is obvious which one a session
   // came from and where to go looking when the count is zero.

@@ -75,3 +75,12 @@ export async function collectGitMetadata(cwd: string): Promise<GitResult> {
 
   return { ok: true, metadata: { remote, branch, headSha, recentShas } };
 }
+
+/**
+ * HEAD alone, without the remote a full upload needs. A repository with no
+ * remote still deserves local signals, so this must not fail where
+ * `collectGitMetadata` does.
+ */
+export async function headSha(cwd: string): Promise<string | undefined> {
+  return git(cwd, ["rev-parse", "HEAD"]);
+}

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import type { GitMetadata } from "./git.js";
+import type { CommitMark } from "./state.js";
 
 const gzipAsync = promisify(gzip);
 
@@ -18,6 +19,12 @@ export interface UploadPayload {
   isyVersion: string;
   git: GitMetadata;
   transcript: string;
+  /**
+   * How many records the transcript held at each commit this session spans,
+   * oldest first. Turns a record index into the commit it belongs to, which is
+   * what lets a report say when a decision was made rather than only where.
+   */
+  commits?: CommitMark[];
 }
 
 export type UploadOutcome =

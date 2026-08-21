@@ -1,6 +1,7 @@
 import { claudeAgent } from "./claude.js";
 import { codexAgent } from "./codex.js";
 import { kimiAgent } from "./kimi.js";
+import type { SessionFile } from "../types.js";
 import type { Agent, AgentId, HookInput } from "./types.js";
 
 export { claudeAgent } from "./claude.js";
@@ -35,4 +36,21 @@ export async function presentAgents(): Promise<Agent[]> {
   const present: Agent[] = [];
   for (const agent of AGENTS) if (await agent.present()) present.push(agent);
   return present;
+}
+
+/** Newest session for this directory across every CLI installed here. */
+export async function newestSession(
+  cwd: string,
+): Promise<{ agent: Agent; file: SessionFile } | undefined> {
+  let best: { agent: Agent; file: SessionFile } | undefined;
+
+  for (const agent of await presentAgents()) {
+    const file = (await agent.sessionsIn(cwd))[0];
+    if (!file) continue;
+    if (!best || file.modifiedAt.getTime() > best.file.modifiedAt.getTime()) {
+      best = { agent, file };
+    }
+  }
+
+  return best;
 }

@@ -293,24 +293,25 @@ test("accepts an upload whose response body is not JSON", async () => {
 
 test("announces an upload without promising an analysis that has not started", () => {
   assert.equal(
-    formatUploadAlert({ agent: "claude", sent: 1, queued: 0, abandoned: 0, drained: 0, deduplicated: false }),
+    formatUploadAlert({ agent: "claude", sent: 1, fresh: 1, queued: 0, abandoned: 0, drained: 0, deduplicated: false }),
     "ISY: session uploaded, analysis runs when it reaches a pull request",
   );
   assert.equal(
-    formatUploadAlert({ agent: "claude", sent: 1, queued: 0, abandoned: 0, drained: 0, deduplicated: true }),
+    formatUploadAlert({ agent: "claude", sent: 1, fresh: 0, queued: 0, abandoned: 0, drained: 0, deduplicated: true }),
     "ISY: session already uploaded, nothing new to analyse",
   );
 });
 
 test("stays quiet when there is nothing worth interrupting the session for", () => {
   assert.equal(
-    formatUploadAlert({ agent: "claude", sent: 0, queued: 0, abandoned: 0, drained: 0, deduplicated: false }),
+    formatUploadAlert({ agent: "claude", sent: 0, fresh: 0, queued: 0, abandoned: 0, drained: 0, deduplicated: false }),
     undefined,
   );
   assert.equal(
     formatUploadAlert({
       agent: "claude",
       sent: 0,
+      fresh: 0,
       queued: 0,
       abandoned: 0,
       drained: 0,
@@ -323,7 +324,7 @@ test("stays quiet when there is nothing worth interrupting the session for", () 
 
 test("reports a retry and a drained backlog in the same alert", () => {
   assert.equal(
-    formatUploadAlert({ agent: "claude", sent: 0, queued: 1, abandoned: 0, drained: 2, deduplicated: false }),
+    formatUploadAlert({ agent: "claude", sent: 0, fresh: 0, queued: 1, abandoned: 0, drained: 2, deduplicated: false }),
     "ISY: 2 queued session(s) sent · upload failed, queued for retry",
   );
 });

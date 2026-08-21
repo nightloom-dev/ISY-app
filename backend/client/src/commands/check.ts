@@ -2,6 +2,7 @@ import { detectAgent, presentAgents } from "../agents/index.js";
 import type { AgentId } from "../agents/index.js";
 import { DEFAULT_API_BASE_URL, verifyToken } from "../api.js";
 import { readConfig } from "../config.js";
+import { gitHookInstalled, gitHooksDir } from "../githook.js";
 import { packageVersion } from "../paths.js";
 import { countQueue } from "../queue.js";
 
@@ -23,6 +24,11 @@ export interface CheckReport {
   agents: AgentStatus[];
   /** Flattened for display, labelled once more than one agent is installed. */
   missingHooks: string[];
+  /**
+   * The per-repository post-commit hook. Undefined when the caller gave no
+   * working directory to look in, which is not the same as it being absent.
+   */
+  gitHook?: "installed" | "missing" | "not-a-repository";
   queue: { pending: number; failed: number };
   lastUploadAt?: string;
   api?: string;
@@ -41,7 +47,9 @@ export function relativeTime(iso: string | undefined, now: number): string {
   return `${Math.floor(minutes / (60 * 24))}d ago`;
 }
 
-export async function collectCheck(options: { ping?: boolean } = {}): Promise<CheckReport> {
+export async function collectCheck(
+  options: { ping?: boolean; cwd?: string } = {},
+): Promise<CheckReport> {
   const [version, config, queue, installed] = await Promise.all([
     packageVersion(),
     readConfig(),
@@ -66,6 +74,14 @@ export async function collectCheck(options: { ping?: boolean } = {}): Promise<Ch
     entry.missingHooks.map((event) => (agents.length > 1 ? `${entry.label} ${event}` : event)),
   );
 
+  // Only in a repository: outside one there is no hook to be missing, and
+  // nagging about it every time isy runs elsewhere would be noise.
+  let gitHook: CheckReport["gitHook"];
+  if (options.cwd !== undefined) {
+    if ((await gitHooksDir(options.cwd)) === undefined) gitHook = "not-a-repository";
+    else gitHook = (await gitHookInstalled(options.cwd)) ? "installed" : "missing";
+  }
+
   const token = typeof config.token === "string" && config.token.length > 0 ? config.token : undefined;
 
   const report: CheckReport = {
@@ -76,6 +92,7 @@ export async function collectCheck(options: { ping?: boolean } = {}): Promise<Ch
     apiBaseUrl,
     agents,
     missingHooks,
+    ...(gitHook ? { gitHook } : {}),
     queue,
     lastUploadAt: config.lastUploadAt,
   };
@@ -95,8 +112,9 @@ export async function collectCheck(options: { ping?: boolean } = {}): Promise<Ch
     if (verified.ok && verified.githubLogin) report.githubLogin = verified.githubLogin;
   }
 
-  if (missingHooks.length > 0) report.action = "run: isy init";
-  report.ok = missingHooks.length === 0 && (report.api === undefined || report.api === "ok");
+  const incomplete = missingHooks.length > 0 || gitHook === "missing";
+  if (incomplete) report.action = "run: isy init";
+  report.ok = !incomplete && (report.api === undefined || report.api === "ok");
 
   return report;
 }
@@ -109,16 +127,19 @@ export function series(items: readonly string[], conjunction = "and"): string {
 /** "SessionStart hook missing", or per CLI once more than one is installed. */
 function missingDescription(report: CheckReport): string | undefined {
   const incomplete = report.agents.filter((agent) => agent.missingHooks.length > 0);
-  if (incomplete.length === 0) return undefined;
 
   const labelled = report.agents.length > 1;
-  return incomplete
-    .map((agent) => {
-      const noun = agent.missingHooks.length > 1 ? "hooks" : "hook";
-      const events = series(agent.missingHooks);
-      return labelled ? `${agent.label} ${events} ${noun} missing` : `${events} ${noun} missing`;
-    })
-    .join(" · ");
+  const parts = incomplete.map((agent) => {
+    const noun = agent.missingHooks.length > 1 ? "hooks" : "hook";
+    const events = series(agent.missingHooks);
+    return labelled ? `${agent.label} ${events} ${noun} missing` : `${events} ${noun} missing`;
+  });
+
+  // Reported separately from the CLI hooks: it lives in the repository, not in
+  // any one agent's config, and it is the piece that starts the whole loop.
+  if (report.gitHook === "missing") parts.push("post-commit hook missing");
+
+  return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
 export function formatCheck(report: CheckReport, now: number): string {
@@ -145,7 +166,7 @@ export async function runCheck(
   options: { json?: boolean; hook?: boolean; ping?: boolean; agent?: string },
 ): Promise<void> {
   if (!options.hook) {
-    const report = await collectCheck({ ping: options.ping });
+    const report = await collectCheck({ ping: options.ping, cwd: process.cwd() });
     console.log(options.json ? JSON.stringify(report, null, 2) : formatCheck(report, Date.now()));
     return;
   }
@@ -153,6 +174,10 @@ export async function runCheck(
   // A SessionStart hook must never delay or break the session it announces (§4.2):
   // no network, and any failure means silence rather than a broken launch.
   try {
+    // Deliberately without `cwd`: the post-commit hook is per repository and
+    // only an accelerator — SessionEnd still uploads without it. Nagging about
+    // it at the start of every session in every repo would be noise, so it is
+    // reported by `isy check` and `isy status`, where the user asked.
     const report = await collectCheck();
     // Each CLI shows a line its own way: Claude and Codex render systemMessage
     // from stdout, Kimi discards it and needs the terminal written to directly.
