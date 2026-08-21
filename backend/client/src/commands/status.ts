@@ -1,6 +1,7 @@
 import { presentAgents } from "../agents/index.js";
 import { series } from "./check.js";
 import type { AgentId } from "../agents/index.js";
+import { DEFAULT_API_BASE_URL } from "../api.js";
 import { readConfig } from "../config.js";
 import { packageVersion, projectSlug } from "../paths.js";
 import { countQueue } from "../queue.js";
@@ -52,8 +53,6 @@ export interface StatusReport {
   latestSession?: LatestSessionReport;
 }
 
-const DEFAULT_API = "https://isy.dev";
-
 export async function collectStatus(cwd: string): Promise<StatusReport> {
   const [version, config, queue, installed] = await Promise.all([
     packageVersion(),
@@ -104,7 +103,7 @@ export async function collectStatus(cwd: string): Promise<StatusReport> {
     version,
     tokenConfigured: typeof config.token === "string" && config.token.length > 0,
     githubLogin: config.githubLogin,
-    apiBaseUrl: config.apiBaseUrl ?? DEFAULT_API,
+    apiBaseUrl: config.apiBaseUrl ?? DEFAULT_API_BASE_URL,
     lastUploadAt: config.lastUploadAt,
     queue,
     project: {

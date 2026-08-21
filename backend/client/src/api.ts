@@ -7,7 +7,7 @@ const gzipAsync = promisify(gzip);
 
 export const UPLOAD_TIMEOUT_MS = 10_000;
 export const MAX_BODY_BYTES = 50 * 1024 * 1024;
-export const DEFAULT_API_BASE_URL = "https://isy.dev";
+export const DEFAULT_API_BASE_URL = "https://isy-production.up.railway.app";
 
 export interface UploadPayload {
   sessionId: string;
