@@ -37,7 +37,7 @@ export const TRIAGE_SCHEMA: JSONSchema = {
   required: ["worth_deep_analysis", "reason", "likely_categories"],
   properties: {
     worth_deep_analysis: { type: "boolean" },
-    reason: { type: "string", maxLength: 500 },
+    reason: { type: "string", maxLength: 250 },
     likely_categories: {
       type: "array",
       maxItems: CATEGORIES.length,
@@ -67,8 +67,9 @@ Answer with JSON only, matching the schema. Rules:
 2. Detector candidates are hints, not conclusions. Candidates that look like routine work
    (a dependency the task obviously required, a test edited alongside the feature it covers)
    do not justify deep analysis on their own.
-3. "reason" is one sentence, in your own words. Never quote the developer's prompts or the
-   agent's thinking verbatim — paraphrase.
+3. "reason" is one sentence, 20 words or fewer, in your own words. Never quote the
+   developer's prompts or the agent's thinking verbatim — paraphrase. No hedging, no
+   restating the counters you were given.
 4. "likely_categories" lists only categories you actually expect the deep stage to confirm.
    An empty list is fine.`;
 

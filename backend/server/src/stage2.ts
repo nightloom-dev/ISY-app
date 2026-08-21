@@ -79,8 +79,8 @@ export const SIGNALS_SCHEMA: JSONSchema = {
           category: { type: "string", enum: CATEGORIES },
           severity: { type: "string", enum: SEVERITIES },
           confidence: { type: "number", minimum: 0, maximum: 1 },
-          title: { type: "string", maxLength: 120 },
-          body: { type: "string", maxLength: 600 },
+          title: { type: "string", maxLength: 100 },
+          body: { type: "string", maxLength: 300 },
           files: { type: "array", minItems: 1, maxItems: 10, items: { type: "string" } },
           diffLine: { type: ["integer", "null"], minimum: 1 },
           anchor: {
@@ -126,7 +126,19 @@ Answer with JSON only, matching the schema. No prose outside the JSON. Rules:
    covers, is not a signal.
 6. "confidence" is your own estimate that the signal is real, from 0 to 1. "severity" is how
    much a reviewer should care: high only for something that would change the review.
-7. "title" is one short line. "body" is one to three sentences a reviewer reads in passing.`;
+
+Wording. "body" is the only text a reviewer sees, and they read it in passing:
+7. One sentence, 25 words or fewer. What happened, and in what code. Then stop. A second
+   sentence is allowed only to carry a fact the first one could not hold — never to
+   qualify, soften, recommend, or round the note off.
+8. Open with the fact. Banned openings: "It appears", "It seems", "The agent", "This may",
+   "Consider", "Note that", "Worth noting". No hedging, no advice, no questions.
+9. Never restate the category — it is printed above the body — and never describe what the
+   diff plainly shows. The reviewer has the diff; you have what the diff cannot say.
+10. Name the concrete thing: the function, the flag, the test, the package. A signal that
+    cannot be said concretely in one sentence is too vague to publish — leave it out.
+11. "title" is a short noun phrase under 60 characters. It merges duplicates across
+    sessions and is not shown to the reviewer, so spend no effort on phrasing it.`;
 
 export interface DeepDiff {
   text: string;

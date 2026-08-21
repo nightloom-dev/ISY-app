@@ -64,11 +64,12 @@ function line(...parts: (string | false | undefined)[]): string {
   return parts.filter(Boolean).join(" · ");
 }
 
+/** One line per signal: the comment is scanned, not read (§8). */
 function section(signal: Signal): string {
   const label = CATEGORY_LABELS[signal.category];
   const file = signal.files[0];
   const heading = file ? `**${label}** · \`${file}\`` : `**${label}**`;
-  return `${heading}\n${signal.body}`;
+  return `- ${heading} — ${signal.body}`;
 }
 
 function footer(lead?: string): string {
@@ -86,7 +87,7 @@ export function renderStarted(sessionCount: number): string {
 export function renderReport({ signals, sessionCount, analysisId }: ReportInput): string {
   return [
     HEADING,
-    ...signals.map(section),
+    signals.map(section).join("\n"),
     footer(line(sessionsPhrase(sessionCount), reportLink(analysisId))),
   ].join("\n\n");
 }

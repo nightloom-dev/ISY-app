@@ -68,8 +68,8 @@ test("categories reach the reviewer by name, never as machine keys", () => {
   for (const key of ["abandoned_approach", "unverified_assumption", "known_gap"]) {
     assert.ok(!body.includes(key), `machine key leaked into the comment: ${key}`);
   }
-  // A signal with no file keeps its heading rather than printing empty backticks.
-  assert.match(body, /\*\*Known gap\*\*\n/);
+  // A signal with no file keeps its label rather than printing empty backticks.
+  assert.match(body, /- \*\*Known gap\*\* — /);
 });
 
 test("the footer counts sessions and links the report when a base URL is set", () => {
