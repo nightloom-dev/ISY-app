@@ -11,6 +11,8 @@ export const MARKER = "<!-- isy:report:v1 -->";
 const HEADING = "### 🔍 ISY — agent session notes";
 const NO_SIGNALS = "No signals in the latest revision. Previous findings were resolved or removed.";
 const CLEAN = "Analysed, nothing above the publication threshold.";
+const STAGE0 =
+  "Sessions matched, but the stage-0 heuristics gate filtered them all out (too short or no file edits). Nothing to analyse.";
 
 /** Human-readable names, never the machine keys (§8). */
 const CATEGORY_LABELS: Record<SignalCategory, string> = {
@@ -74,6 +76,12 @@ function footer(lead?: string): string {
   return ["---", lead, MARKER].filter(Boolean).join("\n");
 }
 
+/** Sticky body posted once sessions match, before the cascade runs (§6.4). */
+export function renderStarted(sessionCount: number): string {
+  const n = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
+  return [HEADING, `Analysis in progress — ${n} matched.`, footer()].join("\n\n");
+}
+
 /** The comment body for a pull request the gate cleared for publication (§8). */
 export function renderReport({ signals, sessionCount, analysisId }: ReportInput): string {
   return [
@@ -93,7 +101,9 @@ export function renderReport({ signals, sessionCount, analysisId }: ReportInput)
  * silence is the product decision (§6.3), and the caller keeps it.
  *
  * `hadSignals` picks the wording: retiring findings that were published before
- * is a different message from a run that never had any.
+ * is a different message from a run that never had any. A clean run stopped at
+ * stage 0 gets its own line so a heuristics reject is not read as "nothing above
+ * the threshold" after a deep pass.
  */
 export function renderNoSignals({
   sessionCount,
@@ -101,9 +111,10 @@ export function renderNoSignals({
   analysisId,
   hadSignals,
 }: RunSummary & { hadSignals: boolean }): string {
+  const body = hadSignals ? NO_SIGNALS : stage === "heuristics" && sessionCount > 0 ? STAGE0 : CLEAN;
   return [
     HEADING,
-    hadSignals ? NO_SIGNALS : CLEAN,
+    body,
     footer(
       line(sessionsPhrase(sessionCount), sessionCount > 0 && STAGE_LABELS[stage], reportLink(analysisId)),
     ),

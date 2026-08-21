@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MARKER, renderNoSignals, renderReport } from "../report.js";
+import { MARKER, renderNoSignals, renderReport, renderStarted } from "../report.js";
 import type { Signal } from "../stage2.js";
 
 const BASE_URL = process.env.PUBLIC_BASE_URL;
@@ -94,6 +94,14 @@ test("a run that found nothing still says it happened", () => {
   assert.match(body, /\n---\n2 sessions analysed · triage\n<!-- isy:report:v1 -->$/);
 });
 
+test("a stage-0 reject names the heuristics gate instead of the clean threshold line", () => {
+  const body = renderNone(2, "heuristics", false);
+
+  assert.match(body, /stage-0 heuristics gate filtered them all out/);
+  assert.match(body, /\n---\n2 sessions analysed · heuristics\n<!-- isy:report:v1 -->$/);
+  assert.ok(!body.includes("nothing above the publication threshold"));
+});
+
 test("retiring published findings keeps the previous-findings wording", () => {
   const body = renderNone(1, "pro", true, "https://isy.dev");
 
@@ -101,8 +109,23 @@ test("retiring published findings keeps the previous-findings wording", () => {
   assert.match(body, /1 session analysed · deep analysis · \[full report\]/);
 });
 
+test("retiring findings after a stage-0 reject still uses the previous-findings wording", () => {
+  const body = renderNone(2, "heuristics", true);
+
+  assert.match(body, /No signals in the latest revision\./);
+  assert.ok(!body.includes("stage-0 heuristics gate"));
+});
+
 test("a run with no matching sessions has no stage to report", () => {
   const body = renderNone(0, "heuristics", true);
 
   assert.match(body, /\n---\nno matching sessions\n<!-- isy:report:v1 -->$/);
+});
+
+test("the started body carries the sticky marker and session count", () => {
+  const body = renderStarted(3);
+
+  assert.match(body, /^### 🔍 ISY — agent session notes\n/);
+  assert.match(body, /Analysis in progress — 3 sessions matched\./);
+  assert.ok(body.endsWith(MARKER));
 });

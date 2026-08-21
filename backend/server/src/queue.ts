@@ -8,7 +8,7 @@ import { installationOctokit, isDiffUnavailable, prCommitShas, prDiff } from "./
 import { deepseekProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
-import { renderNoSignals, renderReport } from "./report.js";
+import { renderNoSignals, renderReport, renderStarted } from "./report.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
 
 const ANALYZE_PR = "analyze_pr";
@@ -125,11 +125,17 @@ async function recordAnalysis(
  * Records the run and brings the sticky comment in line with it (§6.4): the
  * report when the gate published, the "no signals left" text when a comment
  * already exists and the signals are gone, nothing in GitHub otherwise.
+ *
+ * `existing` is the sticky id already resolved by the caller (often after posting
+ * the in-progress body), so this path does not list the pull request again.
+ * `hadPriorFindings` is captured before the started body overwrites `emptied`.
  */
 async function settle(
   octokit: Octokit,
   payload: AnalyzePrPayload,
   result: Pick<CascadeResult, "stage" | "sessionIds"> & Partial<CascadeResult>,
+  existing: number | undefined,
+  hadPriorFindings: boolean,
   log: FastifyBaseLogger,
   context: Record<string, unknown>,
 ): Promise<void> {
@@ -146,7 +152,6 @@ async function settle(
   // transaction open across a GitHub call; revisit if the rows get noisy.
   const analysisId = await recordAnalysis(payload, result, publish ? "published" : "silent");
 
-  const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
   const summary = {
     sessionCount: result.sessionIds.length,
     stage: result.stage,
@@ -162,27 +167,25 @@ async function settle(
       existing,
       renderReport({ signals: result.signals ?? [], ...summary }),
     );
+  } else if (summary.sessionCount > 0) {
+    // Replaces the in-progress body posted before the cascade. clearSticky would
+    // skip that write (started is marked emptied), so this path always upserts.
+    commentId = await upsertSticky(
+      octokit,
+      payload.repoFullName,
+      payload.prNumber,
+      existing,
+      renderNoSignals({ ...summary, hadSignals: hadPriorFindings }),
+      true,
+    );
   } else if (existing !== undefined) {
-    // Already carrying the no-signals text: `clearSticky` skips the write, so
-    // the wording chosen here only reaches GitHub when findings are retired.
+    // No sessions: retire prior findings, or skip if the comment is already empty.
     commentId = await clearSticky(
       octokit,
       payload.repoFullName,
       payload.prNumber,
       existing,
       renderNoSignals({ ...summary, hadSignals: true }),
-    );
-  } else if (summary.sessionCount > 0) {
-    // Sessions were read and nothing cleared the gate. The run still goes on the
-    // pull request: otherwise a clean PR is indistinguishable from one ISY never
-    // analysed. Marked emptied, so later silent runs cost no write.
-    commentId = await upsertSticky(
-      octokit,
-      payload.repoFullName,
-      payload.prNumber,
-      undefined,
-      renderNoSignals({ ...summary, hadSignals: false }),
-      true,
     );
   } else {
     // No sessions and no comment to retire: complete silence (§6.3).
@@ -193,9 +196,9 @@ async function settle(
     { ...context, analysisId, commentId, signals: result.signals?.length ?? 0 },
     publish
       ? "published the report comment"
-      : existing !== undefined
-        ? "cleared the existing report comment"
-        : "published the run summary comment",
+      : summary.sessionCount > 0
+        ? "published the run summary comment"
+        : "cleared the existing report comment",
   );
 }
 
@@ -225,12 +228,48 @@ async function analyzePr(
   if (sessions.length === 0) {
     // Silent, but not inert: a force-push that leaves the PR with no matching
     // session still has to retire the findings of the run that had one (§6.4).
-    await settle(octokit, payload, { stage: "heuristics", sessionIds: [] }, log, context);
+    const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
+    await settle(
+      octokit,
+      payload,
+      { stage: "heuristics", sessionIds: [] },
+      existing,
+      false,
+      log,
+      context,
+    );
     log.info(context, "no sessions for this pull request, staying silent");
     return;
   }
 
   log.info(context, "matched sessions to the pull request");
+
+  // Sticky goes up before the cascade so the PR shows work in flight. emptied:
+  // no findings yet. settle overwrites it when the cascade returns.
+  // hadPriorFindings is read first: the started upsert sets emptied and would
+  // erase whether the previous body still carried a report.
+  // ponytail: intermediate retries keep "in progress" until the next tick;
+  // the final attempt overwrites it to a neutral no-signals body (see catch).
+  const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
+  const prior = await prisma.prComment.findUnique({
+    where: {
+      repoFullName_prNumber: {
+        repoFullName: payload.repoFullName,
+        prNumber: payload.prNumber,
+      },
+    },
+    select: { emptied: true },
+  });
+  const hadPriorFindings = prior != null ? prior.emptied === false : existing !== undefined;
+  const stickyId = await upsertSticky(
+    octokit,
+    payload.repoFullName,
+    payload.prNumber,
+    existing,
+    renderStarted(sessions.length),
+    true,
+  );
+  log.info({ ...context, commentId: stickyId }, "posted the analysis-started comment");
 
   // Called by the cascade only if stage 2 actually runs, so a pull request that
   // goes silent earlier never spends a GitHub call on a diff nobody reads.
@@ -249,13 +288,27 @@ async function analyzePr(
   try {
     const result = await runCascade(sessions, deepseekProvider(), log, fetchDiff);
 
-    await settle(octokit, payload, result, log, context);
+    await settle(octokit, payload, result, stickyId, hadPriorFindings, log, context);
   } catch (cause) {
     // Only the last attempt is worth a row: earlier ones are still going to run.
+    // ponytail: overwrite the in-progress body on the last attempt — leaving
+    // "Analysis in progress" stuck is worse than a neutral no-signals wording.
     if (retryDelayMs(attempts) === undefined) {
       const stage = cause instanceof CascadeError ? cause.stage : "heuristics";
       const message = cause instanceof Error ? cause.message : String(cause);
-      await recordAnalysis(payload, { stage, sessionIds: [] }, "error", message);
+      const analysisId = await recordAnalysis(payload, { stage, sessionIds: [] }, "error", message);
+      try {
+        await upsertSticky(
+          octokit,
+          payload.repoFullName,
+          payload.prNumber,
+          stickyId,
+          renderNoSignals({ sessionCount: sessions.length, stage, analysisId, hadSignals: hadPriorFindings }),
+          true,
+        );
+      } catch (err) {
+        log.warn({ err, ...context }, "failed to overwrite in-progress comment after final error");
+      }
     }
     throw cause;
   }
