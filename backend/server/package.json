@@ -10,7 +10,8 @@
     "test": "node --import tsx --test src/test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev"
+    "db:migrate": "prisma migrate dev",
+    "prune-transcripts": "tsx src/scripts/prune-transcripts.ts"
   },
   "dependencies": {
     "@octokit/app": "^16.1.4",

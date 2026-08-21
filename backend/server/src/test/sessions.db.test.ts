@@ -1,0 +1,287 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { gzipSync } from "node:zlib";
+import Fastify from "fastify";
+import type { FastifyInstance } from "fastify";
+import { candidateDigest, prCandidateDigest } from "../cascade.js";
+import { prisma } from "../db.js";
+import { reusableAnalysis, touchesSignalFiles } from "../queue.js";
+import { registerSessionRoutes, supersedes } from "../routes/sessions.js";
+import { hashToken } from "../tokens.js";
+import type { Candidate } from "isy/types";
+
+const database = await prisma.$queryRaw`select 1`.then(
+  () => true,
+  () => false,
+);
+
+const REPO = "acme/sessions-db-test";
+const TOKEN = "sessions-db-test-token";
+const sha = (char: string): string => char.repeat(40);
+
+let app: FastifyInstance;
+let userId: string;
+let dataDir: string;
+const savedDataDir = process.env.ISY_DATA_DIR;
+
+/** A gzipped transcript of a given size, so "grew" is a real difference. */
+function transcript(lines: number): { body: string; hash: string } {
+  const jsonl = Array.from({ length: lines }, (_, index) =>
+    JSON.stringify({ type: "user", uuid: `u${index}`, message: { role: "user", content: "x" } }),
+  ).join("\n");
+  const gz = gzipSync(Buffer.from(jsonl, "utf8"));
+  return {
+    body: gz.toString("base64"),
+    hash: `sha256:${createHash("sha256").update(jsonl).digest("hex")}`,
+  };
+}
+
+function payload(
+  sessionId: string,
+  lines: number,
+  endedAt: string,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const { body, hash } = transcript(lines);
+  return {
+    sessionId,
+    contentHash: hash,
+    startedAt: "2026-08-20T09:00:00Z",
+    endedAt,
+    git: { remote: REPO, branch: "main", headSha: sha("a"), recentShas: [] },
+    transcript: body,
+    ...extra,
+  };
+}
+
+async function post(body: Record<string, unknown>) {
+  return app.inject({
+    method: "POST",
+    url: "/api/v1/sessions",
+    headers: { authorization: `Bearer ${TOKEN}` },
+    payload: body,
+  });
+}
+
+before(async () => {
+  if (!database) return;
+
+  dataDir = await mkdtemp(join(tmpdir(), "isy-sessions-db-"));
+  process.env.ISY_DATA_DIR = dataDir;
+
+  const user = await prisma.user.upsert({
+    where: { githubId: -2 },
+    create: { githubId: -2, githubLogin: "sessions-db-test" },
+    update: {},
+  });
+  userId = user.id;
+
+  await prisma.apiToken.upsert({
+    where: { tokenHash: hashToken(TOKEN) },
+    create: { tokenHash: hashToken(TOKEN), userId },
+    update: { userId, revokedAt: null },
+  });
+
+  app = Fastify();
+  await registerSessionRoutes(app);
+  await app.ready();
+});
+
+after(async () => {
+  if (!database) return;
+  await app.close();
+  await prisma.session.deleteMany({ where: { userId } });
+  if (savedDataDir === undefined) delete process.env.ISY_DATA_DIR;
+  else process.env.ISY_DATA_DIR = savedDataDir;
+});
+
+test("a session that grows across commits replaces itself instead of piling up", {
+  skip: !database,
+}, async () => {
+  const sessionId = `grow-${Date.now()}`;
+
+  const first = await post(payload(sessionId, 10, "2026-08-20T10:00:00Z"));
+  assert.equal(first.statusCode, 201);
+  const firstPath = (
+    await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: sessionId } })
+  ).rawPath;
+
+  const second = await post(payload(sessionId, 40, "2026-08-20T11:00:00Z"));
+  assert.equal(second.statusCode, 200);
+
+  // The old key was (claudeSessionId, contentHash), so a grown session left the
+  // earlier prefix of itself behind to be matched and analysed a second time.
+  const rows = await prisma.session.findMany({ where: { userId, claudeSessionId: sessionId } });
+  assert.equal(rows.length, 1);
+  assert.notEqual(rows[0]!.rawPath, firstPath);
+
+  const exists = (path: string) => readFile(path).then(() => true, () => false);
+  assert.equal(await exists(rows[0]!.rawPath), true);
+  // Every version is a prefix of the one that replaced it, so keeping the old
+  // file would grow the volume quadratically across a session's commits.
+  assert.equal(await exists(firstPath), false);
+});
+
+test("a byte-identical re-upload is answered without writing anything", {
+  skip: !database,
+}, async () => {
+  const sessionId = `same-${Date.now()}`;
+  const body = payload(sessionId, 12, "2026-08-20T10:00:00Z");
+
+  assert.equal((await post(body)).statusCode, 201);
+
+  const again = await post(body);
+  assert.equal(again.statusCode, 200);
+  assert.equal(again.json().deduplicated, true);
+});
+
+test("a late retry cannot overwrite a newer version with an older prefix", {
+  skip: !database,
+}, async () => {
+  const sessionId = `stale-${Date.now()}`;
+
+  await post(payload(sessionId, 50, "2026-08-20T12:00:00Z"));
+  const current = await prisma.session.findFirstOrThrow({
+    where: { userId, claudeSessionId: sessionId },
+  });
+
+  // The shape of a queued upload from before a crash landing after a fresh one.
+  const late = await post(payload(sessionId, 5, "2026-08-20T09:30:00Z"));
+  assert.equal(late.statusCode, 200);
+  assert.equal(late.json().deduplicated, true);
+
+  const after = await prisma.session.findFirstOrThrow({
+    where: { userId, claudeSessionId: sessionId },
+  });
+  assert.equal(after.contentHash, current.contentHash);
+  assert.equal(after.sizeBytes, current.sizeBytes);
+});
+
+test("stores the commit chronology the client sends", { skip: !database }, async () => {
+  const sessionId = `marks-${Date.now()}`;
+  const commits = [
+    { sha: sha("b"), records: 23 },
+    { sha: sha("c"), records: 41 },
+  ];
+
+  await post(payload(sessionId, 20, "2026-08-20T10:00:00Z", { commits }));
+
+  const row = await prisma.session.findFirstOrThrow({
+    where: { userId, claudeSessionId: sessionId },
+  });
+  assert.deepEqual(row.commits, commits);
+});
+
+test("an upload queues no work of its own", { skip: !database }, async () => {
+  const sessionId = `queued-${Date.now()}`;
+  const before = await prisma.job.count();
+
+  await post(payload(sessionId, 15, "2026-08-20T10:00:00Z"));
+  await post(payload(sessionId, 60, "2026-08-20T11:00:00Z"));
+
+  // Stage 0 used to run per upload, which parsed a growing transcript once per
+  // commit — more work than the pull request path it was meant to save. It now
+  // runs when a pull request first needs it, and is stored for every later push.
+  assert.equal(await prisma.job.count(), before);
+});
+
+test("a newer version wins on time, and size only settles a tie", () => {
+  const older = { endedAt: new Date("2026-08-20T10:00:00Z"), sizeBytes: 100 };
+  const newer = { endedAt: new Date("2026-08-20T11:00:00Z"), sizeBytes: 200 };
+
+  assert.equal(supersedes(newer, older), true);
+  assert.equal(supersedes(older, newer), false);
+
+  // A session can grow without its last timestamp moving, so equal time falls
+  // through to size — and a shorter transcript at the same time is the stale one.
+  const same = { endedAt: older.endedAt, sizeBytes: 140 };
+  assert.equal(supersedes(same, older), true);
+  assert.equal(supersedes(older, same), false);
+  assert.equal(supersedes(older, older), true, "an identical pair is not a rollback");
+});
+
+test("the candidate digest ignores order and notices wording", () => {
+  const candidate = (over: Partial<Candidate> = {}): Candidate => ({
+    category: "known_gap",
+    filePath: "/repo/a.ts",
+    uuid: "u1",
+    toolUseId: "t1",
+    recordIndex: 3,
+    weight: 0.5,
+    detail: "left for later",
+    ...over,
+  });
+
+  const a = candidate();
+  const b = candidate({ uuid: "u2", recordIndex: 9, detail: "and this too" });
+
+  assert.equal(candidateDigest([a, b]), candidateDigest([b, a]));
+  assert.notEqual(candidateDigest([a]), candidateDigest([a, b]));
+  // Stage 1 and stage 2 read `detail`, so a reworded candidate is a new one.
+  assert.notEqual(candidateDigest([a]), candidateDigest([candidate({ detail: "reworded" })]));
+  assert.equal(prCandidateDigest(["x", "y"]), prCandidateDigest(["y", "x"]));
+});
+
+test("a push is only irrelevant when it misses every file the signals name", () => {
+  const signals = ["/home/me/repo/src/cache.ts", "/home/me/repo/package.json"];
+
+  assert.equal(touchesSignalFiles(signals, ["docs/readme.md"]), false);
+  // GitHub lists paths relative to the root, the model saw them absolute.
+  assert.equal(touchesSignalFiles(signals, ["src/cache.ts"]), true);
+  assert.equal(touchesSignalFiles(signals, ["package.json"]), true);
+  assert.equal(touchesSignalFiles([], ["src/cache.ts"]), false);
+});
+
+test("reuses the last verdict only when nothing that fed it moved", {
+  skip: !database,
+}, async () => {
+  const prNumber = Math.floor(Math.random() * 1_000_000);
+  const payloadFor = {
+    repoFullName: REPO,
+    prNumber,
+    prHeadSha: sha("d"),
+    installationId: 1,
+    branch: "main",
+    prCreatedAt: "2026-08-20T09:00:00Z",
+  };
+
+  const hashes = ["sha256:aa", "sha256:bb"];
+  const digest = prCandidateDigest(hashes);
+  const sessions = hashes.map((candidateHash) => ({ candidateHash }));
+
+  // Nothing was ever analysed for this pull request.
+  const octokit = { listed: 0 } as unknown as Parameters<typeof reusableAnalysis>[0];
+  const noop = { info: () => undefined } as unknown as Parameters<typeof reusableAnalysis>[3];
+  assert.equal(await reusableAnalysis(octokit, payloadFor, sessions, noop, {}), undefined);
+
+  await prisma.analysis.create({
+    data: {
+      repoFullName: REPO,
+      prNumber,
+      prHeadSha: sha("d"),
+      sessionIds: [],
+      candidateHash: digest,
+      stage: "pro",
+      outcome: "published",
+      // No files, so the run needs no GitHub call to know nothing invalidated it.
+      signals: [{ category: "known_gap", files: [], title: "t", body: "b" }],
+    },
+  });
+
+  const reused = await reusableAnalysis(octokit, payloadFor, sessions, noop, {});
+  assert.equal(reused?.candidateHash, digest);
+
+  // One session's heuristics moved: there is new work, so it must run again.
+  const moved = [{ candidateHash: "sha256:aa" }, { candidateHash: "sha256:cc" }];
+  assert.equal(await reusableAnalysis(octokit, payloadFor, moved, noop, {}), undefined);
+
+  // A session whose stage 0 has not run yet cannot vouch for anything.
+  const pending = [{ candidateHash: "sha256:aa" }, { candidateHash: null }];
+  assert.equal(await reusableAnalysis(octokit, payloadFor, pending, noop, {}), undefined);
+
+  await prisma.analysis.deleteMany({ where: { repoFullName: REPO, prNumber } });
+});

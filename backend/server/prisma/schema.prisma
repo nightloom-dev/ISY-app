@@ -36,13 +36,22 @@ model Session {
   branch          String
   headSha         String
   recentShas      String[]
+  /// [{ sha, records }] oldest first: which commit a record index belongs to.
+  commits         Json?
+  /// Stage 0 output, computed once when the session arrives rather than per push.
+  candidates      Json?
+  /// Digest of that output. Null means stage 0 has not run for this version yet.
+  candidateHash   String?
   startedAt       DateTime
   endedAt         DateTime
   rawPath         String
   sizeBytes       Int
   createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  @@unique([claudeSessionId, contentHash])
+  /// One row per session, not per version: a session that grows across several
+  /// commits replaces itself instead of leaving the earlier prefix behind.
+  @@unique([userId, claudeSessionId])
   @@index([repoFullName, headSha])
   @@index([repoFullName, branch])
 }
@@ -53,6 +62,8 @@ model Analysis {
   prNumber     Int
   prHeadSha    String
   sessionIds   String[]
+  /// The stage 0 digest this run was based on: an unchanged one can be reused.
+  candidateHash String?
   stage        String
   outcome      String
   signals      Json

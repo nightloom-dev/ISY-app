@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../db.js";
-import { storeTranscript } from "../storage.js";
+import { Prisma } from "../generated/prisma/client.js";
+import { deleteTranscript, storeTranscript } from "../storage.js";
 import { bearerToken, createRateLimiter, hashToken } from "../tokens.js";
 
 export const MAX_BODY_BYTES = 50 * 1024 * 1024;
@@ -94,6 +95,20 @@ const sessionBodySchema = {
       },
     },
     transcript: { type: "string", minLength: 1 },
+    // How far the transcript had grown at each commit it spans, oldest first.
+    // Turns a record index into the commit it belongs to (§9).
+    commits: {
+      type: "array",
+      maxItems: 100,
+      items: {
+        type: "object",
+        required: ["sha", "records"],
+        properties: {
+          sha: { type: "string", pattern: "^[a-f0-9]{7,40}$" },
+          records: { type: "integer", minimum: 0 },
+        },
+      },
+    },
   },
 } as const;
 
@@ -106,6 +121,26 @@ interface SessionBody {
   isyVersion?: string;
   git: { remote: string; branch: string; headSha: string; recentShas?: string[] };
   transcript: string;
+  commits?: { sha: string; records: number }[];
+}
+
+/**
+ * Whether an arriving upload should replace the one already stored.
+ *
+ * With the key on the session rather than on its content, a late delivery can
+ * overwrite a newer version with an older prefix of itself — the retry queue
+ * holds failed uploads for up to three attempts, so a send from before a crash
+ * can land after a fresh one. Time decides, and size settles a tie: an
+ * append-only transcript only ever grows.
+ */
+export function supersedes(
+  incoming: { endedAt: Date; sizeBytes: number },
+  stored: { endedAt: Date; sizeBytes: number },
+): boolean {
+  if (incoming.endedAt.getTime() !== stored.endedAt.getTime()) {
+    return incoming.endedAt.getTime() > stored.endedAt.getTime();
+  }
+  return incoming.sizeBytes >= stored.sizeBytes;
 }
 
 function parseTimestamp(value: string): Date | undefined {
@@ -141,36 +176,55 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
         return reply.code(400).send({ error: "transcript must be base64-encoded gzip" });
       }
 
+      const identity = { userId: auth.userId, claudeSessionId: body.sessionId };
+      const existing = await prisma.session.findUnique({
+        where: { userId_claudeSessionId: identity },
+        select: { id: true, contentHash: true, endedAt: true, sizeBytes: true, rawPath: true },
+      });
+
+      // Byte-identical to what is stored: nothing to write, nothing to analyse.
+      if (existing?.contentHash === body.contentHash) {
+        return reply.code(200).send({ id: existing.id, deduplicated: true });
+      }
+
+      const incoming = { endedAt, sizeBytes: raw.length };
+      if (existing && !supersedes(incoming, existing)) {
+        request.log.warn(
+          { sessionId: existing.id, storedBytes: existing.sizeBytes, incomingBytes: raw.length },
+          "ignored an upload older than the version already stored",
+        );
+        return reply.code(200).send({ id: existing.id, deduplicated: true });
+      }
+
       const digest = body.contentHash.slice("sha256:".length);
       const rawPath = await storeTranscript(auth.userId, body.sessionId, digest, raw);
 
       const record = {
-        userId: auth.userId,
         repoFullName: body.git.remote,
         branch: body.git.branch,
         headSha: body.git.headSha,
         recentShas: body.git.recentShas ?? [],
+        commits: body.commits ?? [],
+        contentHash: body.contentHash,
         startedAt,
         endedAt,
         rawPath,
         sizeBytes: raw.length,
+        // The stored stage 0 output belongs to the version being replaced.
+        candidates: Prisma.DbNull,
+        candidateHash: null,
       };
 
-      const identity = {
-        claudeSessionId: body.sessionId,
-        contentHash: body.contentHash,
-      };
-
-      // Re-uploads of the same session overwrite instead of duplicating (§4.2).
-      const existing = await prisma.session.findUnique({
-        where: { claudeSessionId_contentHash: identity },
-        select: { id: true },
-      });
+      // One row per session: a session that grows across several commits
+      // replaces itself rather than leaving its earlier prefix behind (§4.2).
       const session = await prisma.session.upsert({
-        where: { claudeSessionId_contentHash: identity },
+        where: { userId_claudeSessionId: identity },
         create: { ...record, ...identity },
         update: record,
       });
+
+      // The superseded transcript is unreachable once the row points elsewhere.
+      if (existing && existing.rawPath !== rawPath) await deleteTranscript(existing.rawPath);
 
       request.log.info(
         { sessionId: session.id, repo: session.repoFullName, bytes: raw.length },
@@ -179,7 +233,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
 
       return reply
         .code(existing ? 200 : 201)
-        .send({ id: session.id, deduplicated: Boolean(existing) });
+        .send({ id: session.id, deduplicated: false });
     },
   );
 }

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { gunzip } from "node:zlib";
 import { promisify } from "node:util";
@@ -32,4 +32,17 @@ export async function readTranscript(rawPath: string): Promise<string> {
   const compressed = await readFile(rawPath);
   const plain = await gunzipAsync(compressed);
   return plain.toString("utf8");
+}
+
+/**
+ * Drops a transcript no row points at any more. A session that grows across
+ * several commits would otherwise leave one file per version on the volume, and
+ * every version is a prefix of the one that replaced it.
+ */
+export async function deleteTranscript(rawPath: string): Promise<void> {
+  try {
+    await rm(rawPath, { force: true });
+  } catch {
+    // Storage that will not give a file up is not worth failing an upload over.
+  }
 }

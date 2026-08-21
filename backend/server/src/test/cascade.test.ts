@@ -59,7 +59,7 @@ async function sessionRow(id: string, transcript: string): Promise<never> {
   const dir = await mkdtemp(join(tmpdir(), "isy-cascade-"));
   const rawPath = join(dir, `${id}.jsonl.gz`);
   await writeFile(rawPath, gzipSync(Buffer.from(transcript, "utf8")));
-  return { id, rawPath } as never;
+  return { id, rawPath, contentHash: `sha256:${id}` } as never;
 }
 
 const DIFF = { text: "diff --git a/src/pay.ts b/src/pay.ts", truncated: false };
@@ -254,4 +254,20 @@ test("a session whose raw transcript is gone is dropped, not fatal", async () =>
   const result = await runCascade(sessions, provider([], calls), log, diffFetcher({ count: 0 }));
 
   assert.deepEqual(result.sessionIds, ["s6"]);
+});
+
+test("carries stage 0 back out so a later push need not recompute it", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s7", shortTranscript())];
+
+  const result = await runCascade(sessions, provider([], calls), log, diffFetcher({ count: 0 }));
+
+  // The digest travels with the version it was computed from: an upload can
+  // land while the cascade runs, and storing it against a newer row would
+  // claim an identity the transcript never had.
+  assert.equal(result.digests.length, 1);
+  assert.equal(result.digests[0]!.id, "s7");
+  assert.equal(result.digests[0]!.contentHash, "sha256:s7");
+  assert.match(result.digests[0]!.candidateHash, /^sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(result.digests[0]!.candidates, []);
 });

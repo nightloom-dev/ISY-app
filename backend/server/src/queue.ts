@@ -1,14 +1,21 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { Octokit } from "@octokit/rest";
-import { CascadeError, runCascade } from "./cascade.js";
-import type { CascadeResult } from "./cascade.js";
+import { CascadeError, prCandidateDigest, runCascade } from "./cascade.js";
+import type { CascadeResult, SessionDigest } from "./cascade.js";
 import { prisma } from "./db.js";
 import type { Prisma } from "./generated/prisma/client.js";
-import { installationOctokit, isDiffUnavailable, prCommitShas, prDiff } from "./github.js";
+import {
+  installationOctokit,
+  isDiffUnavailable,
+  prChangedFiles,
+  prCommitShas,
+  prDiff,
+} from "./github.js";
 import { deepseekProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderNoSignals, renderReport, renderStarted } from "./report.js";
+import type { Signal } from "./stage2.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
 
 const ANALYZE_PR = "analyze_pr";
@@ -95,8 +102,9 @@ async function reclaimStale(log: FastifyBaseLogger): Promise<void> {
  */
 async function recordAnalysis(
   payload: AnalyzePrPayload,
-  result: Pick<CascadeResult, "stage" | "sessionIds"> & Partial<CascadeResult>,
-  outcome: "silent" | "published" | "error",
+  result: Pick<CascadeResult, "stage" | "sessionIds"> &
+    Partial<CascadeResult> & { candidateHash?: string },
+  outcome: "silent" | "published" | "error" | "reused",
   error?: string,
 ): Promise<string> {
   const analysis = await prisma.analysis.create({
@@ -105,6 +113,7 @@ async function recordAnalysis(
       prNumber: payload.prNumber,
       prHeadSha: payload.prHeadSha,
       sessionIds: result.sessionIds,
+      candidateHash: result.candidateHash,
       stage: result.stage,
       outcome,
       // The whole kept list, not the capped display one: the report page shows
@@ -133,7 +142,8 @@ async function recordAnalysis(
 async function settle(
   octokit: Octokit,
   payload: AnalyzePrPayload,
-  result: Pick<CascadeResult, "stage" | "sessionIds"> & Partial<CascadeResult>,
+  result: Pick<CascadeResult, "stage" | "sessionIds"> &
+    Partial<CascadeResult> & { candidateHash?: string },
   existing: number | undefined,
   hadPriorFindings: boolean,
   log: FastifyBaseLogger,
@@ -202,6 +212,107 @@ async function settle(
   );
 }
 
+/**
+ * Does a push touch a file one of these signals is about? Signals carry
+ * `survivedToDiff`, so an edit that a later push reverted changes the verdict
+ * even when the transcript behind it did not move.
+ *
+ * Compared by suffix: the model writes the paths it saw in the transcript,
+ * which are usually absolute, while GitHub lists them relative to the root. A
+ * loose match errs towards running the analysis again, which is the safe way to
+ * be wrong.
+ */
+export function touchesSignalFiles(signalFiles: readonly string[], changed: readonly string[]): boolean {
+  return changed.some((file) =>
+    signalFiles.some((signal) => signal.endsWith(file) || file.endsWith(signal)),
+  );
+}
+
+/**
+ * The verdict of the last successful run for this pull request, when nothing
+ * has happened since that could change it — otherwise undefined, and the
+ * cascade runs as usual.
+ *
+ * This is the whole point of storing stage 0 at arrival: ten pushes into one
+ * pull request used to be ten full analyses of the same transcripts.
+ */
+export async function reusableAnalysis(
+  octokit: Octokit,
+  payload: AnalyzePrPayload,
+  sessions: readonly { candidateHash: string | null }[],
+  log: FastifyBaseLogger,
+  context: Record<string, unknown>,
+): Promise<{ id: string; candidateHash: string; signals: Signal[] } | undefined> {
+  const digests = sessions.map((session) => session.candidateHash);
+  // A session whose stage 0 has not run yet — uploaded before this existed, or
+  // its job has not landed — cannot say whether anything changed.
+  if (digests.some((digest) => digest === null)) return undefined;
+
+  const candidateHash = prCandidateDigest(digests as string[]);
+
+  const last = await prisma.analysis.findFirst({
+    where: {
+      repoFullName: payload.repoFullName,
+      prNumber: payload.prNumber,
+      // An errored run computed nothing worth reusing.
+      outcome: { in: ["published", "silent"] },
+      candidateHash,
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, signals: true },
+  });
+  if (!last) return undefined;
+
+  const signals = (last.signals ?? []) as unknown as Signal[];
+  const files = signals.flatMap((signal) => signal.files ?? []);
+
+  if (files.length > 0) {
+    const changed = await prChangedFiles(octokit, payload.repoFullName, payload.prNumber);
+    if (touchesSignalFiles(files, changed)) {
+      log.info({ ...context, analysisId: last.id }, "pushes since the last run touch its signals");
+      return undefined;
+    }
+  }
+
+  return { id: last.id, candidateHash, signals };
+}
+
+/**
+ * Did the comment already on this pull request carry findings? Read before any
+ * write, because posting the in-progress body sets `emptied` and erases it.
+ */
+async function hadFindings(
+  payload: AnalyzePrPayload,
+  existing: number | undefined,
+): Promise<boolean> {
+  const prior = await prisma.prComment.findUnique({
+    where: {
+      repoFullName_prNumber: { repoFullName: payload.repoFullName, prNumber: payload.prNumber },
+    },
+    select: { emptied: true },
+  });
+  return prior != null ? prior.emptied === false : existing !== undefined;
+}
+
+/**
+ * Stores stage 0 against the sessions it was computed from, so the next push
+ * can tell whether anything moved without opening a transcript.
+ *
+ * Guarded by the version each digest was computed from: an upload can land
+ * while the cascade runs, and its own analysis will produce the right answer.
+ */
+async function storeDigests(digests: readonly SessionDigest[]): Promise<void> {
+  for (const digest of digests) {
+    await prisma.session.updateMany({
+      where: { id: digest.id, contentHash: digest.contentHash },
+      data: {
+        candidateHash: digest.candidateHash,
+        candidates: digest.candidates as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
+}
+
 async function analyzePr(
   payload: AnalyzePrPayload,
   attempts: number,
@@ -244,6 +355,56 @@ async function analyzePr(
 
   log.info(context, "matched sessions to the pull request");
 
+  // Recorded on whatever this run produces, so a later push can compare against
+  // it. Only when every session has one: a partial digest would claim an
+  // identity a later run could match by accident.
+  const candidateHash = sessions.every((session) => session.candidateHash !== null)
+    ? prCandidateDigest(sessions.map((session) => session.candidateHash as string))
+    : undefined;
+
+  if (candidateHash === undefined) {
+    log.info(context, "stage 0 has not run for every matched session, analysing in full");
+  }
+
+  // Stage 0 already answered this when each session arrived, so a pull request
+  // with nothing to reason about settles without reading a single transcript.
+  const noCandidates = sessions.every(
+    (session) => Array.isArray(session.candidates) && session.candidates.length === 0,
+  );
+  if (noCandidates) {
+    const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
+    await settle(
+      octokit,
+      payload,
+      { stage: "heuristics", sessionIds: sessions.map((session) => session.id), candidateHash },
+      existing,
+      await hadFindings(payload, existing),
+      log,
+      context,
+    );
+    log.info(context, "stage 0 found no candidates in any matched session, staying silent");
+    return;
+  }
+
+  const reusable = await reusableAnalysis(octokit, payload, sessions, log, context);
+  if (reusable) {
+    // The comment already holds this verdict, so there is nothing to write to
+    // GitHub. The row is what keeps a webhook that did nothing distinguishable
+    // from a webhook that was dropped.
+    await recordAnalysis(
+      payload,
+      {
+        stage: "heuristics",
+        sessionIds: sessions.map((session) => session.id),
+        candidateHash: reusable.candidateHash,
+        signalsAll: reusable.signals,
+      },
+      "reused",
+    );
+    log.info({ ...context, reusedFrom: reusable.id }, "heuristics unchanged, reused the last verdict");
+    return;
+  }
+
   // Sticky goes up before the cascade so the PR shows work in flight. emptied:
   // no findings yet. settle overwrites it when the cascade returns.
   // hadPriorFindings is read first: the started upsert sets emptied and would
@@ -251,16 +412,7 @@ async function analyzePr(
   // ponytail: intermediate retries keep "in progress" until the next tick;
   // the final attempt overwrites it to a neutral no-signals body (see catch).
   const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
-  const prior = await prisma.prComment.findUnique({
-    where: {
-      repoFullName_prNumber: {
-        repoFullName: payload.repoFullName,
-        prNumber: payload.prNumber,
-      },
-    },
-    select: { emptied: true },
-  });
-  const hadPriorFindings = prior != null ? prior.emptied === false : existing !== undefined;
+  const hadPriorFindings = await hadFindings(payload, existing);
   const stickyId = await upsertSticky(
     octokit,
     payload.repoFullName,
@@ -287,8 +439,17 @@ async function analyzePr(
 
   try {
     const result = await runCascade(sessions, deepseekProvider(), log, fetchDiff);
+    await storeDigests(result.digests);
 
-    await settle(octokit, payload, result, stickyId, hadPriorFindings, log, context);
+    await settle(
+      octokit,
+      payload,
+      { ...result, candidateHash },
+      stickyId,
+      hadPriorFindings,
+      log,
+      context,
+    );
   } catch (cause) {
     // Only the last attempt is worth a row: earlier ones are still going to run.
     // ponytail: overwrite the in-progress body on the last attempt — leaving
@@ -296,7 +457,12 @@ async function analyzePr(
     if (retryDelayMs(attempts) === undefined) {
       const stage = cause instanceof CascadeError ? cause.stage : "heuristics";
       const message = cause instanceof Error ? cause.message : String(cause);
-      const analysisId = await recordAnalysis(payload, { stage, sessionIds: [] }, "error", message);
+      const analysisId = await recordAnalysis(
+        payload,
+        { stage, sessionIds: [], candidateHash },
+        "error",
+        message,
+      );
       try {
         await upsertSticky(
           octokit,

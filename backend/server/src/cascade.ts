@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import { parseLines } from "isy/parser";
 import { runStage0 } from "isy/stage0";
+import type { Candidate } from "isy/types";
 import type { Session } from "./generated/prisma/client.js";
 import { applyGate } from "./gate.js";
 import type { LlmProvider } from "./llm.js";
@@ -12,11 +14,26 @@ import type { DeepDiff, Signal } from "./stage2.js";
 
 export type CascadeStage = "heuristics" | "flash" | "pro";
 
+/** What stage 0 concluded about one session, ready to be stored against it. */
+export interface SessionDigest {
+  id: string;
+  /** The version it was computed from: a write-back onto a newer one is dropped. */
+  contentHash: string;
+  candidateHash: string;
+  candidates: Candidate[];
+}
+
 export interface CascadeResult {
   /** The last stage that ran, which is what `Analysis.stage` records (§5.1). */
   stage: CascadeStage;
   /** Sessions whose transcript was actually read. */
   sessionIds: string[];
+  /**
+   * Stage 0 per session, kept so the caller can store it. Computing it here
+   * rather than when a session arrives means it costs one parse the first time
+   * a pull request needs it and none on any later push that changed nothing.
+   */
+  digests: SessionDigest[];
   candidates: number;
   triage?: TriageResponse;
   /** What the publication gate decided (§7.6) — the code decides, not the model. */
@@ -58,9 +75,10 @@ interface Loaded extends Stage0Session {
 async function load(
   sessions: readonly Session[],
   log: FastifyBaseLogger,
-): Promise<{ parsed: Loaded[]; ids: string[] }> {
+): Promise<{ parsed: Loaded[]; ids: string[]; digests: SessionDigest[] }> {
   const parsed: Loaded[] = [];
   const ids: string[] = [];
+  const digests: SessionDigest[] = [];
 
   for (const row of sessions) {
     let text: string;
@@ -71,11 +89,18 @@ async function load(
       continue;
     }
     const session = parseLines(text.split("\n"));
-    parsed.push({ session, stage0: runStage0(session), raw: text });
+    const stage0 = runStage0(session);
+    parsed.push({ session, stage0, raw: text });
     ids.push(row.id);
+    digests.push({
+      id: row.id,
+      contentHash: row.contentHash,
+      candidateHash: candidateDigest(stage0.candidates),
+      candidates: stage0.candidates,
+    });
   }
 
-  return { parsed, ids };
+  return { parsed, ids, digests };
 }
 
 /**
@@ -97,6 +122,7 @@ export async function runCascade(
   const silent = (stage: CascadeStage, rest: Partial<CascadeResult> = {}): CascadeResult => ({
     stage,
     sessionIds: [],
+    digests: [],
     candidates: 0,
     publish: false,
     signals: [],
@@ -110,8 +136,9 @@ export async function runCascade(
 
   let parsed: Loaded[];
   let ids: string[];
+  let digests: SessionDigest[];
   try {
-    ({ parsed, ids } = await load(sessions, log));
+    ({ parsed, ids, digests } = await load(sessions, log));
   } catch (cause) {
     throw new CascadeError("heuristics", cause);
   }
@@ -119,7 +146,7 @@ export async function runCascade(
   const candidates = parsed.reduce((total, { stage0 }) => total + stage0.candidates.length, 0);
   if (candidates === 0) {
     log.info({ sessions: ids.length }, "stage 0 found no candidates, staying silent");
-    return silent("heuristics", { sessionIds: ids });
+    return silent("heuristics", { sessionIds: ids, digests });
   }
 
   let triage;
@@ -131,6 +158,7 @@ export async function runCascade(
 
   const usage = {
     sessionIds: ids,
+    digests,
     candidates,
     triage: triage.triage,
     tokensIn: triage.usage.tokensIn,
@@ -186,4 +214,33 @@ export async function runCascade(
     signals: gate.display,
     signalsAll: gate.kept,
   };
+}
+
+/**
+ * Identity of a stage 0 result. Two runs over the same candidates produce the
+ * same digest, so a pull request whose heuristics have not moved can reuse the
+ * verdict the model stages already paid for.
+ *
+ * `detail` is part of it: a candidate whose wording changed is a different
+ * finding as far as stage 1 and stage 2 are concerned.
+ */
+export function candidateDigest(candidates: readonly Candidate[]): string {
+  const rows = candidates
+    .map((candidate) =>
+      [
+        candidate.category,
+        candidate.filePath ?? "",
+        candidate.uuid ?? "",
+        candidate.toolUseId ?? "",
+        candidate.recordIndex,
+        candidate.detail,
+      ].join("\u0000"),
+    )
+    .sort();
+  return `sha256:${createHash("sha256").update(rows.join("\u0001")).digest("hex")}`;
+}
+
+/** One digest for every session a pull request matched, order-independent. */
+export function prCandidateDigest(sessionDigests: readonly string[]): string {
+  return `sha256:${createHash("sha256").update([...sessionDigests].sort().join("\u0001")).digest("hex")}`;
 }

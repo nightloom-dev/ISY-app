@@ -56,6 +56,27 @@ export async function prCommitShas(
   return commits.map((commit) => commit.sha);
 }
 
+/**
+ * Paths the pull request touches, without the patch bodies a full diff carries.
+ * Used to tell whether a verdict computed earlier can still stand: signals are
+ * about files, so a push that touches none of them cannot change one.
+ */
+export async function prChangedFiles(
+  octokit: Octokit,
+  repoFullName: string,
+  prNumber: number,
+): Promise<string[]> {
+  const [owner, repo] = splitRepo(repoFullName);
+
+  const files = await octokit.paginate(octokit.rest.pulls.listFiles, {
+    owner,
+    repo,
+    pull_number: prNumber,
+    per_page: 100,
+  });
+  return files.map((file) => file.filename);
+}
+
 export function splitRepo(repoFullName: string): [string, string] {
   const [owner, repo] = repoFullName.split("/");
   if (!owner || !repo) throw new Error(`repository is not owner/repo: ${repoFullName}`);
