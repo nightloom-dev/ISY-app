@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { detectAgent } from "../agents/index.js";
 import { collectStatus, formatStatus } from "../commands/status.js";
-import { kimiAgent, kimiConfigPath, kimiSessionsDir, kimiTranscriptPath } from "../agents/kimi.js";
+import { kimiAgent, kimiConfigPath, kimiSessionsRoot } from "../agents/kimi.js";
 import { isKimiTranscript, toClaudeRecords } from "../agents/kimi-records.js";
 import { detectAbandonedApproach } from "../detectors.js";
 import { onAbandonedBranch, parseLines } from "../parser.js";
@@ -211,14 +211,70 @@ test("ignores wire events it does not recognise instead of inventing records", (
   assert.equal(session.records.length, 2);
 });
 
-test("locates a session under the md5 of the directory it ran in", () => {
-  // md5("/repo"), confirmed against md5sum; pinned so a change in how Kimi
-  // names session directories fails here rather than silently finding nothing.
-  assert.equal(kimiSessionsDir("/repo"), join(home, "sessions", "6530f9eb448d96e7552a3c3a29b6cd2b"));
-  assert.equal(
-    kimiTranscriptPath("/repo", "abc"),
-    join(home, "sessions", "6530f9eb448d96e7552a3c3a29b6cd2b", "abc", "context.jsonl"),
+test("finds a session by the cwd it recorded, whatever its folder is called", async () => {
+  // Kimi has already changed this twice: the workspace folder went from a bare
+  // MD5 to `wd_<name>_<sha256[:12]>`, and the transcript moved down into
+  // `agents/main/wire.jsonl`. Deriving the path from cwd broke silently both
+  // times, because finding nothing is indistinguishable from having no
+  // sessions. Nothing below encodes a naming scheme.
+  const cwd = "/work/named-anything";
+  const dir = join(kimiSessionsRoot(), "a-name-no-scheme-predicts", "session_x");
+  await mkdir(join(dir, "agents", "main"), { recursive: true });
+  await writeFile(join(dir, "state.json"), JSON.stringify({ id: "session_x", cwd }));
+  await writeFile(
+    join(dir, "agents", "main", "wire.jsonl"),
+    `${[
+      { type: "metadata", protocol_version: "1.5" },
+      { type: "context.append_message", message: { role: "user", content: [{ type: "text", text: "go" }] } },
+    ]
+      .map(json)
+      .join("\n")}\n`,
   );
+
+  const found = await kimiAgent.sessionsIn(cwd);
+  assert.equal(found.length, 1);
+  assert.equal(found[0]?.sessionId, "session_x");
+  assert.equal(found[0]?.path, join(dir, "agents", "main", "wire.jsonl"));
+
+  // A different directory must not match it.
+  assert.deepEqual(await kimiAgent.sessionsIn("/work/somewhere-else"), []);
+});
+
+test("reads the event-log format newer builds write instead of context.jsonl", async () => {
+  const cwd = "/work/wire-format";
+  const dir = join(kimiSessionsRoot(), "wd_wire_deadbeef1234", "session_y");
+  await mkdir(join(dir, "agents", "main"), { recursive: true });
+  await writeFile(join(dir, "state.json"), JSON.stringify({ id: "session_y", cwd }));
+
+  const loop = (event: unknown) => ({ type: "context.append_loop_event", agentId: "main", event });
+  await writeFile(
+    join(dir, "agents", "main", "wire.jsonl"),
+    `${[
+      { type: "metadata", protocol_version: "1.5" },
+      { type: "context.append_message", message: { role: "user", content: [{ type: "text", text: "add retries" }] } },
+      loop({ type: "content.part", part: { type: "think", think: "the timeout path is still open" } }),
+      loop({
+        type: "tool.call",
+        toolCallId: "Edit_0",
+        name: "Edit",
+        args: { path: "src/a.ts", old_string: "a", new_string: "b" },
+      }),
+      loop({ type: "tool.result", toolCallId: "Edit_0", result: { output: "ok" } }),
+      loop({ type: "step.end", finishReason: "stop" }),
+    ]
+      .map(json)
+      .join("\n")}\n`,
+  );
+
+  const session = await kimiAgent.parsedSession(join(dir, "agents", "main", "wire.jsonl"), cwd);
+
+  // step.end carries no content and must not become a record.
+  assert.equal(session.records.length, 4);
+  // Kimi calls the file argument `path`; every detector downstream reads
+  // `file_path`, so the edit is only visible if the rename happened.
+  assert.deepEqual([...session.fileEdits.keys()], ["src/a.ts"]);
+  assert.equal(session.blocks.filter((block) => block.type === "thinking").length, 1);
+  assert.equal(session.toolUses.length, 1);
 });
 
 test("adds its hook block to config.toml once, and can take it back out", async () => {
@@ -272,8 +328,10 @@ test("picks the agent from the payload the CLI sends", () => {
 });
 
 async function writeKimiSession(cwd: string, sessionId: string, lines: unknown[]): Promise<string> {
-  const dir = join(kimiSessionsDir(cwd), sessionId);
+  // The folder name is deliberately unrelated to cwd: discovery reads state.json.
+  const dir = join(kimiSessionsRoot(), `wd_${sessionId}_abcdef012345`, sessionId);
   await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "state.json"), JSON.stringify({ id: sessionId, cwd }));
   const path = join(dir, "context.jsonl");
   await writeFile(path, `${lines.map(json).join("\n")}\n`);
   return path;
@@ -295,7 +353,7 @@ test("status counts Kimi sessions and reads the newest one", async () => {
 
   const kimi = report.agents.find((agent) => agent.id === "kimi");
   assert.equal(kimi?.sessions, 1);
-  assert.equal(kimi?.transcriptDir, kimiSessionsDir(cwd));
+  assert.equal(kimi?.transcriptDir, kimiSessionsRoot());
 
   assert.equal(report.project.sessions, 1);
   assert.equal(report.latestSession?.agent, "kimi");

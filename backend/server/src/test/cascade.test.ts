@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { runCascade } from "../cascade.js";
+import { deepWeightFloor, runCascade } from "../cascade.js";
 import type { LlmProvider, LlmResponse } from "../llm.js";
 
 const log = { info() {}, warn() {}, error() {} } as never;
@@ -270,4 +270,75 @@ test("carries stage 0 back out so a later push need not recompute it", async () 
   assert.equal(result.digests[0]!.contentHash, "sha256:s7");
   assert.match(result.digests[0]!.candidateHash, /^sha256:[a-f0-9]{64}$/);
   assert.deepEqual(result.digests[0]!.candidates, []);
+});
+
+/** Enough separate findings that the heuristics carry the case on their own. */
+function transcriptWithManyCandidates(): string {
+  const lines = [
+    record(0, "assistant", [
+      {
+        type: "tool_use",
+        id: "tool-1",
+        name: "Edit",
+        input: { file_path: "src/pay.ts", old_string: "a", new_string: "b" },
+      },
+    ]),
+  ];
+  ["left-pad", "is-odd", "chalk"].forEach((pkg, index) => {
+    lines.push(
+      record(index + 1, "assistant", [
+        {
+          type: "tool_use",
+          id: `tool-install-${index}`,
+          name: "Bash",
+          input: { command: `npm install ${pkg}` },
+        },
+      ]),
+    );
+  });
+  for (let index = 4; index < 28; index += 1) {
+    lines.push(record(index, "assistant", [{ type: "text", text: `step ${index}` }]));
+  }
+  return lines.join("\n");
+}
+
+test("heuristics strong enough on their own skip triage and go straight to stage 2", async () => {
+  const calls = { count: 0 };
+  const fetches = { count: 0 };
+  const sessions = [await sessionRow("s5", transcriptWithManyCandidates())];
+
+  // Only the deep response is queued: a triage call would empty the queue and throw.
+  const result = await runCascade(
+    sessions,
+    provider([{ signals: [signal()] }], calls),
+    log,
+    diffFetcher(fetches),
+  );
+
+  assert.ok(result.candidates >= 3, "the fixture must clear the weight floor");
+  assert.equal(result.stage, "pro");
+  assert.equal(calls.count, 1, "stage 1 must not have been called");
+  assert.equal(fetches.count, 1);
+  // The synthesised triage names what stage 0 actually found, not a fixed list.
+  const triage = result.triage;
+  assert.ok(triage, "the bypass must still record a triage verdict");
+  assert.ok(triage.likely_categories.includes("external_dependency"));
+  assert.equal(triage.worth_deep_analysis, true);
+});
+
+test("one lone finding still pays for triage", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s6", transcriptWithCandidate())];
+
+  const result = await runCascade(
+    sessions,
+    provider([{ worth_deep_analysis: false, reason: "routine", likely_categories: [] }], calls),
+    log,
+    diffFetcher({ count: 0 }),
+  );
+
+  // The floor is what separates the two: below it the model still gets a say.
+  assert.ok(deepWeightFloor() > 0.7);
+  assert.equal(result.stage, "flash");
+  assert.equal(calls.count, 1);
 });

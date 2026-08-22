@@ -14,6 +14,20 @@ import type { DeepDiff, Signal } from "./stage2.js";
 
 export type CascadeStage = "heuristics" | "flash" | "pro";
 
+/**
+ * Total stage 0 weight at which the triage stage is skipped and the deep stage
+ * runs unasked. Stage 1 exists to save money, not to protect the pull request —
+ * `applyGate` does that, and it does it having seen the diff. Asking a model
+ * that never sees tool results or file contents to also be conservative made it
+ * decline work the heuristics had already made a case for.
+ *
+ * ponytail: a flat sum of weights, tuned against a 44-session corpus where 1.5
+ * is the gap between one lone finding and several. Tunable without a deploy.
+ */
+export function deepWeightFloor(): number {
+  return Number(process.env.ISY_DEEP_WEIGHT_FLOOR ?? 1.5);
+}
+
 /** What stage 0 concluded about one session, ready to be stored against it. */
 export interface SessionDigest {
   id: string;
@@ -149,11 +163,37 @@ export async function runCascade(
     return silent("heuristics", { sessionIds: ids, digests });
   }
 
-  let triage;
-  try {
-    triage = await runStage1(buildTriageInput(parsed), provider);
-  } catch (cause) {
-    throw new CascadeError("flash", cause);
+  const weight = parsed.reduce(
+    (total, { stage0 }) =>
+      total + stage0.candidates.reduce((sum, candidate) => sum + candidate.weight, 0),
+    0,
+  );
+
+  let triage: {
+    triage: TriageResponse;
+    usage: { tokensIn: number; tokensOut: number; costUsd: number };
+  };
+
+  if (weight >= deepWeightFloor()) {
+    // The heuristics already carry the case. Paying a model to agree with them
+    // is a round trip that can only subtract.
+    log.info({ weight, candidates }, "stage 0 carries the case on its own, skipping triage");
+    triage = {
+      triage: {
+        worth_deep_analysis: true,
+        reason: "the deterministic detectors found enough on their own",
+        likely_categories: [
+          ...new Set(parsed.flatMap(({ stage0 }) => stage0.candidates.map((c) => c.category))),
+        ],
+      },
+      usage: { tokensIn: 0, tokensOut: 0, costUsd: 0 },
+    };
+  } else {
+    try {
+      triage = await runStage1(buildTriageInput(parsed), provider);
+    } catch (cause) {
+      throw new CascadeError("flash", cause);
+    }
   }
 
   const usage = {

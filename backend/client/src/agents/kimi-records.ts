@@ -71,7 +71,7 @@ function reasoningText(line: Record<string, unknown>): string | undefined {
  * Renaming here keeps parser.ts and detectors.ts free of Kimi knowledge.
  * Grep and Glob keep `path`, exactly as they do in Claude Code.
  */
-function renameArgs(tool: string, input: Record<string, unknown>): Record<string, unknown> {
+export function renameArgs(tool: string, input: Record<string, unknown>): Record<string, unknown> {
   if (!PATH_ARG_TOOLS.has(tool)) return input;
   if (typeof input.path !== "string" || typeof input.file_path === "string") return input;
 

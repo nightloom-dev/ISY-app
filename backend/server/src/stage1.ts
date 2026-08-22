@@ -62,11 +62,15 @@ Signal categories:
 - external_dependency: a new library or package was added.
 
 Answer with JSON only, matching the schema. Rules:
-1. Be conservative. If you are unsure, answer worth_deep_analysis: false. A missed signal
-   costs less than a noisy comment on someone's pull request.
-2. Detector candidates are hints, not conclusions. Candidates that look like routine work
-   (a dependency the task obviously required, a test edited alongside the feature it covers)
-   do not justify deep analysis on their own.
+1. You are deciding what to spend, not what to publish. A separate gate in code, which
+   has seen the pull request diff, decides whether anything is ever posted, and it is
+   strict. So decline only when the sessions plainly hold nothing. If you are torn,
+   answer worth_deep_analysis: true — the cost of being wrong is one model call.
+2. Detector candidates are hints rather than conclusions, but they are evidence, and the
+   default is to follow them. Dismiss one only when the session itself shows it was
+   routine: the developer asked for that dependency by name, or the test changed in the
+   same breath as the feature it covers. A candidate you cannot explain away stands, and
+   one that stands is reason enough.
 3. "reason" is one sentence, 20 words or fewer, in your own words. Never quote the
    developer's prompts or the agent's thinking verbatim — paraphrase. No hedging, no
    restating the counters you were given.

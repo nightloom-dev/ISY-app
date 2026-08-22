@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { access, appendFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseLines } from "../parser.js";
@@ -8,6 +7,7 @@ import { isyHome, pendingAlertPath } from "../paths.js";
 import { redactLines } from "../redact.js";
 import type { ParsedSession, SessionFile } from "../types.js";
 import { toClaudeRecords } from "./kimi-records.js";
+import { isKimiWireTranscript, wireToClaudeRecords } from "./kimi-wire.js";
 import type { Agent, AgentHook, HookInput } from "./types.js";
 
 /** Builds have shipped under both names; take whichever this machine has. */
@@ -28,13 +28,96 @@ export function kimiConfigPath(): string {
   return join(kimiHome(), "config.toml");
 }
 
-/** Kimi files a session under the MD5 of the working directory it ran in. */
-export function kimiSessionsDir(cwd: string): string {
-  return join(kimiHome(), "sessions", createHash("md5").update(cwd).digest("hex"));
+/** Every workspace's sessions, whatever Kimi decides to name the folders. */
+export function kimiSessionsRoot(): string {
+  return join(kimiHome(), "sessions");
 }
 
-export function kimiTranscriptPath(cwd: string, sessionId: string): string {
-  return join(kimiSessionsDir(cwd), sessionId, "context.jsonl");
+/**
+ * One session on disk, found by reading its own metadata rather than by
+ * computing where it ought to be.
+ *
+ * Kimi has already changed both halves of that layout once — the workspace
+ * folder went from a bare hash to `wd_<name>_<hash>` and the hash from MD5 to
+ * SHA-256, and the transcript moved from `context.jsonl` beside `state.json`
+ * down into `agents/<name>/wire.jsonl`. Anything that derives the path from the
+ * working directory is one Kimi release away from silently finding nothing, and
+ * finding nothing looks exactly like having no sessions. `state.json` records
+ * the `cwd` outright, so matching on it survives any renaming.
+ */
+interface KimiSession {
+  sessionId: string;
+  transcript: string;
+  cwd?: string;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function subdirectories(dir: string): Promise<string[]> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+/** The transcript inside a session folder, whichever layout this build uses. */
+async function transcriptIn(dir: string, state: Record<string, unknown>): Promise<string | undefined> {
+  const agents = isObject(state.agents) ? state.agents : {};
+
+  // `main` is the session's own agent; the rest are sub-agents, whose logs are
+  // sidechains and not this session's transcript.
+  const home = isObject(agents.main) && typeof agents.main.homedir === "string"
+    ? agents.main.homedir
+    : join(dir, "agents", "main");
+
+  for (const candidate of [join(home, "wire.jsonl"), join(dir, "context.jsonl")]) {
+    try {
+      if ((await stat(candidate)).isFile()) return candidate;
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+
+async function readSession(dir: string): Promise<KimiSession | undefined> {
+  let state: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(await readFile(join(dir, "state.json"), "utf8"));
+    if (!isObject(parsed)) return undefined;
+    state = parsed;
+  } catch {
+    return undefined;
+  }
+
+  const transcript = await transcriptIn(dir, state);
+  if (!transcript) return undefined;
+
+  return {
+    sessionId: typeof state.id === "string" && state.id.length > 0 ? state.id : basename(dir),
+    transcript,
+    cwd: typeof state.cwd === "string" ? state.cwd : undefined,
+  };
+}
+
+/** Every session on this machine, in no particular order. */
+async function allSessions(): Promise<KimiSession[]> {
+  const root = kimiSessionsRoot();
+  const found: KimiSession[] = [];
+
+  for (const workspace of await subdirectories(root)) {
+    const dir = join(root, workspace);
+    for (const name of await subdirectories(dir)) {
+      const session = await readSession(join(dir, name));
+      if (session) found.push(session);
+    }
+  }
+
+  return found;
 }
 
 const BEGIN = "# isy:begin — managed by isy, do not edit inside this block";
@@ -77,8 +160,25 @@ async function readConfigToml(): Promise<string> {
  * One session as Claude-shaped record lines. context.jsonl is the surviving
  * conversation; wire.jsonl, when present, still holds turns a rewind discarded.
  */
+/**
+ * The session id for a transcript path. `wire.jsonl` sits two levels below the
+ * session folder (`<session>/agents/main/wire.jsonl`), `context.jsonl` sits
+ * directly in it, so the folder to name the session after differs by layout.
+ */
+function sessionIdFor(path: string): string {
+  const dir = dirname(path);
+  return basename(path) === "wire.jsonl" ? basename(dirname(dirname(dir))) : basename(dir);
+}
+
 async function kimiRecords(path: string, cwd?: string): Promise<string[]> {
-  const context = (await readFile(path, "utf8")).split("\n");
+  const lines = (await readFile(path, "utf8")).split("\n");
+  const sessionId = sessionIdFor(path);
+
+  // Newer builds keep the whole session as one event log and write no
+  // `context.jsonl` at all. The first line says which format this is.
+  if (isKimiWireTranscript(lines[0] ?? "")) {
+    return wireToClaudeRecords(lines, { sessionId, cwd });
+  }
 
   let wire: string[] | undefined;
   try {
@@ -87,7 +187,7 @@ async function kimiRecords(path: string, cwd?: string): Promise<string[]> {
     wire = undefined;
   }
 
-  return toClaudeRecords(context, { sessionId: basename(dirname(path)), cwd, wire });
+  return toClaudeRecords(lines, { sessionId, cwd, wire });
 }
 
 export const kimiAgent: Agent = {
@@ -109,8 +209,10 @@ export const kimiAgent: Agent = {
 
   hooks: kimiHooks,
 
-  transcriptDir(cwd: string): string {
-    return kimiSessionsDir(cwd);
+  // Sessions are found by reading each one's cwd, not by deriving a path, so
+  // there is no per-directory folder to name. The root is what must be readable.
+  transcriptDir(): string {
+    return kimiSessionsRoot();
   },
 
   async parsedSession(path: string, cwd?: string): Promise<ParsedSession> {
@@ -120,24 +222,18 @@ export const kimiAgent: Agent = {
   },
 
   async sessionsIn(cwd: string): Promise<SessionFile[]> {
-    const root = kimiSessionsDir(cwd);
-
-    let entries: string[];
-    try {
-      entries = (await readdir(root, { withFileTypes: true }))
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name);
-    } catch {
-      return [];
-    }
-
     const sessions: SessionFile[] = [];
-    for (const sessionId of entries) {
-      const path = join(root, sessionId, "context.jsonl");
+
+    for (const session of await allSessions()) {
+      if (session.cwd !== cwd) continue;
       try {
-        const info = await stat(path);
-        if (!info.isFile()) continue;
-        sessions.push({ sessionId, path, sizeBytes: info.size, modifiedAt: info.mtime });
+        const info = await stat(session.transcript);
+        sessions.push({
+          sessionId: session.sessionId,
+          path: session.transcript,
+          sizeBytes: info.size,
+          modifiedAt: info.mtime,
+        });
       } catch {
         continue;
       }
@@ -152,15 +248,12 @@ export const kimiAgent: Agent = {
   async transcriptFor(hook: HookInput | undefined, cwd: string): Promise<string | undefined> {
     const sessionId = hook?.session_id;
     if (sessionId) {
-      const candidate = kimiTranscriptPath(hook?.cwd ?? cwd, sessionId);
-      try {
-        await access(candidate);
-        return candidate;
-      } catch {
-        // Fall through: a resumed or relocated session may sit elsewhere.
-      }
+      // Matched by id across every workspace: a session resumed from another
+      // directory keeps its id but moves, and the id is the thing we were told.
+      const exact = (await allSessions()).find((session) => session.sessionId === sessionId);
+      if (exact) return exact.transcript;
     }
-    return (await kimiAgent.sessionsIn(cwd))[0]?.path;
+    return (await kimiAgent.sessionsIn(hook?.cwd ?? cwd))[0]?.path;
   },
 
   async redactedLines(

@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import { codexAgent, kimiAgent } from "../agents/index.js";
 import { isCodexTranscript } from "../agents/codex-records.js";
 import { isKimiTranscript } from "../agents/kimi-records.js";
+import { isKimiWireTranscript } from "../agents/kimi-wire.js";
 import { readConfig } from "../config.js";
 import { parseLines } from "../parser.js";
 import { firstLine, packageVersion } from "../paths.js";
@@ -75,7 +76,10 @@ async function transcriptLines(
 ): Promise<string[]> {
   const head = await firstLine(file);
 
-  if (isKimiTranscript(head)) return kimiAgent.redactedLines(file, { extraPatterns });
+  // Two Kimi layouts: the older `context.jsonl` and the newer event log.
+  if (isKimiTranscript(head) || isKimiWireTranscript(head)) {
+    return kimiAgent.redactedLines(file, { extraPatterns });
+  }
   if (isCodexTranscript(head)) return codexAgent.redactedLines(file, { extraPatterns });
 
   const { lines } = await redactTranscriptFile(file, { extraPatterns });
