@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  backend:
+    name: Backend (build, typecheck, test)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: isy
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/isy
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      # isy-server imports isy's dist output (isy/parser, isy/stage0, ...) via
+      # the workspace symlink, so it must be built before server steps run.
+      - name: Build isy client
+        run: npm run build -w isy
+
+      - name: Generate Prisma client
+        run: npm run db:generate -w isy-server
+
+      - name: Apply migrations
+        working-directory: backend/server
+        run: npx prisma migrate deploy
+
+      - name: Typecheck
+        run: |
+          npm run typecheck -w isy
+          npm run typecheck -w isy-server
+
+      - name: Build server
+        run: npm run build -w isy-server
+
+      - name: Test isy client
+        run: npm run test -w isy
+
+      - name: Test server
+        run: npm run test -w isy-server
+
+  frontend:
+    name: Frontend (lint, typecheck, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint -w frontend
+
+      - name: Typecheck
+        run: npm run typecheck -w frontend
+
+      - name: Build
+        run: npm run build -w frontend
