@@ -4,18 +4,20 @@ import { agentById } from "./agents/index.js";
 import { runAnalyze } from "./commands/analyze.js";
 import { runCheck } from "./commands/check.js";
 import { runCommitCommand } from "./commands/commit.js";
+import { runHealth } from "./commands/health.js";
 import { runInit } from "./commands/init.js";
 import { runLogout } from "./commands/logout.js";
 import { runStatus } from "./commands/status.js";
 import { formatUploadAlert, formatUploadReport, runUpload } from "./commands/upload.js";
-import { errorMessage, logLine } from "./log.js";
+import { errorMessage, logError } from "./log.js";
 
-const COMMANDS = new Set(["init", "status", "check", "upload", "commit", "logout", "analyze"]);
+const COMMANDS = new Set(["init", "status", "check", "health", "upload", "commit", "logout", "analyze"]);
 const USAGE =
   "Usage: isy <init|status|logout> [--silent] [--json] [--token <token>]\n" +
   "       isy upload [--silent] [--hook] [--all] [--agent <claude|kimi|codex>]\n" +
   "       isy commit [--hook] [--json]\n" +
   "       isy check [--ping] [--json] [--hook] [--agent <claude|kimi|codex>]\n" +
+  "       isy health [--json] [--fix]\n" +
   "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]\n" +
   "                   [--expect <dir>] [--update]";
 
@@ -23,7 +25,7 @@ const silentRequested =
   process.argv.includes("--silent") || process.argv.includes("--hook");
 
 function fail(message: string, silent: boolean): never {
-  logLine(message);
+  logError(message);
   if (!silent) console.error(`isy: ${message}`);
   process.exit(silent ? 0 : 1);
 }
@@ -43,6 +45,7 @@ function parse() {
         ping: { type: "boolean", default: false },
         all: { type: "boolean", default: false },
         agent: { type: "string" },
+        fix: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
     });
@@ -64,6 +67,7 @@ async function run(
     ping: boolean;
     all: boolean;
     agent?: string;
+    fix: boolean;
   },
   positionals: string[],
 ): Promise<void> {
@@ -72,6 +76,8 @@ async function run(
       return runStatus({ json: values.json }, process.cwd());
     case "check":
       return runCheck({ json: values.json, hook: values.hook, ping: values.ping, agent: values.agent });
+    case "health":
+      return runHealth({ json: values.json, fix: values.fix }, process.cwd());
     case "init":
       return runInit({ token: values.token }, process.cwd());
     case "logout":

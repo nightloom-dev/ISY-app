@@ -7,7 +7,7 @@ import { readConfig, updateConfig } from "../config.js";
 import { collectGitMetadata } from "../git.js";
 import type { GitMetadata } from "../git.js";
 import type { IsyConfig, SessionFile } from "../types.js";
-import { logLine } from "../log.js";
+import { logError, logLine } from "../log.js";
 import { parseLines } from "../parser.js";
 import { packageVersion } from "../paths.js";
 import { MAX_ATTEMPTS, abandon, drop, enqueue, isAbandoned, listPending, recordFailure } from "../queue.js";
@@ -98,14 +98,14 @@ async function drainQueue(api: ApiOptions, deadline: number, report: UploadRepor
     if (outcome.status === "permanent") {
       await abandon(item, outcome.error);
       report.abandoned += 1;
-      logLine(`upload: abandoned queued session ${item.entry.sessionId}: ${outcome.error}`);
+      logError(`upload: abandoned queued session ${item.entry.sessionId}: ${outcome.error}`);
       continue;
     }
 
     const result = await recordFailure(item, outcome.error);
     if (result === "abandoned") {
       report.abandoned += 1;
-      logLine(`upload: gave up on queued session ${item.entry.sessionId}: ${outcome.error}`);
+      logError(`upload: gave up on queued session ${item.entry.sessionId}: ${outcome.error}`);
     }
   }
 }
@@ -171,7 +171,7 @@ async function sendOne(
 
   if (await isAbandoned(payload.sessionId, payload.contentHash)) {
     report.skipped = `session ${payload.sessionId} was given up on after ${MAX_ATTEMPTS} attempts`;
-    logLine(`upload: ${report.skipped}`);
+    logError(`upload: ${report.skipped}`);
     return;
   }
 
@@ -194,7 +194,7 @@ async function sendOne(
     logLine(`upload: queued ${payload.sessionId} for retry: ${outcome.error}`);
   } else {
     report.abandoned += 1;
-    logLine(`upload: dropped ${payload.sessionId}: ${outcome.error}`);
+    logError(`upload: dropped ${payload.sessionId}: ${outcome.error}`);
   }
 }
 

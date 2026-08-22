@@ -4,7 +4,7 @@ import { newestSession } from "../agents/index.js";
 import type { AgentId } from "../agents/index.js";
 import { readConfig } from "../config.js";
 import { headSha } from "../git.js";
-import { logLine } from "../log.js";
+import { logError } from "../log.js";
 import { parseLines } from "../parser.js";
 import { runStage0 } from "../stage0.js";
 import { candidateKey, readState, unseen, updateSession, withCommit } from "../state.js";
@@ -47,7 +47,7 @@ function spawnUpload(cwd: string): "spawned" | "not-attempted" {
     child.unref();
     return "spawned";
   } catch (cause) {
-    logLine(`commit: could not spawn the upload: ${String(cause)}`);
+    logError(`commit: could not spawn the upload: ${String(cause)}`);
     return "not-attempted";
   }
 }

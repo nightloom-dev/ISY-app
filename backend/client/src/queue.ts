@@ -67,7 +67,7 @@ async function readEntry(path: string): Promise<QueueEntry | undefined> {
   }
 }
 
-export async function listPending(): Promise<QueueItem[]> {
+async function listBySuffix(suffix: string): Promise<QueueItem[]> {
   let names: string[];
   try {
     names = await readdir(queueDir());
@@ -77,7 +77,9 @@ export async function listPending(): Promise<QueueItem[]> {
 
   const items: QueueItem[] = [];
   for (const name of names) {
-    if (!name.endsWith(".json")) continue;
+    // ".json" also matches ".json.failed", so the pending list excludes it.
+    if (!name.endsWith(suffix)) continue;
+    if (suffix === ".json" && name.endsWith(FAILED_SUFFIX)) continue;
     const path = join(queueDir(), name);
     const entry = await readEntry(path);
     if (entry) items.push({ path, entry });
@@ -85,6 +87,15 @@ export async function listPending(): Promise<QueueItem[]> {
 
   items.sort((a, b) => a.entry.queuedAt.localeCompare(b.entry.queuedAt));
   return items;
+}
+
+export async function listPending(): Promise<QueueItem[]> {
+  return listBySuffix(".json");
+}
+
+/** Uploads that ran out of attempts. Their `lastError` is the only record of why. */
+export async function listFailed(): Promise<QueueItem[]> {
+  return listBySuffix(FAILED_SUFFIX);
 }
 
 export async function recordFailure(

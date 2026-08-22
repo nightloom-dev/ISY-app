@@ -3,6 +3,7 @@ import type { AgentId } from "../agents/index.js";
 import { DEFAULT_API_BASE_URL, verifyToken } from "../api.js";
 import { readConfig } from "../config.js";
 import { gitHookInstalled, gitHooksDir } from "../githook.js";
+import { unresolvedErrors } from "../log.js";
 import { packageVersion } from "../paths.js";
 import { countQueue } from "../queue.js";
 
@@ -30,6 +31,12 @@ export interface CheckReport {
    */
   gitHook?: "installed" | "missing" | "not-a-repository";
   queue: { pending: number; failed: number };
+  /**
+   * Failures of unattended work that no later upload has answered for. The one
+   * signal here that `isy health` owns: it is what turns the launch line into a
+   * nudge, and the only way a background failure ever reaches the user.
+   */
+  journalErrors: number;
   lastUploadAt?: string;
   api?: string;
   action?: string;
@@ -94,6 +101,7 @@ export async function collectCheck(
     missingHooks,
     ...(gitHook ? { gitHook } : {}),
     queue,
+    journalErrors: unresolvedErrors(config.lastUploadAt).length,
     lastUploadAt: config.lastUploadAt,
   };
 
@@ -114,7 +122,9 @@ export async function collectCheck(
 
   const incomplete = missingHooks.length > 0 || gitHook === "missing";
   if (incomplete) report.action = "run: isy init";
-  report.ok = !incomplete && (report.api === undefined || report.api === "ok");
+  else if (report.journalErrors > 0) report.action = "run: isy health";
+  report.ok =
+    !incomplete && report.journalErrors === 0 && (report.api === undefined || report.api === "ok");
 
   return report;
 }
@@ -157,6 +167,10 @@ export function formatCheck(report: CheckReport, now: number): string {
 
   if (report.queue.pending > 0) parts.push(`${report.queue.pending} queued`);
   if (report.queue.failed > 0) parts.push(`${report.queue.failed} gave up`);
+  if (report.journalErrors > 0) {
+    const n = report.journalErrors;
+    parts.push(`${n} background failure${n === 1 ? "" : "s"} since the last upload`);
+  }
   if (report.action) parts.push(report.action);
 
   return parts.join(" · ");

@@ -173,6 +173,7 @@ test("keeps the report readable when the login is unknown", () => {
     agents: [],
     missingHooks: [],
     queue: { pending: 0, failed: 0 },
+    journalErrors: 0,
   };
   assert.equal(formatCheck(report, NOW), "ISY 0.1.0 active · hooks ok · last upload never");
 });
