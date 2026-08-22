@@ -82,46 +82,111 @@ export function parseCompletion(body: ChatCompletion, model: string): LlmRespons
  * The single implementation behind `LlmProvider` (§7.4). No retries of its own:
  * a failed call fails the job and the queue retries the whole analysis (§5.2).
  */
+/**
+ * How the provider is asked for JSON, strongest first.
+ *
+ * `json_schema` is what OpenAI and DeepSeek accept directly and it is the only
+ * one that guarantees the shape. Gateways in front of them often do not: the
+ * OpenCode Zen gateway answers `400 This response_format type is unavailable
+ * now`. Since the operator picks the gateway and cannot be expected to know
+ * which modes it speaks, the provider finds out for itself.
+ *
+ * Nothing downstream depends on the mode: `parseCompletion` already reads plain
+ * text, strips a code fence and parses it, and Ajv validates the result against
+ * the same schema either way. A weaker mode costs more malformed answers, which
+ * the queue retries, not a wrong analysis.
+ */
+const FORMATS = ["json_schema", "json_object", "none"] as const;
+type ResponseFormat = (typeof FORMATS)[number];
+
+function configuredFormat(): ResponseFormat {
+  const chosen = process.env.ISY_LLM_RESPONSE_FORMAT;
+  return FORMATS.includes(chosen as ResponseFormat) ? (chosen as ResponseFormat) : "json_schema";
+}
+
+/**
+ * Remembered for the life of the process, so the discovery costs one rejected
+ * request rather than one per analysis.
+ */
+let negotiated: ResponseFormat | undefined;
+
+/** Forgets what the last gateway accepted. Tests only — one process, one gateway. */
+export function resetNegotiatedFormat(): void {
+  negotiated = undefined;
+}
+
+/** Whether a 400 is the gateway refusing the mode rather than refusing the request. */
+function rejectsFormat(status: number, detail: string): boolean {
+  return status === 400 && /response_format/i.test(detail);
+}
+
+function formatField(format: ResponseFormat, req: LlmRequest): Record<string, unknown> {
+  if (format === "none") return {};
+  if (format === "json_object") return { response_format: { type: "json_object" } };
+  return {
+    response_format: {
+      type: "json_schema",
+      json_schema: { name: req.schemaName ?? "response", schema: req.responseSchema, strict: true },
+    },
+  };
+}
+
+/**
+ * The schema reaches the model as text once the provider will not enforce it,
+ * so a weaker mode still answers in the right shape.
+ */
+function systemFor(format: ResponseFormat, req: LlmRequest): string {
+  if (format === "json_schema") return req.system;
+  return `${req.system}\n\nReturn one JSON object and nothing else. It must match this JSON Schema exactly:\n${JSON.stringify(req.responseSchema)}`;
+}
+
 export function deepseekProvider(): LlmProvider {
   return {
     async complete(req: LlmRequest): Promise<LlmResponse> {
       const apiKey = process.env.DEEPSEEK_API_KEY;
       if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not set");
 
-      const response = await fetch(process.env.ISY_LLM_URL ?? DEFAULT_URL, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${apiKey}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          model: req.model,
-          max_tokens: req.maxTokens,
-          // Triage is a judgement call, not a creative task (§7.3).
-          temperature: 0,
-          messages: [
-            { role: "system", content: req.system },
-            { role: "user", content: req.user },
-          ],
-          response_format: {
-            type: "json_schema",
-            json_schema: {
-              name: req.schemaName ?? "response",
-              schema: req.responseSchema,
-              strict: true,
-            },
-          },
-        }),
-        signal: AbortSignal.timeout(
-          Number(process.env.ISY_LLM_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS),
-        ),
-      });
+      const url = process.env.ISY_LLM_URL ?? DEFAULT_URL;
+      const timeout = Number(process.env.ISY_LLM_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS);
 
-      if (!response.ok) {
+      const send = async (format: ResponseFormat): Promise<Response> =>
+        fetch(url, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${apiKey}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            model: req.model,
+            max_tokens: req.maxTokens,
+            // Triage is a judgement call, not a creative task (§7.3).
+            temperature: 0,
+            messages: [
+              { role: "system", content: systemFor(format, req) },
+              { role: "user", content: req.user },
+            ],
+            ...formatField(format, req),
+          }),
+          signal: AbortSignal.timeout(timeout),
+        });
+
+      let format = negotiated ?? configuredFormat();
+      let response = await send(format);
+
+      // Step down one mode at a time, and only while the gateway is objecting
+      // to the mode itself. Any other error is the caller's problem.
+      while (!response.ok) {
         const detail = (await response.text()).slice(0, 500);
-        throw new Error(`llm request failed: ${response.status} ${detail}`);
+        const next = FORMATS[FORMATS.indexOf(format) + 1];
+        if (!next || !rejectsFormat(response.status, detail)) {
+          throw new Error(`llm request failed: ${response.status} ${detail}`);
+        }
+        format = next;
+        negotiated = next;
+        response = await send(format);
       }
 
+      negotiated = format;
       return parseCompletion((await response.json()) as ChatCompletion, req.model);
     },
   };
