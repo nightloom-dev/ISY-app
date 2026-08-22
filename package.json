@@ -3,12 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "workspaces": [
-    "backend/*"
+    "backend/*",
+    "frontend"
   ],
   "scripts": {
-    "build": "npm run build --workspaces",
-    "test": "npm run test --workspaces",
-    "typecheck": "npm run typecheck --workspaces",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "dev:web": "npm run dev -w frontend",
     "fixtures": "node fixtures/build.mjs",
     "calibrate": "tsx backend/client/src/index.ts analyze fixtures/induced --expect fixtures/expected",
     "calibrate:adapters": "node fixtures/compare.mjs",

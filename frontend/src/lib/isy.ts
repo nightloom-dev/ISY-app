@@ -1,0 +1,185 @@
+import {
+  Brain,
+  FilePen,
+  GitFork,
+  ListTodo,
+  MessageSquare,
+  OctagonAlert,
+  Search,
+  Terminal,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react"
+
+export type Severity = "critical" | "friction" | "assumption"
+
+export type NodeKind =
+  | "message"
+  | "thinking"
+  | "read"
+  | "write"
+  | "exec"
+  | "delegate"
+  | "meta"
+
+export type FeedNodeData = {
+  id: string
+  t: number
+  kind: NodeKind
+  label: string
+  hasTrace: boolean
+}
+
+export type FeedItem =
+  | ({ type: "node" } & FeedNodeData)
+  | {
+      type: "group"
+      id: string
+      kind: NodeKind
+      items: FeedNodeData[]
+    }
+  | {
+      type: "insight"
+      id: string
+      t: number
+      severity: Severity
+      body: string
+      anchorId: string
+    }
+
+export type AgentKind =
+  | "claude-code"
+  | "codex-cli"
+  | "kimi-cli"
+  | "gemini-cli"
+  | "unknown"
+
+export type Threshold = "ok" | "friction" | "critical"
+
+/** DESIGN_SYSTEM §6 — fourteen event types collapsed into seven groups. */
+export const KIND_ICON: Record<NodeKind, LucideIcon> = {
+  message: MessageSquare,
+  thinking: Brain,
+  read: Search,
+  write: FilePen,
+  exec: Terminal,
+  delegate: GitFork,
+  meta: ListTodo,
+}
+
+/** COMPONENTS §B — plural label per group kind, named after what a human recognises. */
+export const KIND_PLURAL: Record<NodeKind, string> = {
+  message: "messages",
+  thinking: "reasoning steps",
+  read: "file reads",
+  write: "file edits",
+  exec: "shell commands",
+  delegate: "subagent tasks",
+  meta: "todo updates",
+}
+
+export const SEVERITY_ICON: Record<Severity, LucideIcon> = {
+  critical: OctagonAlert,
+  friction: TriangleAlert,
+  assumption: Brain,
+}
+
+export const SEVERITY_LABEL: Record<Severity, string> = {
+  critical: "Critical",
+  friction: "Friction",
+  assumption: "Assumption",
+}
+
+export const SEVERITY_ORDER: Severity[] = ["critical", "friction", "assumption"]
+
+/**
+ * Tailwind cannot build class names at runtime, so every token-backed class is
+ * spelled out here. `hoverBorder` / `hoverBg` derive the 45% border and the
+ * "+2%" fill from the same token via color-mix — no literal colours.
+ */
+export const SEVERITY_CLASS: Record<
+  Severity,
+  {
+    fg: string
+    bg: string
+    border: string
+    line: string
+    hoverBorder: string
+    hoverBg: string
+    selectedBorder: string
+  }
+> = {
+  critical: {
+    fg: "text-critical",
+    bg: "bg-critical-bg",
+    border: "border-critical-border",
+    line: "bg-critical-line",
+    hoverBorder:
+      "group-hover/insight:border-[color-mix(in_srgb,var(--color-critical)_45%,transparent)]",
+    hoverBg:
+      "group-hover/insight:bg-[color-mix(in_srgb,var(--color-critical)_9%,transparent)]",
+    selectedBorder: "border-critical",
+  },
+  friction: {
+    fg: "text-friction",
+    bg: "bg-friction-bg",
+    border: "border-friction-border",
+    line: "bg-friction-line",
+    hoverBorder:
+      "group-hover/insight:border-[color-mix(in_srgb,var(--color-friction)_45%,transparent)]",
+    hoverBg:
+      "group-hover/insight:bg-[color-mix(in_srgb,var(--color-friction)_9%,transparent)]",
+    selectedBorder: "border-friction",
+  },
+  assumption: {
+    fg: "text-assumption",
+    bg: "bg-assumption-bg",
+    border: "border-assumption-border",
+    line: "bg-assumption-line",
+    hoverBorder:
+      "group-hover/insight:border-[color-mix(in_srgb,var(--color-assumption)_45%,transparent)]",
+    hoverBg:
+      "group-hover/insight:bg-[color-mix(in_srgb,var(--color-assumption)_10%,transparent)]",
+    selectedBorder: "border-assumption",
+  },
+}
+
+/** DESIGN_SYSTEM_PATCH §1 — CLEAN is the first of the three allowed greens. */
+export const THRESHOLD_CLASS: Record<
+  Threshold,
+  { fg: string; bg: string; line: string }
+> = {
+  ok: { fg: "text-ok", bg: "bg-ok", line: "bg-ok-line" },
+  friction: { fg: "text-friction", bg: "bg-friction", line: "bg-friction-line" },
+  critical: { fg: "text-critical", bg: "bg-critical", line: "bg-critical-line" },
+}
+
+export const THRESHOLD_LABEL: Record<Threshold, string> = {
+  ok: "CLEAN",
+  friction: "FRICTION",
+  critical: "CRITICAL",
+}
+
+export function thresholdOf(score: number): Threshold {
+  if (score >= 8) return "critical"
+  if (score >= 5) return "friction"
+  return "ok"
+}
+
+export type DiffLineKind = "meta" | "context" | "add" | "del"
+
+export type DiffLine = { kind: DiffLineKind; num?: number; text: string }
+
+export type UnifiedDiffData = { file: string; lines: DiffLine[] }
+
+export type TranscriptRole = "user" | "assistant" | "tool"
+
+export type TranscriptMessageData = {
+  id: string
+  role: TranscriptRole
+  content: string
+  lines?: number
+  toolName?: string
+  diff?: UnifiedDiffData
+  defaultOpen?: boolean
+}
