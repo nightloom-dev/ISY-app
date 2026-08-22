@@ -27,6 +27,7 @@
 backend/
   client/   # CLI `isy`: init, status, upload, logout, analyze
   server/   # Fastify API, Prisma, Postgres
+frontend/   # Next.js 16 web dashboard (App Router, Tailwind v4, shadcn/ui)
 ```
 
 ## Установка
@@ -45,6 +46,7 @@ npm run db:generate -w isy-server                # Prisma Client в src/generate
 ```bash
 npm run dev -w isy           # CLI
 npm run dev -w isy-server    # API на http://localhost:3000
+npm run dev -w frontend      # Web на http://localhost:3001 (проксирует /api и /auth в API)
 npm run build                # tsc по всем воркспейсам
 npm run test                 # node:test
 npm run typecheck
