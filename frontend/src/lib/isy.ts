@@ -37,8 +37,6 @@ export type FeedItem =
       id: string
       kind: NodeKind
       items: FeedNodeData[]
-      /** Wall-clock span of the run; falls back to last.t - first.t. */
-      durationSec?: number
     }
   | {
       type: "insight"

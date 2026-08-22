@@ -62,7 +62,7 @@ export const REPORT_FEED: FeedItem[] = [
     type: "node",
     ...node("n2", 4, "thinking", "Considering per-API-key vs per-IP bucketing"),
   },
-  { type: "group", id: "grp-reads", kind: "read", items: reads, durationSec: 12 },
+  { type: "group", id: "grp-reads", kind: "read", items: reads },
   {
     type: "node",
     ...node("n3", 31, "write", "Creating src/gateway/rate_limit.ts"),
@@ -84,7 +84,7 @@ export const REPORT_FEED: FeedItem[] = [
     type: "node",
     ...node("n6", 87, "write", "Editing src/gateway/middleware.ts"),
   },
-  { type: "group", id: "grp-shell", kind: "exec", items: shells, durationSec: 21 },
+  { type: "group", id: "grp-shell", kind: "exec", items: shells },
   {
     type: "insight",
     id: "i2",
@@ -101,7 +101,7 @@ export const REPORT_FEED: FeedItem[] = [
     type: "node",
     ...node("n8", 146, "write", "Editing src/gateway/rate_limit.ts"),
   },
-  { type: "group", id: "grp-edits", kind: "write", items: edits, durationSec: 34 },
+  { type: "group", id: "grp-edits", kind: "write", items: edits },
   {
     type: "node",
     ...node("n9", 202, "delegate", "Delegating lint cleanup to subagent"),

@@ -13,7 +13,7 @@ export interface PRSwitcherProps {
   now: number
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Positioning is the caller's job — the popover anchors to its own wrapper. */
+  /** Centered fixed overlay — not anchored to the trigger. Extra classes merge onto the panel itself. */
   className?: string
 }
 
@@ -86,89 +86,95 @@ export function PRSwitcher({
 
   return (
     <div
-      ref={panelRef}
-      role="dialog"
-      aria-label="Switch pull request"
       aria-hidden={!open}
-      inert={!open || undefined}
       className={cn(
-        "z-[var(--z-popover)] w-120 overflow-hidden rounded-md border border-border-default bg-panel shadow-float",
-        "transition-[opacity,transform] duration-fast ease-isy",
-        open
-          ? "translate-y-0 opacity-100"
-          : "pointer-events-none -translate-y-1 opacity-0",
-        className
+        "fixed inset-0 z-[var(--z-modal)] flex items-start justify-center pt-32",
+        "bg-black/50 transition-opacity duration-fast ease-isy",
+        open ? "opacity-100" : "pointer-events-none opacity-0"
       )}
     >
-      <div className="flex h-10 items-center border-b border-border-subtle px-3">
-        <input
-          ref={inputRef}
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value)
-            setIndex(0)
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault()
-              onOpenChange(false)
-            } else if (e.key === "ArrowDown") {
-              e.preventDefault()
-              setIndex((i) => Math.min(i + 1, results.length - 1))
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault()
-              setIndex((i) => Math.max(i - 1, 0))
-            } else if (e.key === "Enter") {
-              e.preventDefault()
-              go(results[index])
-            }
-          }}
-          placeholder="Search pull requests"
-          aria-label="Search pull requests"
-          className="w-full bg-transparent text-body text-fg placeholder:text-fg-muted"
-        />
-      </div>
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-label="Switch pull request"
+        inert={!open || undefined}
+        className={cn(
+          "w-120 overflow-hidden rounded-md border border-border-default bg-panel shadow-float",
+          "transition-[opacity,transform] duration-fast ease-isy",
+          open ? "translate-y-0 opacity-100" : "-translate-y-1 opacity-0",
+          className
+        )}
+      >
+        <div className="flex h-10 items-center border-b border-border-subtle px-3">
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setIndex(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault()
+                onOpenChange(false)
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault()
+                setIndex((i) => Math.min(i + 1, results.length - 1))
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault()
+                setIndex((i) => Math.max(i - 1, 0))
+              } else if (e.key === "Enter") {
+                e.preventDefault()
+                go(results[index])
+              }
+            }}
+            placeholder="Search pull requests"
+            aria-label="Search pull requests"
+            className="w-full bg-transparent text-body text-fg placeholder:text-fg-muted"
+          />
+        </div>
 
-      <ul className="max-h-64 overflow-y-auto">
-        {results.map((pr, i) => (
-          <li key={pr.id}>
-            <button
-              type="button"
-              onClick={() => go(pr)}
-              onPointerEnter={() => setIndex(i)}
-              aria-current={i === index}
-              className={cn(
-                "flex h-8 w-full cursor-pointer items-center gap-2 px-3 text-left",
-                "transition-[background-color] duration-fast ease-isy",
-                i === index ? "bg-selected" : "hover:bg-hover"
-              )}
-            >
-              <span
+        <ul className="max-h-64 overflow-y-auto">
+          {results.map((pr, i) => (
+            <li key={pr.id}>
+              <button
+                type="button"
+                onClick={() => go(pr)}
+                onPointerEnter={() => setIndex(i)}
+                aria-current={i === index}
                 className={cn(
-                  "tabular w-6 shrink-0 font-mono text-code",
-                  pr.score === null
-                    ? "text-fg-faint"
-                    : THRESHOLD_CLASS[thresholdOf(pr.score)].fg
+                  "flex h-8 w-full cursor-pointer items-center gap-2 px-3 text-left",
+                  "transition-[background-color] duration-fast ease-isy",
+                  i === index ? "bg-selected" : "hover:bg-hover"
                 )}
               >
-                {pr.score ?? "──"}
-              </span>
-              <span className="clamp-1 w-20 shrink-0 text-body text-fg-muted">
-                {pr.repo}
-              </span>
-              <span className="tabular w-10 shrink-0 text-right text-body text-fg-muted">
-                #{pr.number}
-              </span>
-              <span className="clamp-1 min-w-0 flex-1 text-body text-fg">
-                {pr.title}
-              </span>
-              <span className="tabular w-9 shrink-0 text-right text-body text-fg-muted">
-                {age(pr.updatedAt, now)}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+                <span
+                  className={cn(
+                    "tabular w-6 shrink-0 font-mono text-code",
+                    pr.score === null
+                      ? "text-fg-faint"
+                      : THRESHOLD_CLASS[thresholdOf(pr.score)].fg
+                  )}
+                >
+                  {pr.score ?? "──"}
+                </span>
+                <span className="clamp-1 w-20 shrink-0 text-body text-fg-muted">
+                  {pr.repo}
+                </span>
+                <span className="tabular w-10 shrink-0 text-right text-body text-fg-muted">
+                  #{pr.number}
+                </span>
+                <span className="clamp-1 min-w-0 flex-1 text-body text-fg">
+                  {pr.title}
+                </span>
+                <span className="tabular w-9 shrink-0 text-right text-body text-fg-muted">
+                  {age(pr.updatedAt, now)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   )
 }

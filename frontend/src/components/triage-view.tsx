@@ -66,7 +66,6 @@ export function TriageView({
               now={now}
               open={switcherOpen}
               onOpenChange={setSwitcherOpen}
-              className="absolute top-full left-0 mt-2"
             />
           </div>
 

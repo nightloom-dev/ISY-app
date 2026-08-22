@@ -49,7 +49,6 @@ export function Feed({
               key={item.id}
               kind={item.kind}
               items={item.items}
-              durationSec={item.durationSec}
               selectedId={selectedId}
               onSelect={onSelectNode}
             />

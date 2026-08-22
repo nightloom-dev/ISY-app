@@ -3,7 +3,7 @@
 import { ChevronRight } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { duration, relTime } from "@/lib/format"
+import { relTime } from "@/lib/format"
 import { KIND_PLURAL, type FeedNodeData, type NodeKind } from "@/lib/isy"
 import { FeedNode } from "@/components/feed-node"
 import {
@@ -16,8 +16,6 @@ export interface FeedGroupProps {
   kind: NodeKind
   items: FeedNodeData[]
   defaultOpen?: boolean
-  /** Wall-clock span of the run; falls back to last.t - first.t. */
-  durationSec?: number
   /** Plumbing for the nested FeedNodes; the group itself is never selectable. */
   selectedId?: string | null
   onSelect?: (id: string) => void
@@ -28,14 +26,12 @@ export function FeedGroup({
   kind,
   items,
   defaultOpen = false,
-  durationSec,
   selectedId,
   onSelect,
 }: FeedGroupProps) {
   if (items.length === 0) return null
 
   const first = items[0]
-  const last = items[items.length - 1]
 
   return (
     <Collapsible defaultOpen={defaultOpen} className="flex flex-col">
@@ -64,12 +60,9 @@ export function FeedGroup({
           </span>
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center justify-between gap-2 pl-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 pl-2">
           <span className="clamp-1 font-mono text-code text-fg-muted">
             {items.length} {KIND_PLURAL[kind]}
-          </span>
-          <span className="tabular shrink-0 font-mono text-meta text-fg-muted">
-            {duration(durationSec ?? last.t - first.t)}
           </span>
         </div>
       </CollapsibleTrigger>

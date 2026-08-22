@@ -60,14 +60,14 @@ export function Breadcrumbs({
           now={now}
           open={open}
           onOpenChange={setOpen}
-          className="absolute top-full left-0 mt-4"
         />
       </span>
 
-      <span className="flex-1" />
-      <span className="tabular select-none font-mono text-meta text-fg-faint">
+      <span className="tabular ml-4 select-none font-mono text-meta text-fg-faint">
         ⌘K
       </span>
+
+      <span className="flex-1" />
     </nav>
   )
 }
