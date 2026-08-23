@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { costUsd, deepseekProvider, parseCompletion, resetNegotiatedFormat } from "../llm.js";
+import {
+  costUsd,
+  deepseekProvider,
+  loggingProvider,
+  parseCompletion,
+  resetNegotiatedFormat,
+} from "../llm.js";
+import type { LlmLogContext, LlmProvider } from "../llm.js";
+
+const logContext: LlmLogContext = {
+  repoFullName: "acme/repo",
+  prNumber: 7,
+  prHeadSha: "abc123",
+  attempt: 2,
+  log: { warn() {} } as unknown as LlmLogContext["log"],
+};
 
 function completion(content: string): Parameters<typeof parseCompletion>[0] {
   return {
@@ -10,7 +28,10 @@ function completion(content: string): Parameters<typeof parseCompletion>[0] {
 }
 
 test("parseCompletion reads the JSON body and the usage", () => {
-  const result = parseCompletion(completion('{"worth_deep_analysis":false}'), "deepseek-v4-flash");
+  const result = parseCompletion(
+    completion('{"worth_deep_analysis":false}'),
+    "deepseek-v4-flash",
+  );
 
   assert.deepEqual(result.json, { worth_deep_analysis: false });
   assert.equal(result.tokensIn, 1000);
@@ -19,18 +40,30 @@ test("parseCompletion reads the JSON body and the usage", () => {
 });
 
 test("parseCompletion unwraps a fenced block", () => {
-  const result = parseCompletion(completion('```json\n{"ok":true}\n```'), "deepseek-v4-flash");
+  const result = parseCompletion(
+    completion('```json\n{"ok":true}\n```'),
+    "deepseek-v4-flash",
+  );
 
   assert.deepEqual(result.json, { ok: true });
 });
 
 test("parseCompletion rejects an empty or non-JSON completion", () => {
-  assert.throws(() => parseCompletion(completion("   "), "deepseek-v4-flash"), /empty completion/);
-  assert.throws(() => parseCompletion(completion("sure thing!"), "deepseek-v4-flash"), /not return JSON/);
+  assert.throws(
+    () => parseCompletion(completion("   "), "deepseek-v4-flash"),
+    /empty completion/,
+  );
+  assert.throws(
+    () => parseCompletion(completion("sure thing!"), "deepseek-v4-flash"),
+    /not return JSON/,
+  );
 });
 
 test("costUsd bills both directions and stays at zero for an unpriced model", () => {
-  assert.equal(costUsd("deepseek-v4-flash", 1_000_000, 1_000_000).toFixed(4), "0.3500");
+  assert.equal(
+    costUsd("deepseek-v4-flash", 1_000_000, 1_000_000).toFixed(4),
+    "0.3500",
+  );
   assert.equal(costUsd("some-new-model", 1_000_000, 1_000_000), 0);
 });
 
@@ -66,7 +99,93 @@ test("the provider sends the schema and surfaces an error status", async () => {
 
   assert.equal(sent?.url, "https://example.test/v1/chat/completions");
   assert.equal(sent?.body.model, "deepseek-v4-flash");
-  assert.deepEqual((sent?.body.response_format as { json_schema: { name: string } }).json_schema.name, "isy_triage");
+  assert.deepEqual(
+    (sent?.body.response_format as { json_schema: { name: string } })
+      .json_schema.name,
+    "isy_triage",
+  );
+});
+
+test("loggingProvider dumps the prompt and the answer, and passes the result through", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "isy-llm-log-"));
+  const saved = process.env.ISY_DATA_DIR;
+  process.env.ISY_DATA_DIR = dataDir;
+
+  const inner: LlmProvider = {
+    async complete() {
+      return {
+        json: { worth_deep_analysis: true },
+        tokensIn: 10,
+        tokensOut: 2,
+        costUsd: 0.5,
+      };
+    },
+  };
+
+  try {
+    const result = await loggingProvider(inner, logContext).complete({
+      model: "deepseek-v4-flash",
+      system: "system prompt",
+      user: JSON.stringify({ sessions: [] }),
+      responseSchema: { type: "object" },
+      maxTokens: 100,
+      schemaName: "isy_triage",
+    });
+    assert.deepEqual(result.json, { worth_deep_analysis: true });
+
+    const dir = join(dataDir, "llm", "acme_repo", "pr-7");
+    const files = await readdir(dir);
+    assert.equal(files.length, 1);
+    assert.match(files[0], /stage1-attempt2\.json$/);
+
+    const dumped = JSON.parse(await readFile(join(dir, files[0]), "utf8"));
+    assert.equal(dumped.system, "system prompt");
+    assert.deepEqual(dumped.user, { sessions: [] });
+    assert.deepEqual(dumped.response, { worth_deep_analysis: true });
+    assert.equal(dumped.tokensIn, 10);
+  } finally {
+    if (saved === undefined) delete process.env.ISY_DATA_DIR;
+    else process.env.ISY_DATA_DIR = saved;
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("loggingProvider dumps a failed call and rethrows it", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "isy-llm-log-"));
+  const saved = process.env.ISY_DATA_DIR;
+  process.env.ISY_DATA_DIR = dataDir;
+
+  const inner: LlmProvider = {
+    async complete() {
+      throw new Error("llm request failed: 402");
+    },
+  };
+
+  try {
+    await assert.rejects(
+      loggingProvider(inner, logContext).complete({
+        model: "deepseek-v4-pro",
+        system: "system prompt",
+        user: "not json",
+        responseSchema: { type: "object" },
+        maxTokens: 100,
+        schemaName: "isy_signals",
+      }),
+      /402/,
+    );
+
+    const dir = join(dataDir, "llm", "acme_repo", "pr-7");
+    const [file] = await readdir(dir);
+    assert.match(file, /stage2-attempt2\.json$/);
+
+    const dumped = JSON.parse(await readFile(join(dir, file), "utf8"));
+    assert.equal(dumped.user, "not json");
+    assert.equal(dumped.error, "llm request failed: 402");
+  } finally {
+    if (saved === undefined) delete process.env.ISY_DATA_DIR;
+    else process.env.ISY_DATA_DIR = saved;
+    await rm(dataDir, { recursive: true, force: true });
+  }
 });
 
 test("steps down to a weaker response_format when the gateway refuses the strong one", async () => {
@@ -77,7 +196,8 @@ test("steps down to a weaker response_format when the gateway refuses the strong
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     sent.push(body);
 
-    const format = (body.response_format as { type?: string } | undefined)?.type;
+    const format = (body.response_format as { type?: string } | undefined)
+      ?.type;
     // The OpenCode Zen gateway's actual answer, verbatim.
     if (format === "json_schema") {
       return new Response(
@@ -85,7 +205,9 @@ test("steps down to a weaker response_format when the gateway refuses the strong
         { status: 400 },
       );
     }
-    return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }));
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }),
+    );
   }) as typeof fetch;
 
   process.env.DEEPSEEK_API_KEY = "test-key";
@@ -97,7 +219,10 @@ test("steps down to a weaker response_format when the gateway refuses the strong
       model: "deepseek-v4-flash",
       system: "system",
       user: "user",
-      responseSchema: { type: "object", properties: { ok: { type: "boolean" } } },
+      responseSchema: {
+        type: "object",
+        properties: { ok: { type: "boolean" } },
+      },
       maxTokens: 100,
       schemaName: "isy_triage",
     });
@@ -105,7 +230,10 @@ test("steps down to a weaker response_format when the gateway refuses the strong
 
     // Two requests: the rejected json_schema, then json_object.
     assert.equal(sent.length, 2);
-    assert.equal((sent[1]?.response_format as { type: string }).type, "json_object");
+    assert.equal(
+      (sent[1]?.response_format as { type: string }).type,
+      "json_object",
+    );
 
     // Without provider-side enforcement the schema has to reach the model itself.
     const messages = sent[1]?.messages as { role: string; content: string }[];
@@ -121,7 +249,10 @@ test("steps down to a weaker response_format when the gateway refuses the strong
       maxTokens: 100,
     });
     assert.equal(sent.length, 3);
-    assert.equal((sent[2]?.response_format as { type: string }).type, "json_object");
+    assert.equal(
+      (sent[2]?.response_format as { type: string }).type,
+      "json_object",
+    );
   } finally {
     globalThis.fetch = original;
     delete process.env.ISY_LLM_URL;
@@ -152,7 +283,11 @@ test("a failure that is not about the format is raised, not stepped down", async
       }),
       /llm request failed: 402/,
     );
-    assert.equal(calls, 1, "a payment error must not be retried as a format problem");
+    assert.equal(
+      calls,
+      1,
+      "a payment error must not be retried as a format problem",
+    );
   } finally {
     globalThis.fetch = original;
     delete process.env.ISY_LLM_URL;

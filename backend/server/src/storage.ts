@@ -46,3 +46,29 @@ export async function deleteTranscript(rawPath: string): Promise<void> {
     // Storage that will not give a file up is not worth failing an upload over.
   }
 }
+
+/**
+ * One LLM call written next to the transcripts, on the same volume. Nothing
+ * reads these back: they exist so that a person on the server can open the
+ * exact prompt and answer behind an analysis of a pull request (§7.3, §7.4).
+ *
+ * `repoFullName` comes off a webhook payload, so the two path segments are
+ * built from a whitelist rather than from whatever GitHub sent.
+ *
+ * ponytail: nothing prunes them, and a stage 2 prompt carries whole
+ * transcripts — a busy repository costs megabytes per pull request. Add a
+ * script next to prune-transcripts.ts once the volume starts to hurt.
+ */
+export async function storeLlmCall(
+  repoFullName: string,
+  prNumber: number,
+  name: string,
+  record: unknown,
+): Promise<string> {
+  const repo = repoFullName.replace(/[^A-Za-z0-9._-]+/g, "_");
+  const dir = join(dataDir(), "llm", repo, `pr-${Math.trunc(prNumber)}`);
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, `${name.replace(/[^A-Za-z0-9._-]+/g, "_")}.json`);
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+  return path;
+}

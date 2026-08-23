@@ -1,3 +1,6 @@
+import type { FastifyBaseLogger } from "fastify";
+import { storeLlmCall } from "./storage.js";
+
 /** JSON Schema, as far as the provider is concerned: an opaque object (§7.4). */
 export type JSONSchema = Record<string, unknown>;
 
@@ -188,6 +191,96 @@ export function deepseekProvider(): LlmProvider {
 
       negotiated = format;
       return parseCompletion((await response.json()) as ChatCompletion, req.model);
+    },
+  };
+}
+
+/** What a dumped call is filed under, plus somewhere to complain to. */
+export interface LlmLogContext {
+  repoFullName: string;
+  prNumber: number;
+  prHeadSha: string;
+  /** The queue attempt this call belongs to, so a retry does not look like the first try. */
+  attempt: number;
+  log: FastifyBaseLogger;
+}
+
+/** Stage names as the rest of the codebase says them, keyed by the schema each stage sends. */
+const STAGE_BY_SCHEMA: Record<string, string> = {
+  isy_triage: "stage1",
+  isy_signals: "stage2",
+};
+
+/** Both stages send JSON as the user message; unwrapping it makes the dump readable. */
+function readable(user: string): unknown {
+  try {
+    return JSON.parse(user);
+  } catch {
+    return user;
+  }
+}
+
+async function dump(
+  ctx: LlmLogContext,
+  req: LlmRequest,
+  startedAt: number,
+  outcome: Record<string, unknown>,
+): Promise<void> {
+  const stage = STAGE_BY_SCHEMA[req.schemaName ?? ""] ?? req.schemaName ?? "llm";
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+
+  try {
+    await storeLlmCall(
+      ctx.repoFullName,
+      ctx.prNumber,
+      `${stamp}-${stage}-attempt${ctx.attempt}`,
+      {
+        stage,
+        repo: ctx.repoFullName,
+        prNumber: ctx.prNumber,
+        prHeadSha: ctx.prHeadSha,
+        attempt: ctx.attempt,
+        model: req.model,
+        durationMs: Date.now() - startedAt,
+        system: req.system,
+        user: readable(req.user),
+        ...outcome,
+      },
+    );
+  } catch (err) {
+    ctx.log.warn({ err, repo: ctx.repoFullName, prNumber: ctx.prNumber }, "could not store the llm call");
+  }
+}
+
+/**
+ * Writes every request and the answer it got to disk, then behaves exactly like
+ * the provider it wraps. A failed call is dumped too — with the error in place
+ * of the response — because that is the one people actually want to read.
+ *
+ * Storage failures are logged and swallowed: a disk that will not take a debug
+ * dump is not worth failing an analysis over. Set ISY_LLM_LOG=0 to turn it off.
+ */
+export function loggingProvider(inner: LlmProvider, ctx: LlmLogContext): LlmProvider {
+  if (process.env.ISY_LLM_LOG === "0") return inner;
+
+  return {
+    async complete(req: LlmRequest): Promise<LlmResponse> {
+      const startedAt = Date.now();
+      try {
+        const result = await inner.complete(req);
+        await dump(ctx, req, startedAt, {
+          response: result.json,
+          tokensIn: result.tokensIn,
+          tokensOut: result.tokensOut,
+          costUsd: result.costUsd,
+        });
+        return result;
+      } catch (cause) {
+        await dump(ctx, req, startedAt, {
+          error: cause instanceof Error ? cause.message : String(cause),
+        });
+        throw cause;
+      }
     },
   };
 }

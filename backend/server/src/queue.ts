@@ -11,7 +11,7 @@ import {
   prCommitShas,
   prDiff,
 } from "./github.js";
-import { deepseekProvider } from "./llm.js";
+import { deepseekProvider, loggingProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderNoSignals, renderReport, renderStarted } from "./report.js";
@@ -438,7 +438,14 @@ async function analyzePr(
   };
 
   try {
-    const result = await runCascade(sessions, deepseekProvider(), log, fetchDiff);
+    const provider = loggingProvider(deepseekProvider(), {
+      repoFullName: payload.repoFullName,
+      prNumber: payload.prNumber,
+      prHeadSha: payload.prHeadSha,
+      attempt: attempts,
+      log,
+    });
+    const result = await runCascade(sessions, provider, log, fetchDiff);
     await storeDigests(result.digests);
 
     await settle(

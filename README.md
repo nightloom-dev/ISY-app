@@ -98,6 +98,24 @@ PUBLIC_BASE_URL=https://isy-production.up.railway.app
 
 Версия 7: подключение задаётся не в `schema.prisma`, а в [`backend/server/prisma.config.ts`](backend/server/prisma.config.ts); клиент требует драйвер-адаптер (`@prisma/adapter-pg`) и создаётся в [`backend/server/src/db.ts`](backend/server/src/db.ts). Клиент генерируется в `src/generated/prisma` и в git не коммитится — после клона и после правки схемы нужен `db:generate`.
 
+## Промты стадий 1 и 2
+
+Каждый вызов модели пишется файлом на тот же диск, где лежат транскрипты:
+
+```
+$ISY_DATA_DIR/llm/<owner>_<repo>/pr-<номер>/<время>-stage{1,2}-attempt<N>.json
+```
+
+Внутри — `system`, `user` (распакованный JSON запроса), `response` либо `error`, модель, токены,
+стоимость и длительность. Читается прямо на сервере:
+
+```bash
+ls backend/server/data/llm/acme_repo/pr-42/ && cat backend/server/data/llm/acme_repo/pr-42/*-stage2-*.json
+```
+
+API поверх этих файлов нет — только чтение с диска. Выключается `ISY_LLM_LOG=0`. Ничего их не
+чистит: промт стадии 2 несёт транскрипты целиком, так что за объёмом на томе нужно следить.
+
 ## Окружение
 
 Переменные — `backend/server/.env` (список в `backend/server/.env.example`). Локальный Postgres в Docker на порту 5433: системный PG на машине занимает 5432.
