@@ -53,6 +53,26 @@ export interface SignalsResponse {
   signals: Signal[];
 }
 
+/**
+ * Where the model points instead of at a uuid. Transcript records reach it
+ * numbered from 0 per session, so a reference costs one or two digits rather
+ * than a 36-character identifier, and the uuids never leave the server.
+ */
+export interface ModelAnchor {
+  sessionId: string;
+  i: number;
+  kind: string;
+}
+
+/** A signal as the model returns it: anchored by index, not by uuid. */
+export interface ModelSignal extends Omit<Signal, "anchor"> {
+  anchor: ModelAnchor | null;
+}
+
+export interface ModelSignalsResponse {
+  signals: ModelSignal[];
+}
+
 export const SIGNALS_SCHEMA: JSONSchema = {
   type: "object",
   additionalProperties: false,
@@ -86,10 +106,10 @@ export const SIGNALS_SCHEMA: JSONSchema = {
           anchor: {
             type: ["object", "null"],
             additionalProperties: false,
-            required: ["sessionId", "uuid", "kind"],
+            required: ["sessionId", "i", "kind"],
             properties: {
               sessionId: { type: "string" },
-              uuid: { type: "string" },
+              i: { type: "integer", minimum: 0 },
               kind: { type: "string" },
             },
           },
@@ -117,8 +137,10 @@ Answer with JSON only, matching the schema. No prose outside the JSON. Rules:
    own words. This is a product requirement, not a style preference.
 2. Every signal names at least one file, and sets "diffLine" when you can place it in the
    diff. Use null when you cannot — never guess a line number.
-3. "anchor" points at the transcript record that proves the signal: the sessionId, the
-   record uuid and its kind ("tool_use" or "message"). Only known_gap may use null.
+3. Each transcript record carries "i", its number within that session. "anchor" points at
+   the record that proves the signal: the session's sessionId, that record's "i", and its
+   kind ("tool_use" or "message"). Only known_gap may use null. Never invent an "i" — use
+   one you actually read.
 4. "survivedToDiff" says whether the change behind the signal is still present in the diff.
    For abandoned_approach, false is the normal case: the point is that it was dropped.
 5. An empty "signals" array is a correct and expected answer. Report routine work as nothing.
@@ -145,18 +167,30 @@ export interface DeepDiff {
   truncated: boolean;
 }
 
+/** A stage 0 candidate as the model sees it: pointing at `i`, not at a uuid. */
+export interface DeepCandidate extends Pick<Candidate, "category" | "filePath" | "weight" | "detail"> {
+  /** Absent when the candidate's record did not survive the trim. */
+  i?: number;
+}
+
 export interface DeepSession {
   sessionId?: string;
   transcript: string;
   /** Characters cut from the head of the transcript to fit the budget. */
   charsOmitted?: number;
-  candidates: Pick<Candidate, "category" | "filePath" | "uuid" | "weight" | "detail">[];
+  candidates: DeepCandidate[];
 }
 
 export interface DeepInput {
   triage: Pick<TriageResponse, "reason" | "likely_categories">;
   diff: DeepDiff;
   sessions: DeepSession[];
+  /**
+   * Per session id, the uuid each `i` stands for. Server-side only: `runStage2`
+   * serialises the other three fields and turns the model's indices back into
+   * uuids on the way out.
+   */
+  uuids: Map<string, (string | undefined)[]>;
 }
 
 export interface DeepInputSource {
@@ -173,9 +207,297 @@ function keepTail(text: string, limit: number): { transcript: string; charsOmitt
 }
 
 /**
- * The deep stage input (§7.4): full transcripts, the diff, and the stage 0
- * candidates as hints. The budget is shared evenly, so one huge session cannot
- * push the others out of the request.
+ * The only record types that carry what the agent did. Everything else in a
+ * transcript — `ai-title`, `mode`, `permission-mode`, `atis-latch`,
+ * `last-prompt`, `attachment`, `file-history-snapshot`, `file-history-delta` —
+ * is client state the model cannot use and pays tokens for.
+ */
+const MODEL_RECORD_TYPES = new Set(["user", "assistant"]);
+
+/**
+ * Per-record fields the model has no use for: transcript routing, git and client
+ * context repeated identically on every line, `sessionId`, which `DeepSession`
+ * already carries once for the whole session, and `uuid`, which `i` replaces.
+ */
+const NOISE_FIELDS = [
+  "uuid",
+  "parentUuid",
+  "promptId",
+  "cwd",
+  "gitBranch",
+  "version",
+  "isSidechain",
+  "userType",
+  "entrypoint",
+  "requestId",
+  "sessionId",
+  "session_id",
+  "slug",
+  "effort",
+  "sourceToolAssistantUUID",
+  "sourceToolUseID",
+  "permissionMode",
+  "origin",
+  "promptSource",
+  "attributionSkill",
+  "attributionPlugin",
+  "attributionMcpServer",
+  "attributionMcpTool",
+  "classifierMetaLines",
+  "isMeta",
+];
+
+/** API bookkeeping on `message`: the billing and stop-reason envelope, not the turn. */
+const MESSAGE_NOISE = [
+  "id",
+  "model",
+  "type",
+  "stop_reason",
+  "stop_sequence",
+  "stop_details",
+  "usage",
+  "diagnostics",
+  "container",
+  "context_management",
+];
+
+/**
+ * Head and tail kept when a payload is clipped. Both ends, never the middle: a
+ * test run says what it ran at the top and whether it passed at the bottom.
+ *
+ * ponytail: three flat numbers, picked to keep a normal command whole and a
+ * `find /` dump from eating the request. Raise them if a real signal gets cut.
+ */
+const CLIP_BASH = 1500;
+const CLIP_PATCH = 1200;
+const CLIP_OTHER = 800;
+
+function clip(text: string, edge: number): string {
+  if (text.length <= edge * 2) return text;
+  const cut = text.length - edge * 2;
+  return `${text.slice(0, edge)}\n…${cut} characters cut…\n${text.slice(-edge)}`;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The content blocks of a record, or nothing when it carries plain text. */
+function blocksOf(record: Record<string, unknown>): Record<string, unknown>[] {
+  const message = isObject(record.message) ? record.message : undefined;
+  const content = message?.content;
+  return Array.isArray(content) ? content.filter(isObject) : [];
+}
+
+/** A tool result's text, whether it arrived as a string or as text blocks. */
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) =>
+      typeof part === "string" ? part : isObject(part) && typeof part.text === "string" ? part.text : "",
+    )
+    .filter((part) => part.length > 0)
+    .join("\n");
+}
+
+/** `structuredPatch` as unified diff text: the same edit, with its line numbers. */
+function renderPatch(patch: unknown): string | undefined {
+  if (!Array.isArray(patch)) return undefined;
+
+  const hunks: string[] = [];
+  for (const hunk of patch) {
+    if (!isObject(hunk) || !Array.isArray(hunk.lines)) continue;
+    const header = `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`;
+    hunks.push(`${header}\n${hunk.lines.join("\n")}`);
+  }
+  return hunks.length > 0 ? hunks.join("\n") : undefined;
+}
+
+function lineCount(text: unknown): number | undefined {
+  return typeof text === "string" ? text.split("\n").length : undefined;
+}
+
+/**
+ * One tool result, rewritten to what it actually says. The transcript stores the
+ * payload twice — as the block's `content` and again, richer, as the record's
+ * `toolUseResult` — and both are dominated by material the reviewer either has
+ * in the diff or never needed.
+ *
+ * A failed call is passed through whole and flagged: an error is usually the
+ * whole reason a signal exists, and it is the one place a clip could cut the
+ * line that matters.
+ */
+function compressResult(
+  record: Record<string, unknown>,
+  block: Record<string, unknown>,
+  tool: string | undefined,
+): unknown {
+  const detail = isObject(record.toolUseResult) ? record.toolUseResult : undefined;
+  const text = resultText(block.content);
+
+  if (block.is_error === true) {
+    const fallback = typeof record.toolUseResult === "string" ? record.toolUseResult : "";
+    return { tool, isError: true, output: text || fallback };
+  }
+
+  switch (tool) {
+    case "Write": {
+      // "written, then written again" is the pattern worth catching, and one
+      // word carries it. The body itself is on the tool call above.
+      return {
+        tool: "Write",
+        file: detail?.filePath,
+        lines: lineCount(detail?.content),
+        action: detail?.type === "create" ? "create" : "overwrite",
+      };
+    }
+    case "Edit":
+    case "MultiEdit":
+    case "NotebookEdit": {
+      const patch = renderPatch(detail?.structuredPatch);
+      if (!patch) return { tool: "Edit", file: detail?.filePath, output: clip(text, CLIP_OTHER) };
+      return { tool: "Edit", file: detail?.filePath, patch: clip(patch, CLIP_PATCH) };
+    }
+    case "Read": {
+      const file = isObject(detail?.file) ? detail.file : undefined;
+      return {
+        tool: "Read",
+        file: file?.filePath ?? detail?.filePath,
+        lines: file?.totalLines ?? file?.numLines ?? lineCount(text),
+      };
+    }
+    case "Bash": {
+      const stdout = typeof detail?.stdout === "string" ? detail.stdout : text;
+      const stderr = typeof detail?.stderr === "string" ? detail.stderr : "";
+      return {
+        tool: "Bash",
+        stdout: stdout.length > 0 ? clip(stdout, CLIP_BASH) : undefined,
+        stderr: stderr.length > 0 ? clip(stderr, CLIP_BASH) : undefined,
+        interrupted: detail?.interrupted === true ? true : undefined,
+      };
+    }
+    default:
+      return { tool, output: clip(text, CLIP_OTHER) };
+  }
+}
+
+/**
+ * A tool call, minus what its result already says. `patched` holds the calls
+ * whose result came back with a structured patch, so the before and after text
+ * is dropped here rather than sent twice.
+ */
+function compressUse(block: Record<string, unknown>, patched: ReadonlySet<string>): void {
+  delete block.caller;
+
+  const input = isObject(block.input) ? block.input : undefined;
+  if (!input) return;
+
+  if (typeof block.id === "string" && patched.has(block.id)) {
+    delete input.old_string;
+    delete input.new_string;
+    delete input.edits;
+    if (input.replace_all !== true) delete input.replace_all;
+  }
+  if (block.name === "Write" && typeof input.content === "string") {
+    input.content = clip(input.content, CLIP_PATCH);
+  }
+}
+
+export interface TrimmedTranscript {
+  transcript: string;
+  /** Model-facing index to the uuid it stands for. Never sent. */
+  uuids: (string | undefined)[];
+  /** The same table the other way round, for the stage 0 candidates. */
+  byUuid: Map<string, number>;
+}
+
+/**
+ * Strips the transcript down to what the deep stage reads, and replaces each
+ * record's uuid with `i`, its position in what the model is shown. The uuids
+ * stay here and come back in `resolveAnchors`.
+ *
+ * The stored file keeps everything: `parseLines` needs `parentUuid` and
+ * `isSidechain` to find the abandoned branches, so this runs on the way into the
+ * prompt and nowhere else.
+ */
+export function trimForModel(raw: string): TrimmedTranscript {
+  const records: Record<string, unknown>[] = [];
+
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+
+    let record: unknown;
+    try {
+      record = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!isObject(record)) continue;
+    if (!MODEL_RECORD_TYPES.has(record.type as string)) continue;
+    records.push(record);
+  }
+
+  // A transcript this filter empties is one it does not understand. Sending the
+  // model nothing at all reads as a clean session, so hand over the original.
+  if (records.length === 0) return { transcript: raw, uuids: [], byUuid: new Map() };
+
+  // A result names its call but not the tool behind it, and an edit's call comes
+  // before the patch that makes it redundant — so both directions are read first.
+  const tools = new Map<string, string>();
+  const patched = new Set<string>();
+  for (const record of records) {
+    for (const block of blocksOf(record)) {
+      if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") {
+        tools.set(block.id, block.name);
+      }
+      if (block.type === "tool_result" && typeof block.tool_use_id === "string") {
+        const detail = isObject(record.toolUseResult) ? record.toolUseResult : undefined;
+        const patch = detail?.structuredPatch;
+        if (Array.isArray(patch) && patch.length > 0) patched.add(block.tool_use_id);
+      }
+    }
+  }
+
+  const kept: string[] = [];
+  const uuids: (string | undefined)[] = [];
+  const byUuid = new Map<string, number>();
+
+  for (const record of records) {
+    const uuid = typeof record.uuid === "string" ? record.uuid : undefined;
+    const i = kept.length;
+    if (uuid && !byUuid.has(uuid)) byUuid.set(uuid, i);
+
+    for (const block of blocksOf(record)) {
+      if (block.type === "tool_use") compressUse(block, patched);
+      if (block.type === "thinking") delete block.signature;
+      if (block.type === "tool_result") {
+        const tool = typeof block.tool_use_id === "string" ? tools.get(block.tool_use_id) : undefined;
+        block.content = compressResult(record, block, tool);
+        delete block.is_error;
+      }
+    }
+
+    // Folded into the blocks above, and the larger half of the transcript.
+    delete record.toolUseResult;
+    for (const field of NOISE_FIELDS) delete record[field];
+    if (isObject(record.message)) {
+      for (const field of MESSAGE_NOISE) delete record.message[field];
+    }
+
+    kept.push(JSON.stringify({ i, ...record }));
+    uuids.push(uuid);
+  }
+
+  return { transcript: kept.join("\n"), uuids, byUuid };
+}
+
+/**
+ * The deep stage input (§7.4): the transcripts stripped to their user and
+ * assistant records, the diff, and the stage 0 candidates as hints. The budget
+ * is shared evenly, so one huge session cannot push the others out of the
+ * request — and it is spent after the trim, on content rather than client state.
  */
 export function buildDeepInput(
   sessions: readonly DeepInputSource[],
@@ -184,29 +506,54 @@ export function buildDeepInput(
   maxChars: number = deepMaxChars(),
 ): DeepInput {
   const perSession = sessions.length > 0 ? Math.floor(maxChars / sessions.length) : maxChars;
+  const uuids = new Map<string, (string | undefined)[]>();
 
   return {
     triage: { reason: triage.reason, likely_categories: triage.likely_categories },
     diff,
-    sessions: sessions.map((source) => ({
-      sessionId: source.sessionId,
-      ...keepTail(source.raw, perSession),
-      candidates: source.candidates.map(({ category, filePath, uuid, weight, detail }) => ({
-        category,
-        filePath,
-        uuid,
-        weight,
-        detail,
-      })),
-    })),
+    uuids,
+    sessions: sessions.map((source) => {
+      const trimmed = trimForModel(source.raw);
+      if (source.sessionId) uuids.set(source.sessionId, trimmed.uuids);
+
+      return {
+        sessionId: source.sessionId,
+        ...keepTail(trimmed.transcript, perSession),
+        candidates: source.candidates.map(({ category, filePath, uuid, weight, detail }) => ({
+          category,
+          filePath,
+          weight,
+          detail,
+          i: uuid ? trimmed.byUuid.get(uuid) : undefined,
+        })),
+      };
+    }),
   };
 }
 
+/**
+ * Turns the model's indices back into the uuids the rest of ISY stores. An index
+ * that resolves to nothing becomes a null anchor, which the gate then treats as
+ * the unproven signal it is — a hallucinated number must not survive as one.
+ */
+export function resolveAnchors(
+  signals: readonly ModelSignal[],
+  uuids: ReadonlyMap<string, (string | undefined)[]>,
+): Signal[] {
+  return signals.map(({ anchor, ...signal }) => {
+    const uuid = anchor ? uuids.get(anchor.sessionId)?.[anchor.i] : undefined;
+    return {
+      ...signal,
+      anchor: anchor && uuid ? { sessionId: anchor.sessionId, uuid, kind: anchor.kind } : null,
+    };
+  });
+}
+
 const ajv = new Ajv({ allErrors: true });
-const validateSignals = ajv.compile<SignalsResponse>(SIGNALS_SCHEMA);
+const validateSignals = ajv.compile<ModelSignalsResponse>(SIGNALS_SCHEMA);
 
 /** Throws on anything the schema rejects: the queue retries the whole job (§5.2). */
-export function parseDeepResponse(json: unknown): SignalsResponse {
+export function parseDeepResponse(json: unknown): ModelSignalsResponse {
   if (!validateSignals(json)) {
     throw new Error(
       `deep response does not match the schema: ${ajv.errorsText(validateSignals.errors)}`,
@@ -226,11 +573,12 @@ export async function runStage2(
   const usage = await provider.complete({
     model: deepModel(),
     system: DEEP_SYSTEM_PROMPT,
-    user: JSON.stringify(input),
+    // Field by field, not the whole object: `uuids` is the lookup table and stays here.
+    user: JSON.stringify({ triage: input.triage, diff: input.diff, sessions: input.sessions }),
     responseSchema: SIGNALS_SCHEMA,
     maxTokens: DEEP_MAX_TOKENS,
     schemaName: "isy_signals",
   });
 
-  return { signals: parseDeepResponse(usage.json).signals, usage };
+  return { signals: resolveAnchors(parseDeepResponse(usage.json).signals, input.uuids), usage };
 }

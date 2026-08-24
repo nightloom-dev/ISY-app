@@ -87,7 +87,7 @@ function signal(overrides: Record<string, unknown> = {}): Record<string, unknown
     body: "A padding helper was installed for one call site that the standard library covers.",
     files: ["package.json"],
     diffLine: null,
-    anchor: { sessionId: "session-1", uuid: "uuid-1", kind: "tool_use" },
+    anchor: { sessionId: "session-1", i: 1, kind: "tool_use" },
     survivedToDiff: true,
     ...overrides,
   };
