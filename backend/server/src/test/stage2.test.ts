@@ -128,6 +128,188 @@ test("a transcript the filter does not understand is passed through whole", () =
   assert.equal(trimForModel("not jsonl at all").transcript, "not jsonl at all");
 });
 
+/** One call and its result, in the shape a real transcript stores them. */
+function call(
+  id: string,
+  name: string,
+  input: Record<string, unknown>,
+  result: { content: unknown; isError?: boolean; toolUseResult?: unknown },
+): string[] {
+  return [
+    JSON.stringify({
+      type: "assistant",
+      uuid: `use-${id}`,
+      message: {
+        role: "assistant",
+        model: "claude-opus-5",
+        usage: { input_tokens: 12, output_tokens: 3 },
+        stop_reason: "tool_use",
+        content: [{ type: "tool_use", id, name, input, caller: { type: "direct" } }],
+      },
+    }),
+    JSON.stringify({
+      type: "user",
+      uuid: `res-${id}`,
+      toolUseResult: result.toolUseResult,
+      message: {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: id, content: result.content, is_error: result.isError },
+        ],
+      },
+    }),
+  ];
+}
+
+/** The compressed blocks of one trimmed transcript, in order. */
+function blocks(raw: string): Record<string, unknown>[] {
+  return trimForModel(raw)
+    .transcript.split("\n")
+    .flatMap((line) => (JSON.parse(line) as { message: { content: unknown } }).message.content as never[])
+    .filter((block: Record<string, unknown>) => block.type === "tool_use" || block.type === "tool_result");
+}
+
+test("Write reports what it did, not the sentence saying it did it", () => {
+  const body = "export const rate = 0.2;\nexport const cap = 100;\n";
+  const raw = call(
+    "t1",
+    "Write",
+    { file_path: "/repo/src/rate.ts", content: body },
+    {
+      content: "File created successfully at: /repo/src/rate.ts (file state is current in your context)",
+      toolUseResult: { type: "update", filePath: "/repo/src/rate.ts", content: body, originalFile: "old\n" },
+    },
+  ).join("\n");
+
+  const [use, result] = blocks(raw);
+
+  assert.deepEqual(result?.content, {
+    tool: "Write",
+    file: "/repo/src/rate.ts",
+    lines: 3,
+    action: "overwrite",
+  });
+  // The text written stays on the call: an overwrite that never reaches the diff
+  // is exactly the thing the reviewer cannot see anywhere else.
+  assert.equal((use?.input as Record<string, unknown>).content, body);
+  assert.ok(!("caller" in (use ?? {})));
+});
+
+test("Edit sends the patch once, and the call stops repeating it", () => {
+  const raw = call(
+    "t2",
+    "Edit",
+    { file_path: "/repo/src/rate.ts", old_string: "0.2", new_string: "0.25", replace_all: false },
+    {
+      content: "The file /repo/src/rate.ts has been updated successfully.",
+      toolUseResult: {
+        filePath: "/repo/src/rate.ts",
+        oldString: "0.2",
+        newString: "0.25",
+        originalFile: "a".repeat(5000),
+        structuredPatch: [
+          { oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ["-export const rate = 0.2;", "+export const rate = 0.25;"] },
+        ],
+      },
+    },
+  ).join("\n");
+
+  const [use, result] = blocks(raw);
+  const content = result?.content as Record<string, unknown>;
+
+  assert.equal(content.tool, "Edit");
+  assert.equal(content.file, "/repo/src/rate.ts");
+  assert.equal(content.patch, "@@ -1,1 +1,1 @@\n-export const rate = 0.2;\n+export const rate = 0.25;");
+  assert.deepEqual(use?.input, { file_path: "/repo/src/rate.ts" });
+});
+
+test("Edit falls back to the plain result when no patch came back", () => {
+  const raw = call(
+    "t3",
+    "Edit",
+    { file_path: "/repo/a.ts", old_string: "a", new_string: "b" },
+    { content: "ok", toolUseResult: { filePath: "/repo/a.ts" } },
+  ).join("\n");
+
+  const [use, result] = blocks(raw);
+
+  assert.deepEqual(result?.content, { tool: "Edit", file: "/repo/a.ts", output: "ok" });
+  // Nothing else carries the change, so the call keeps its strings.
+  assert.equal((use?.input as Record<string, unknown>).new_string, "b");
+});
+
+test("Read keeps the path and the size, and stays where it was", () => {
+  const raw = [
+    ...call(
+      "t4",
+      "Read",
+      { file_path: "/repo/src/rate.ts" },
+      {
+        content: "1\texport const rate = 0.2;",
+        toolUseResult: {
+          type: "text",
+          file: { filePath: "/repo/src/rate.ts", content: "x".repeat(4000), numLines: 40, totalLines: 120 },
+        },
+      },
+    ),
+    ...call("t5", "Edit", { file_path: "/repo/src/rate.ts" }, { content: "ok", toolUseResult: {} }),
+  ].join("\n");
+
+  const found = blocks(raw).map((block) => (block.content as { tool?: string })?.tool ?? block.name);
+
+  assert.deepEqual(found, ["Read", "Read", "Edit", "Edit"], "read before edit of the same file");
+  assert.deepEqual((blocks(raw)[1] as { content: unknown }).content, {
+    tool: "Read",
+    file: "/repo/src/rate.ts",
+    lines: 120,
+  });
+});
+
+test("Bash is clipped at both ends, so the last line of a test run survives", () => {
+  const stdout = `running tests\n${"noise\n".repeat(5000)}FAILED 1 of 40`;
+  const raw = call(
+    "t6",
+    "Bash",
+    { command: "npm test" },
+    { content: stdout, toolUseResult: { stdout, stderr: "warn: deprecated", interrupted: false } },
+  ).join("\n");
+
+  const content = blocks(raw)[1]?.content as Record<string, string>;
+
+  assert.equal(content.tool, "Bash");
+  assert.ok(content.stdout.startsWith("running tests"));
+  assert.ok(content.stdout.endsWith("FAILED 1 of 40"));
+  assert.ok(content.stdout.includes("characters cut"));
+  assert.ok(content.stdout.length < stdout.length / 4);
+  assert.equal(content.stderr, "warn: deprecated");
+});
+
+test("a failed call is flagged and never clipped", () => {
+  const output = `Exit code 2\n${"stack frame\n".repeat(2000)}error TS2339: property missing`;
+  const raw = call("t7", "Bash", { command: "npx tsc" }, { content: output, isError: true }).join("\n");
+
+  const content = blocks(raw)[1]?.content as Record<string, unknown>;
+
+  assert.deepEqual(content, { tool: "Bash", isError: true, output });
+});
+
+test("thinking survives, its signature does not", () => {
+  const raw = JSON.stringify({
+    type: "assistant",
+    uuid: "u1",
+    message: {
+      role: "assistant",
+      content: [{ type: "thinking", thinking: "the rounding is off by a cent", signature: "x".repeat(3000) }],
+    },
+  });
+
+  const trimmed = trimForModel(raw).transcript;
+
+  assert.ok(trimmed.includes("off by a cent"));
+  assert.ok(!trimmed.includes("signature"));
+  assert.ok(trimmed.length < 200);
+});
+
 test("the model's indices become uuids again, and an invented one anchors nothing", () => {
   const uuids = new Map([["session-1", ["u0", "u1", "u2"]]]);
   const model = [

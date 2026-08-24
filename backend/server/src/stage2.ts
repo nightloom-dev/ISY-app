@@ -125,6 +125,20 @@ You are given the full session transcripts, the pull request diff, and the candi
 deterministic detector found. You report what the diff alone cannot show: decisions the
 agent made and then hid, weakened, or left unfinished.
 
+The transcripts are compacted before they reach you. Each record is one JSON line carrying
+"i", its number in that session. Tool results are rewritten, not raw:
+- {"tool":"Bash","stdout":…,"stderr":…} — long output is clipped at both ends, and
+  "…N characters cut…" marks where. The head shows what ran, the tail how it ended.
+- {"tool":"Edit","file":…,"patch":…} — a unified diff of that one edit, with line numbers.
+- {"tool":"Write","file":…,"lines":N,"action":"create"|"overwrite"} — the text written is
+  on the tool call itself. "overwrite" means the file already existed: written, then
+  written again from scratch, which is worth a look.
+- {"tool":"Read","file":…,"lines":N} — the file's content is deliberately left out. What
+  was read, and in what order against the edits, is the part that carries meaning.
+- {"isError":true,"output":…} — a call that failed. Never clipped, because this is usually
+  where a signal starts.
+Anything else missing from a record was stripped as noise. Absence is never evidence.
+
 Signal categories:
 - abandoned_approach: the agent built something, then reverted it after errors or dead ends.
 - unverified_assumption: the agent concluded something about the system without checking it.
