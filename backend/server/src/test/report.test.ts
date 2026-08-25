@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { MARKER, renderNoSignals, renderReport, renderStarted } from "../report.js";
 import type { Signal } from "../stage2.js";
@@ -31,8 +32,12 @@ function withBaseUrl(baseUrl: string | undefined, render: () => string): string 
   }
 }
 
+const PR = { repoFullName: "acme/api", prNumber: 12, prHeadSha: "deadbeef" };
+
 function render(signals: Signal[], sessionCount = 2, baseUrl?: string): string {
-  return withBaseUrl(baseUrl, () => renderReport({ signals, sessionCount, analysisId: "clxyz123" }));
+  return withBaseUrl(baseUrl, () =>
+    renderReport({ signals, sessionCount, analysisId: "clxyz123", ...PR }),
+  );
 }
 
 function renderNone(
@@ -53,8 +58,8 @@ test("a report carries a section per signal and the sticky marker", () => {
   ]);
 
   assert.match(body, /^### 🔍 ISY — agent session notes\n/);
-  assert.match(body, /\*\*Test weakened to pass\*\* · `tests\/payments\/test_rounding\.py`/);
-  assert.match(body, /\*\*New dependency\*\* · `decimal\.js`/);
+  assert.match(body, /\*\*Test weakened to pass\*\* · high · 86% · \[`tests\/payments\/test_rounding\.py`\]/);
+  assert.match(body, /\*\*New dependency\*\* · high · 86% · \[`decimal\.js`\]/);
   assert.ok(body.endsWith(MARKER));
 });
 
@@ -69,7 +74,8 @@ test("categories reach the reviewer by name, never as machine keys", () => {
     assert.ok(!body.includes(key), `machine key leaked into the comment: ${key}`);
   }
   // A signal with no file keeps its label rather than printing empty backticks.
-  assert.match(body, /- \*\*Known gap\*\* — /);
+  assert.match(body, /\*\*Known gap\*\* · high · 86%\n/);
+  assert.ok(!body.includes("``"));
 });
 
 test("the footer counts sessions and links the report when a base URL is set", () => {
@@ -128,4 +134,58 @@ test("the started body carries the sticky marker and session count", () => {
   assert.match(body, /^### 🔍 ISY — agent session notes\n/);
   assert.match(body, /Analysis in progress — 3 sessions matched\./);
   assert.ok(body.endsWith(MARKER));
+});
+
+test("a placed signal links into the diff, an unplaced one into the file at the head", () => {
+  const placed = render([signal({ files: ["src/worker.rs"], diffLine: 41 })]);
+  // GitHub anchors a file in the Files tab by the sha256 of its path.
+  const anchor = createHash("sha256").update("src/worker.rs").digest("hex");
+  assert.ok(placed.includes(`https://github.com/acme/api/pull/12/files#diff-${anchor}R41`));
+
+  const unplaced = render([signal({ files: ["./src/worker.rs"], diffLine: null })]);
+  assert.ok(unplaced.includes("https://github.com/acme/api/blob/deadbeef/src/worker.rs"));
+});
+
+test("the extra files of a signal are counted rather than listed", () => {
+  const two = render([signal({ files: ["src/worker.rs", "tests/integration.rs"] })]);
+  assert.match(two, /· \+1 file\n/);
+
+  const three = render([signal({ files: ["a.rs", "b.rs", "c.rs"] })]);
+  assert.match(three, /· \+2 files\n/);
+});
+
+test("an edit that never reached the diff says so, unless the category already does", () => {
+  const gone = render([signal({ survivedToDiff: false })]);
+  assert.match(gone, /· not in the diff\n/);
+
+  const abandoned = render([signal({ category: "abandoned_approach", survivedToDiff: false })]);
+  assert.ok(!abandoned.includes("not in the diff"));
+});
+
+test("the evidence trail is folded away under the note", () => {
+  const body = render([
+    signal({
+      evidence: {
+        anchorIndex: 76,
+        steps: [
+          { i: 71, tool: "Edit", detail: "src/worker.rs" },
+          { i: 73, tool: "Bash", detail: "cargo test --lib sweep", failed: true },
+        ],
+        startedAt: "2026-08-25T12:41:03.000Z",
+        endedAt: "2026-08-25T12:46:11.000Z",
+      },
+    }),
+  ]);
+
+  assert.match(body, /<details><summary>Session trail · 2 steps · 12:41–12:46 UTC<\/summary>/);
+  assert.match(body, /\n- `#73` Bash `cargo test --lib sweep` — failed\n/);
+  // The anchored record is a message here, so the trail ends on its own row.
+  assert.match(body, /\n- `#76` ← this note\n<\/details>/);
+});
+
+test("a signal with no evidence prints the note alone", () => {
+  const body = render([signal()]);
+
+  assert.ok(!body.includes("<details>"));
+  assert.match(body, /86%.*\nThe agent removed the assertion/);
 });

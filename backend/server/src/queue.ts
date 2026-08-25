@@ -175,7 +175,13 @@ async function settle(
       payload.repoFullName,
       payload.prNumber,
       existing,
-      renderReport({ signals: result.signals ?? [], ...summary }),
+      renderReport({
+        signals: result.signals ?? [],
+        ...summary,
+        repoFullName: payload.repoFullName,
+        prNumber: payload.prNumber,
+        prHeadSha: payload.prHeadSha,
+      }),
     );
   } else if (summary.sessionCount > 0) {
     // Replaces the in-progress body posted before the cascade. clearSticky would

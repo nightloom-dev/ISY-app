@@ -4,6 +4,7 @@ import { parseLines } from "isy/parser";
 import { runStage0 } from "isy/stage0";
 import type { Candidate } from "isy/types";
 import type { Session } from "./generated/prisma/client.js";
+import { buildEvidence } from "./evidence.js";
 import { applyGate } from "./gate.js";
 import type { LlmProvider } from "./llm.js";
 import { readTranscript } from "./storage.js";
@@ -92,6 +93,24 @@ export class CascadeError extends Error {
 /** Stage 2 needs the raw text as well, so the loader keeps it alongside the parse. */
 interface Loaded extends Stage0Session {
   raw: string;
+}
+
+/**
+ * Hangs the transcript trail on every signal the model returned, while the
+ * parsed sessions are still in memory: the comment is rendered long after this
+ * function returns, and re-reading the transcripts there would be a second
+ * parse of the same megabytes.
+ */
+function attachEvidence(signals: readonly Signal[], sessions: readonly Loaded[]): Signal[] {
+  const byId = new Map(sessions.map(({ session }) => [session.sessionId, session]));
+
+  return signals.map((signal) => {
+    const anchor = signal.anchor;
+    if (!anchor) return signal;
+    const session = byId.get(anchor.sessionId);
+    const evidence = session ? buildEvidence(session, anchor.uuid) : undefined;
+    return evidence ? { ...signal, evidence } : signal;
+  });
 }
 
 /**
@@ -256,7 +275,7 @@ export async function runCascade(
     costUsd: usage.costUsd + deep.usage.costUsd,
   };
 
-  const gate = applyGate(deep.signals);
+  const gate = applyGate(attachEvidence(deep.signals, parsed));
   log.info(
     {
       ...total,

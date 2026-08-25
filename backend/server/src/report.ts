@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import type { SignalCategory } from "isy/types";
 import type { CascadeStage } from "./cascade.js";
+import type { SignalEvidence } from "./evidence.js";
 import type { Signal } from "./stage2.js";
 
 /**
@@ -37,7 +39,14 @@ export interface RunSummary {
   analysisId: string;
 }
 
-export interface ReportInput {
+/** Where the report is being posted: everything a link into the code needs. */
+export interface PrRef {
+  repoFullName: string;
+  prNumber: number;
+  prHeadSha: string;
+}
+
+export interface ReportInput extends PrRef {
   /** Already deduped, thresholded and ordered by the gate (§7.6). */
   signals: readonly Signal[];
   sessionCount: number;
@@ -64,12 +73,89 @@ function line(...parts: (string | false | undefined)[]): string {
   return parts.filter(Boolean).join(" · ");
 }
 
-/** One line per signal: the comment is scanned, not read (§8). */
-function section(signal: Signal): string {
-  const label = CATEGORY_LABELS[signal.category];
+/** GitHub anchors a file in the Files tab by the sha256 of its path. */
+function fileAnchor(path: string): string {
+  return createHash("sha256").update(path).digest("hex");
+}
+
+/**
+ * The file as a link the reviewer can follow: into the diff when the model
+ * placed the signal on a line, at the head commit otherwise. A path is what the
+ * model read out of a transcript, so it is normalised but never trusted to be
+ * in the diff — a link to a file GitHub cannot find lands on the Files tab,
+ * which is where the reviewer was going anyway.
+ */
+function fileLink(file: string, diffLine: number | null, pr: PrRef): string {
+  const path = file.replace(/^\.?\/+/, "");
+  const href =
+    diffLine === null
+      ? `https://github.com/${pr.repoFullName}/blob/${pr.prHeadSha}/${encodeURI(path)}`
+      : `https://github.com/${pr.repoFullName}/pull/${pr.prNumber}/files#diff-${fileAnchor(path)}R${diffLine}`;
+  return `[\`${path}\`](${href})`;
+}
+
+/**
+ * The scannable half of a signal: what it is, how sure the model was, and where
+ * to look. Severity and confidence are printed because the gate already ranks
+ * on them — hiding them leaves the reviewer guessing why a note is here (§7.6).
+ */
+function heading(signal: Signal, pr: PrRef): string {
   const file = signal.files[0];
-  const heading = file ? `**${label}** · \`${file}\`` : `**${label}**`;
-  return `- ${heading} — ${signal.body}`;
+  const more = signal.files.length - 1;
+
+  return line(
+    `**${CATEGORY_LABELS[signal.category]}**`,
+    signal.severity,
+    `${Math.round(signal.confidence * 100)}%`,
+    file && fileLink(file, signal.diffLine, pr),
+    more > 0 && `+${more} file${more === 1 ? "" : "s"}`,
+    // Tautological for an abandoned approach, which is by definition gone.
+    !signal.survivedToDiff && signal.category !== "abandoned_approach" && "not in the diff",
+  );
+}
+
+/** `HH:MM` in UTC, or nothing when the transcript carried no usable timestamp. */
+function clock(iso: string | undefined): string | undefined {
+  if (!iso) return undefined;
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? undefined : at.toISOString().slice(11, 16);
+}
+
+/**
+ * The tool calls behind the note, folded away. Collapsed rather than inline
+ * because §8 is explicit that the comment is scanned: the trail is for the
+ * reviewer who does not believe the body, and it costs nothing until then.
+ */
+function trail(evidence: SignalEvidence): string {
+  const rows = evidence.steps.map((step) => {
+    const detail = step.detail ? ` \`${step.detail}\`` : "";
+    return `- \`#${step.i}\` ${step.tool}${detail}${step.failed ? " — failed" : ""}`;
+  });
+
+  // The anchor is the last step only when it is itself a tool call; a message
+  // anchor gets its own row so the trail visibly ends where the signal does.
+  const last = evidence.steps.at(-1);
+  if (last && evidence.anchorIndex > last.i) {
+    rows.push(`- \`#${evidence.anchorIndex}\` ← this note`);
+  }
+
+  const from = clock(evidence.startedAt);
+  const to = clock(evidence.endedAt);
+  const span = from && to && (from === to ? from : `${from}–${to}`);
+  const count = `${evidence.steps.length} step${evidence.steps.length === 1 ? "" : "s"}`;
+
+  return [
+    `<details><summary>${line("Session trail", count, span && `${span} UTC`)}</summary>`,
+    "",
+    rows.join("\n"),
+    "</details>",
+  ].join("\n");
+}
+
+/** One block per signal: a heading to scan, a body to read, a trail to check (§8). */
+function section(signal: Signal, pr: PrRef): string {
+  const note = `${heading(signal, pr)}\n${signal.body}`;
+  return signal.evidence ? `${note}\n\n${trail(signal.evidence)}` : note;
 }
 
 function footer(lead?: string): string {
@@ -84,10 +170,10 @@ export function renderStarted(sessionCount: number): string {
 }
 
 /** The comment body for a pull request the gate cleared for publication (§8). */
-export function renderReport({ signals, sessionCount, analysisId }: ReportInput): string {
+export function renderReport({ signals, sessionCount, analysisId, ...pr }: ReportInput): string {
   return [
     HEADING,
-    signals.map(section).join("\n"),
+    signals.map((signal) => section(signal, pr)).join("\n\n"),
     footer(line(sessionsPhrase(sessionCount), reportLink(analysisId))),
   ].join("\n\n");
 }

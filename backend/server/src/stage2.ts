@@ -1,6 +1,7 @@
 // Named, not default: the CJS build of Ajv has no callable default under ESM.
 import { Ajv } from "ajv";
 import type { Candidate, SignalCategory } from "isy/types";
+import type { SignalEvidence } from "./evidence.js";
 import type { JSONSchema, LlmProvider, LlmResponse } from "./llm.js";
 import type { TriageResponse } from "./stage1.js";
 
@@ -47,6 +48,11 @@ export interface Signal {
   /** `null` is only legitimate for `known_gap` (§7.5); the gate drops the rest. */
   anchor: SignalAnchor | null;
   survivedToDiff: boolean;
+  /**
+   * How the agent got there, attached server-side from the transcript the
+   * anchor points into (`attachEvidence`). Never part of the model's answer.
+   */
+  evidence?: SignalEvidence;
 }
 
 export interface SignalsResponse {
@@ -149,8 +155,10 @@ Signal categories:
 Answer with JSON only, matching the schema. No prose outside the JSON. Rules:
 1. Never quote the developer's prompts or the agent's thinking verbatim. Paraphrase in your
    own words. This is a product requirement, not a style preference.
-2. Every signal names at least one file, and sets "diffLine" when you can place it in the
-   diff. Use null when you cannot — never guess a line number.
+2. Every signal names at least one file. Set "diffLine" to the line number in the file
+   after the change — the number on the right-hand side of the diff, because the report
+   turns it into a link into the pull request. Use null when you cannot place it there —
+   never guess a line number.
 3. Each transcript record carries "i", its number within that session. "anchor" points at
    the record that proves the signal: the session's sessionId, that record's "i", and its
    kind ("tool_use" or "message"). Only known_gap may use null. Never invent an "i" — use

@@ -402,3 +402,43 @@ test("the switches are off by default, and stage 0 still ends the analysis", asy
   assert.equal(stageSkipped(0), false);
   assert.equal(stageSkipped(1), false);
 });
+
+test("a published signal carries the tool calls behind it", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s10", transcriptWithCandidate())];
+
+  const result = await runCascade(
+    sessions,
+    provider([APPROVING_TRIAGE, { signals: [signal()] }], calls),
+    log,
+    diffFetcher({ count: 0 }),
+  );
+
+  // The trail is built here, while the transcripts are still parsed: the comment
+  // is rendered much later, with nothing but the signal to go on.
+  const evidence = result.signals[0]?.evidence;
+  assert.ok(evidence);
+  assert.equal(evidence.anchorIndex, 1);
+  assert.deepEqual(evidence.steps, [
+    { i: 0, tool: "Edit", detail: "src/pay.ts" },
+    { i: 1, tool: "Bash", detail: "npm install left-pad" },
+  ]);
+});
+
+test("a signal the model could not anchor still reaches the gate", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s11", transcriptWithCandidate())];
+
+  const result = await runCascade(
+    sessions,
+    provider(
+      [APPROVING_TRIAGE, { signals: [signal({ category: "known_gap", anchor: null })] }],
+      calls,
+    ),
+    log,
+    diffFetcher({ count: 0 }),
+  );
+
+  assert.equal(result.signalsAll.length, 1);
+  assert.equal(result.signalsAll[0]?.evidence, undefined);
+});
