@@ -2,6 +2,7 @@
 import { Ajv } from "ajv";
 import type { Candidate, SignalCategory } from "isy/types";
 import type { SignalEvidence } from "./evidence.js";
+import { isLockfile } from "./lockfiles.js";
 import type { JSONSchema, LlmProvider, LlmResponse } from "./llm.js";
 import type { TriageResponse } from "./stage1.js";
 
@@ -141,6 +142,9 @@ The transcripts are compacted before they reach you. Each record is one JSON lin
   written again from scratch, which is worth a look.
 - {"tool":"Read","file":…,"lines":N} — the file's content is deliberately left out. What
   was read, and in what order against the edits, is the part that carries meaning.
+- {"omitted":"lockfile"} — a generated dependency lock file (package-lock.json, Cargo.lock,
+  go.sum). Its body is left out on purpose, and so is its diff hunk. The fact that it moved
+  is what matters; read the manifest edit beside it for what was added.
 - {"isError":true,"output":…} — a call that failed. Never clipped, because this is usually
   where a signal starts.
 Anything else missing from a record was stripped as noise. Absence is never evidence.
@@ -363,6 +367,16 @@ function compressResult(
     return { tool, isError: true, output: text || fallback };
   }
 
+  // A lock file's body says nothing the manifest edit next to it does not. The
+  // file and the fact that it moved are kept; the rewritten hashes are not.
+  const file = isObject(detail?.file) ? detail.file : undefined;
+  const path = file?.filePath ?? detail?.filePath;
+  if (typeof path === "string" && isLockfile(path)) {
+    // No line count: on a regenerated file it measures nothing a reviewer wants,
+    // and the diff already carries how far the lock moved.
+    return { tool, file: path, omitted: "lockfile" };
+  }
+
   switch (tool) {
     case "Write": {
       // "written, then written again" is the pattern worth catching, and one
@@ -382,12 +396,7 @@ function compressResult(
       return { tool: "Edit", file: detail?.filePath, patch: clip(patch, CLIP_PATCH) };
     }
     case "Read": {
-      const file = isObject(detail?.file) ? detail.file : undefined;
-      return {
-        tool: "Read",
-        file: file?.filePath ?? detail?.filePath,
-        lines: file?.totalLines ?? file?.numLines ?? lineCount(text),
-      };
+      return { tool: "Read", file: path, lines: file?.totalLines ?? file?.numLines ?? lineCount(text) };
     }
     case "Bash": {
       const stdout = typeof detail?.stdout === "string" ? detail.stdout : text;
@@ -414,6 +423,13 @@ function compressUse(block: Record<string, unknown>, patched: ReadonlySet<string
 
   const input = isObject(block.input) ? block.input : undefined;
   if (!input) return;
+
+  // The result side drops a lock file's body, so the call side has to as well —
+  // a `Write` otherwise carries the whole regenerated file as `content`.
+  if (typeof input.file_path === "string" && isLockfile(input.file_path)) {
+    for (const field of ["content", "old_string", "new_string", "edits"]) delete input[field];
+    return;
+  }
 
   if (typeof block.id === "string" && patched.has(block.id)) {
     delete input.old_string;

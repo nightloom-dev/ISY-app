@@ -1,5 +1,6 @@
 import { App } from "@octokit/app";
 import { Octokit } from "@octokit/rest";
+import { stripLockfiles } from "./lockfiles.js";
 
 const PEM_PREFIX = "-----BEGIN";
 const COMMITS_PER_PAGE = 100;
@@ -119,5 +120,7 @@ export async function prDiff(
   // With the diff media type the body is the raw patch, which the types do not model.
   const text = response.data as unknown as string;
   const limit = Number(process.env.ISY_DEEP_MAX_DIFF_CHARS ?? DEFAULT_MAX_DIFF_CHARS);
-  return truncateDiff(typeof text === "string" ? text : "", limit);
+  // Before the budget, not after: one `npm install` can spend all of it on a
+  // lock file and truncate away the code the review is actually about.
+  return truncateDiff(stripLockfiles(typeof text === "string" ? text : ""), limit);
 }

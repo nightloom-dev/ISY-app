@@ -397,3 +397,52 @@ test("an oversized diff is cut and flagged", () => {
   assert.ok(long.text.startsWith("d".repeat(100)));
   assert.ok(long.text.endsWith("[diff truncated]"));
 });
+
+test("a lock file's body reaches the model from neither the call nor the result", () => {
+  const body = '{"lockfileVersion":3,"packages":{}}\n'.repeat(400);
+  const raw = [
+    ...call(
+      "t9",
+      "Write",
+      { file_path: "/repo/package-lock.json", content: body },
+      {
+        content: "File created successfully at: /repo/package-lock.json",
+        toolUseResult: { type: "update", filePath: "/repo/package-lock.json", content: body },
+      },
+    ),
+    ...call(
+      "t10",
+      "Edit",
+      { file_path: "/repo/Cargo.lock", old_string: 'version = "1.0"', new_string: 'version = "1.1"' },
+      {
+        content: "The file /repo/Cargo.lock has been updated successfully.",
+        toolUseResult: {
+          filePath: "/repo/Cargo.lock",
+          structuredPatch: [
+            { oldStart: 9, oldLines: 1, newStart: 9, newLines: 1, lines: ['-version = "1.0"', '+version = "1.1"'] },
+          ],
+        },
+      },
+    ),
+  ].join("\n");
+
+  const trimmed = trimForModel(raw).transcript;
+  assert.ok(!trimmed.includes("lockfileVersion"), "the written lock file never reaches the prompt");
+  assert.ok(!trimmed.includes('version = \\"1.1\\"'), "neither does its patch");
+
+  const [write, writeResult, edit, editResult] = blocks(raw);
+  assert.deepEqual(write?.input, { file_path: "/repo/package-lock.json" });
+  assert.deepEqual(edit?.input, { file_path: "/repo/Cargo.lock" });
+  // The file and the fact that it moved survive: stage 2 still has to see that
+  // a dependency change happened, just not all twelve thousand lines of it.
+  assert.deepEqual(writeResult?.content, {
+    tool: "Write",
+    file: "/repo/package-lock.json",
+    omitted: "lockfile",
+  });
+  assert.deepEqual(editResult?.content, {
+    tool: "Edit",
+    file: "/repo/Cargo.lock",
+    omitted: "lockfile",
+  });
+});
