@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { deepWeightFloor, runCascade } from "../cascade.js";
+import { deepWeightFloor, runCascade, stageSkipped } from "../cascade.js";
 import type { LlmProvider, LlmResponse } from "../llm.js";
 
 const log = { info() {}, warn() {}, error() {} } as never;
@@ -341,4 +341,64 @@ test("one lone finding still pays for triage", async () => {
   assert.ok(deepWeightFloor() > 0.7);
   assert.equal(result.stage, "flash");
   assert.equal(calls.count, 1);
+});
+
+/** Runs `body` with one env switch set, and puts the environment back after. */
+async function withEnv(name: string, value: string, body: () => Promise<void>): Promise<void> {
+  const before = process.env[name];
+  process.env[name] = value;
+  try {
+    await body();
+  } finally {
+    if (before === undefined) delete process.env[name];
+    else process.env[name] = before;
+  }
+}
+
+test("ISY_SKIP_STAGE1 goes straight to stage 2 without paying for triage", async () => {
+  await withEnv("ISY_SKIP_STAGE1", "1", async () => {
+    const calls = { count: 0 };
+    const sessions = [await sessionRow("s8", transcriptWithCandidate())];
+
+    // One lone finding: below the weight floor, so triage would normally run.
+    // Only the deep response is queued, and a triage call would empty the queue.
+    const result = await runCascade(
+      sessions,
+      provider([{ signals: [signal()] }], calls),
+      log,
+      diffFetcher({ count: 0 }),
+    );
+
+    assert.equal(result.stage, "pro");
+    assert.equal(calls.count, 1);
+    assert.match(result.triage?.reason ?? "", /switched off/);
+  });
+});
+
+test("ISY_SKIP_STAGE0 lets a session the detectors cleared reach the model", async () => {
+  await withEnv("ISY_SKIP_STAGE0", "1", async () => {
+    await withEnv("ISY_SKIP_STAGE1", "1", async () => {
+      const calls = { count: 0 };
+      const fetches = { count: 0 };
+      // Too short for the volume gate: stage 0 finds nothing at all here.
+      const sessions = [await sessionRow("s9", shortTranscript())];
+
+      const result = await runCascade(
+        sessions,
+        provider([{ signals: [] }], calls),
+        log,
+        diffFetcher(fetches),
+      );
+
+      assert.equal(result.candidates, 0);
+      assert.equal(result.stage, "pro");
+      assert.equal(calls.count, 1);
+      assert.equal(fetches.count, 1);
+    });
+  });
+});
+
+test("the switches are off by default, and stage 0 still ends the analysis", async () => {
+  assert.equal(stageSkipped(0), false);
+  assert.equal(stageSkipped(1), false);
 });

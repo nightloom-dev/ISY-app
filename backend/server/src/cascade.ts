@@ -28,6 +28,19 @@ export function deepWeightFloor(): number {
   return Number(process.env.ISY_DEEP_WEIGHT_FLOOR ?? 1.5);
 }
 
+/**
+ * Kill switches for the two cheap stages, for measuring what the deep stage
+ * finds when nothing filters ahead of it. `ISY_SKIP_STAGE0=1` stops stage 0
+ * from ending the analysis — the detectors still run, because their candidates
+ * are hints stage 2 reads and the digest the queue reuses, but a pull request
+ * they found nothing in now reaches the model instead of going silent.
+ * `ISY_SKIP_STAGE1=1` skips triage the same way a high stage 0 weight already
+ * does. Neither touches `applyGate`: publication is still the code's decision.
+ */
+export function stageSkipped(stage: 0 | 1): boolean {
+  return /^(1|true)$/i.test(process.env[`ISY_SKIP_STAGE${stage}`] ?? "");
+}
+
 /** What stage 0 concluded about one session, ready to be stored against it. */
 export interface SessionDigest {
   id: string;
@@ -158,10 +171,12 @@ export async function runCascade(
   }
 
   const candidates = parsed.reduce((total, { stage0 }) => total + stage0.candidates.length, 0);
-  if (candidates === 0) {
+  if (candidates === 0 && !stageSkipped(0)) {
     log.info({ sessions: ids.length }, "stage 0 found no candidates, staying silent");
     return silent("heuristics", { sessionIds: ids, digests });
   }
+  // Nothing to analyse is nothing to analyse, switch or no switch.
+  if (parsed.length === 0) return silent("heuristics", { sessionIds: ids, digests });
 
   const weight = parsed.reduce(
     (total, { stage0 }) =>
@@ -174,14 +189,20 @@ export async function runCascade(
     usage: { tokensIn: number; tokensOut: number; costUsd: number };
   };
 
-  if (weight >= deepWeightFloor()) {
-    // The heuristics already carry the case. Paying a model to agree with them
-    // is a round trip that can only subtract.
-    log.info({ weight, candidates }, "stage 0 carries the case on its own, skipping triage");
+  // The heuristics already carry the case, or triage is switched off. Either
+  // way, paying a model to agree is a round trip that can only subtract.
+  const bypass = stageSkipped(1)
+    ? "triage is switched off, so every session with a transcript is read in full"
+    : weight >= deepWeightFloor()
+      ? "the deterministic detectors found enough on their own"
+      : undefined;
+
+  if (bypass) {
+    log.info({ weight, candidates, skipped: stageSkipped(1) }, "skipping triage");
     triage = {
       triage: {
         worth_deep_analysis: true,
-        reason: "the deterministic detectors found enough on their own",
+        reason: bypass,
         likely_categories: [
           ...new Set(parsed.flatMap(({ stage0 }) => stage0.candidates.map((c) => c.category))),
         ],
