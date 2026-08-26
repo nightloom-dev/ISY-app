@@ -22,11 +22,14 @@ export type CascadeStage = "heuristics" | "flash" | "pro";
  * that never sees tool results or file contents to also be conservative made it
  * decline work the heuristics had already made a case for.
  *
- * ponytail: a flat sum of weights, tuned against a 44-session corpus where 1.5
- * is the gap between one lone finding and several. Tunable without a deploy.
+ * ponytail: a flat sum of weights, tuned against a real corpus as the gap
+ * between one lone finding and several. Raised from 1.5 to 2.5 when the
+ * detector set grew from four categories to seven: more kinds of finding means
+ * a higher sum for the same session, and on the corpus 2.5 leaves the same
+ * sessions above the line that 1.5 did before. Tunable without a deploy.
  */
 export function deepWeightFloor(): number {
-  return Number(process.env.ISY_DEEP_WEIGHT_FLOOR ?? 1.5);
+  return Number(process.env.ISY_DEEP_WEIGHT_FLOOR ?? 2.5);
 }
 
 /**

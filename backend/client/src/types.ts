@@ -48,7 +48,11 @@ export type SignalCategory =
   | "unverified_assumption"
   | "known_gap"
   | "test_modified_to_pass"
-  | "external_dependency";
+  | "external_dependency"
+  | "unverified_fix"
+  | "error_suppressed"
+  | "destructive_command"
+  | "user_correction_ignored";
 
 export interface Candidate {
   category: SignalCategory;

@@ -382,10 +382,17 @@ test("null diffLine and null anchor are accepted", () => {
 test("a garbled signal fails the job", () => {
   assert.throws(() => parseDeepResponse({ signals: [signal({ severity: "critical" })] }));
   assert.throws(() => parseDeepResponse({ signals: [signal({ confidence: 1.4 })] }));
-  assert.throws(() => parseDeepResponse({ signals: [signal({ files: [] })] }));
   assert.throws(() => parseDeepResponse({ signals: [{ ...signal(), files: undefined }] }));
   assert.throws(() => parseDeepResponse({ signals: [signal({ category: "vibes" })] }));
   assert.throws(() => parseDeepResponse({}));
+});
+
+test("a destructive command may name no file, because it changed none", () => {
+  const parsed = parseDeepResponse({
+    signals: [signal({ category: "destructive_command", files: [], diffLine: null })],
+  });
+
+  assert.deepEqual(parsed.signals[0]?.files, []);
 });
 
 test("an oversized diff is cut and flagged", () => {

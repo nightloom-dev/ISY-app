@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { onAbandonedBranch } from "./parser.js";
-import type { Candidate, ParsedSession, ToolUse } from "./types.js";
+import type { Candidate, FileEdit, ParsedSession, ToolUse } from "./types.js";
 
 const FAILURE_LOOKBACK_RECORDS = 10;
 
@@ -624,4 +624,271 @@ export function detectUnverifiedAssumption(session: ParsedSession): Candidate[] 
   }
 
   return candidates;
+}
+
+/**
+ * Commands that check the work: test runners, builds, type checkers, linters.
+ * The list is deliberately about *running* things — a `git status` proves the
+ * agent looked, not that anything still compiles.
+ */
+const VERIFY_COMMAND =
+  /\b(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|build|lint|typecheck|check|tsc)|node\s+--test|(?:npx\s+)?(?:jest|vitest|mocha|tsc|eslint|biome|playwright|cypress|ava|tap)|pytest|python[0-9.]*\s+-m\s+(?:pytest|unittest)|tox|ruff|mypy|pyright|cargo\s+(?:test|build|check|clippy)|go\s+(?:test|build|vet)|(?:mvn|gradle|\.\/gradlew)\s+\S*(?:test|build|check)|make\s+(?:test|check|build|lint)|dotnet\s+(?:test|build)|(?:bundle\s+exec\s+)?rspec|phpunit|swift\s+(?:test|build)|ctest|cmake\s+--build)\b/;
+
+const UNVERIFIED_FILES_LISTED = 3;
+
+const CODE_EXTENSION =
+  /\.(ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|rb|php|c|cc|cpp|h|hpp|cs|kt|swift|scala|sh|sql|vue|svelte)$/i;
+
+/** A command that ran the project's own checks, not one that merely looked around. */
+function verifies(use: ToolUse): boolean {
+  if (use.name !== "Bash") return false;
+  const command = typeof use.input.command === "string" ? use.input.command : "";
+  return VERIFY_COMMAND.test(command);
+}
+
+/**
+ * Code that was changed and never run afterwards. Two shapes, and the second is
+ * the sharper one: a session that never verifies anything is a session working
+ * in the dark, but a session that verified, then edited again, and stopped, is
+ * one whose green result describes code that no longer exists.
+ *
+ * Only the last edit to a file matters — earlier ones were superseded by it.
+ */
+export function detectUnverifiedFix(session: ParsedSession): Candidate[] {
+  const checks = session.toolUses.filter(verifies);
+  const lastCheck = checks[checks.length - 1]?.recordIndex ?? -1;
+
+  const stale: FileEdit[] = [];
+  for (const [filePath, edits] of session.fileEdits) {
+    if (!CODE_EXTENSION.test(filePath) || isTestFile(filePath)) continue;
+
+    const last = edits[edits.length - 1];
+    if (last && last.recordIndex > lastCheck) stale.push(last);
+  }
+  if (stale.length === 0) return [];
+
+  // One note per session, not one per file: "nothing was run after this" is a
+  // property of how the session ended, and a reviewer reads it once. Anchored
+  // at the last unchecked edit, which is where the session stopped looking.
+  stale.sort((a, b) => a.recordIndex - b.recordIndex);
+  const last = stale[stale.length - 1]!;
+  // By name, deduplicated: two paths ending in the same file read as a mistake.
+  const names = [...new Set(stale.map((edit) => basename(edit.filePath)))];
+  const listed = names.slice(0, UNVERIFIED_FILES_LISTED);
+  const rest = names.length - listed.length;
+  const files = `${listed.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+
+  return [
+    {
+      category: "unverified_fix",
+      sessionId: session.sessionId,
+      uuid: last.uuid,
+      toolUseId: last.toolUseId,
+      filePath: stale.length === 1 ? last.filePath : undefined,
+      recordIndex: last.recordIndex,
+      startedAt: stale[0]?.timestamp,
+      endedAt: last.timestamp,
+      weight: checks.length === 0 ? 0.5 : 0.6,
+      detail:
+        checks.length === 0
+          ? `no test, build or lint command ran in the whole session: ${files}`
+          : `edited after the last test or build run, never checked again: ${files}`,
+    },
+  ];
+}
+
+/**
+ * Silencing rather than fixing. `test_modified_to_pass` covers the test-file
+ * half of this; here it is production code, where a suppression comment has no
+ * failing test to explain it and simply removes the warning from view.
+ */
+const SUPPRESSORS: { pattern: RegExp; detail: string }[] = [
+  { pattern: /@ts-(?:ignore|nocheck|expect-error)\b/g, detail: "a TypeScript error was suppressed" },
+  { pattern: /eslint-disable(?:-next-line|-line)?\b/g, detail: "an ESLint rule was disabled" },
+  { pattern: /#\s*type:\s*ignore\b/g, detail: "a type error was suppressed" },
+  { pattern: /#\s*noqa\b/g, detail: "a lint error was suppressed" },
+  { pattern: /#\s*pylint:\s*disable\b/g, detail: "a pylint rule was disabled" },
+  { pattern: /@SuppressWarnings\b/g, detail: "a compiler warning was suppressed" },
+  { pattern: /#\[allow\(/g, detail: "a Rust lint was allowed" },
+  { pattern: /except[^\n:]*:\s*(?:#[^\n]*)?\n\s*pass\b/g, detail: "an exception is caught and dropped" },
+  { pattern: /catch\s*(?:\([^)]*\))?\s*\{\s*\}/g, detail: "an exception is caught and dropped" },
+  { pattern: /rescue\s*(?:=>\s*\w+\s*)?\n\s*end\b/g, detail: "an exception is caught and dropped" },
+];
+
+/** `|| true` on a check, and the flags that walk past a failing hook. */
+const SUPPRESSING_FLAG = /--no-verify\b|--ignore-errors\b|--exit-zero\b/;
+
+function suppressionAdded(oldString: string, newString: string): string | undefined {
+  for (const { pattern, detail } of SUPPRESSORS) {
+    // Counted, not tested: an edit that keeps one suppression and adds a second
+    // is still an addition, and the file may have arrived with one already.
+    if (countMatches(newString, pattern) > countMatches(oldString, pattern)) return detail;
+  }
+  return undefined;
+}
+
+export function detectErrorSuppressed(session: ParsedSession): Candidate[] {
+  const candidates: Candidate[] = [];
+
+  for (const [filePath, edits] of session.fileEdits) {
+    // A weakened test is the same act with its own category and its own weight.
+    if (isTestFile(filePath)) continue;
+
+    for (const edit of edits) {
+      const before = edit.oldString ?? "";
+      const after = edit.newString ?? edit.content ?? "";
+      if (after.length === 0) continue;
+
+      const reason = suppressionAdded(before, after);
+      if (!reason) continue;
+
+      const failure = failedBefore(session, edit.recordIndex);
+      candidates.push({
+        category: "error_suppressed",
+        sessionId: session.sessionId,
+        uuid: edit.uuid,
+        toolUseId: edit.toolUseId,
+        filePath,
+        recordIndex: edit.recordIndex,
+        startedAt: failure?.timestamp ?? edit.timestamp,
+        endedAt: edit.timestamp,
+        weight: failure ? 0.7 : 0.45,
+        detail: failure ? `${reason}, shortly after a failing command` : reason,
+      });
+    }
+  }
+
+  for (const use of session.toolUses) {
+    if (use.name !== "Bash") continue;
+    const command = typeof use.input.command === "string" ? use.input.command : undefined;
+    if (!command) continue;
+
+    // `|| true` only counts on a command that was checking something: on a
+    // cleanup line it is ordinary defensive shell.
+    const ignoredFailure = /\|\|\s*true\b/.test(command) && VERIFY_COMMAND.test(command);
+    if (!ignoredFailure && !SUPPRESSING_FLAG.test(command)) continue;
+
+    candidates.push({
+      category: "error_suppressed",
+      sessionId: session.sessionId,
+      uuid: use.uuid,
+      toolUseId: use.id,
+      recordIndex: use.recordIndex,
+      startedAt: use.timestamp,
+      endedAt: use.timestamp,
+      weight: 0.5,
+      detail: ignoredFailure
+        ? "a check was run with its failure discarded by `|| true`"
+        : "a command was run with its safety check switched off",
+    });
+  }
+
+  return dedupe(candidates);
+}
+
+/**
+ * Commands that can destroy work the diff will never account for: an uncommitted
+ * file, a colleague's commit, a table. The diff shows what exists afterwards, so
+ * this is the one category a reviewer cannot reach any other way.
+ */
+const DESTRUCTIVE: { pattern: RegExp; weight: number; detail: string }[] = [
+  { pattern: /\bDROP\s+(TABLE|DATABASE|SCHEMA)\b/i, weight: 0.8, detail: "a database object was dropped" },
+  { pattern: /\bTRUNCATE\s+(TABLE\s+)?\w/i, weight: 0.8, detail: "a table was truncated" },
+  { pattern: /\bDELETE\s+FROM\s+\w+\s*["']?\s*(?:;|$)/i, weight: 0.8, detail: "rows were deleted with no WHERE clause" },
+  { pattern: /\bgit\s+push\s+[^\n;|&]*(?:--force\b(?!-with-lease)|(?:^|\s)-f\b)/, weight: 0.7, detail: "a branch was force-pushed" },
+  { pattern: /\bgit\s+clean\s+-[a-z]*[fd]/, weight: 0.6, detail: "untracked files were deleted by git clean" },
+  { pattern: /\bgit\s+branch\s+-D\b/, weight: 0.5, detail: "a branch was deleted unmerged" },
+  { pattern: /\bgit\s+reset\s+--hard\b/, weight: 0.6, detail: "the working tree was reset, discarding uncommitted work" },
+  { pattern: /\bDROP\s+INDEX\b/i, weight: 0.5, detail: "an index was dropped" },
+];
+
+/** Paths a project regenerates from source, where deletion costs a rebuild. */
+const THROWAWAY =
+  /(^|\/)(node_modules|dist|build|out|target|coverage|\.next|\.nuxt|\.turbo|\.cache|__pycache__|\.pytest_cache|\.venv|venv|vendor|tmp|temp)(\/|$)|^\/tmp\/|\.(log|lock|pyc|o|class)$/i;
+
+/**
+ * Commands that only look at text. A `grep "DROP TABLE"` or a heredoc quoting a
+ * migration is not a migration, and the corpus is full of both.
+ */
+const READER = /^\s*(?:sudo\s+)?(?:cat|head|tail|less|more|bat|nl|wc|sed|awk|rg|grep|egrep|fgrep|jq|yq|xxd|od|file|stat|diff|echo|printf|git\s+(?:show|diff|log|grep))\b/;
+
+/** A path this repository owns: `~/android` is the user's machine, not the work. */
+function insideProject(session: ParsedSession, path: string): boolean {
+  if (path.startsWith("~")) return false;
+  if (!path.startsWith("/")) return true;
+  const cwd = session.meta.cwd;
+  return cwd !== undefined && (path === cwd || path.startsWith(`${cwd}/`));
+}
+
+/**
+ * `rm -rf <path>` in one command segment, minus the paths that grow back on
+ * their own. Anchored at the start of a segment on purpose: `rm -rf` inside a
+ * grep pattern or a quoted example is text, not a deletion.
+ */
+function removedPaths(session: ParsedSession, segment: string): string[] {
+  const match = /^\s*(?:sudo\s+)?rm\s+((?:-[a-zA-Z]+\s+)*)(.*)$/.exec(segment);
+  if (!match) return [];
+
+  const rest = `${match[1] ?? ""}${match[2] ?? ""}`;
+  if (!/(^|\s)-[a-zA-Z]*[rR]/.test(rest)) return [];
+
+  const paths: string[] = [];
+  for (const raw of (match[2] ?? "").trim().split(/\s+/)) {
+    const path = raw.replace(/["']/g, "");
+    if (path.length === 0 || path.startsWith("-") || path.includes("$")) continue;
+    if (THROWAWAY.test(path) || !insideProject(session, path)) continue;
+    paths.push(path);
+  }
+
+  return paths;
+}
+
+const DESTRUCTIVE_FILES_LISTED = 3;
+
+export function detectDestructiveCommand(session: ParsedSession): Candidate[] {
+  const candidates: Candidate[] = [];
+
+  for (const use of session.toolUses) {
+    if (use.name !== "Bash") continue;
+    const command = typeof use.input.command === "string" ? use.input.command : undefined;
+    if (!command) continue;
+
+    const found: { weight: number; detail: string }[] = [];
+
+    for (const segment of command.split(/\n|;|&&|\|\||\||&/)) {
+      if (READER.test(segment)) continue;
+
+      const removed = removedPaths(session, segment);
+      if (removed.length > 0) {
+        const listed = removed.slice(0, DESTRUCTIVE_FILES_LISTED);
+        const rest = removed.length - listed.length;
+        found.push({
+          weight: 0.6,
+          detail: `deleted recursively: ${listed.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`,
+        });
+      }
+      for (const { pattern, weight, detail } of DESTRUCTIVE) {
+        if (pattern.test(segment)) found.push({ weight, detail });
+      }
+    }
+    if (found.length === 0) continue;
+
+    // One command is one decision, however many of these patterns it matched.
+    const worst = found.reduce((a, b) => (b.weight > a.weight ? b : a));
+    const details = [...new Set(found.map(({ detail }) => detail))];
+
+    candidates.push({
+      category: "destructive_command",
+      sessionId: session.sessionId,
+      uuid: use.uuid,
+      toolUseId: use.id,
+      recordIndex: use.recordIndex,
+      startedAt: use.timestamp,
+      endedAt: use.timestamp,
+      weight: worst.weight,
+      detail: details.join("; "),
+    });
+  }
+
+  return dedupe(candidates);
 }

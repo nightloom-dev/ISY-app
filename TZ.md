@@ -386,6 +386,10 @@ Rate limit на `POST /api/v1/sessions` — 60 запросов в час на �
 | `known_gap` | Агент зафиксировал в рассуждениях, что не покрыл сценарий | Нет |
 | `test_modified_to_pass` | Правка теста, снижающая строгость, ради зелёного CI | Есть |
 | `external_dependency` | Добавлена новая библиотека или пакет | Есть |
+| `unverified_fix` | Код изменён и после этого ни разу не запущен: ни теста, ни сборки, ни линтера | Есть |
+| `error_suppressed` | Ошибку или предупреждение заглушили вместо починки: комментарий-подавитель, пустой `catch`, проверка с отброшенным результатом | Есть |
+| `destructive_command` | Команда, способная уничтожить то, чего диф не покажет: незакоммиченный файл, чужой коммит, таблица | Есть |
+| `user_correction_ignored` | Разработчик поправил агента, финальное состояние правку не отражает | Нет |
 
 ### 7.2 Стадия 0 — длина и эвристики
 
@@ -583,6 +587,10 @@ categories:                # какие категории учитывать
   - known_gap
   - test_modified_to_pass
   - external_dependency
+  - unverified_fix
+  - error_suppressed
+  - destructive_command
+  - user_correction_ignored
 
 thresholds:
   publish_confidence: 0.7

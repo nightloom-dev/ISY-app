@@ -9,6 +9,12 @@
       "recordIndex": 24,
       "weight": 0.35,
       "detail": "file was edited without ever being read or searched in this session"
+    },
+    {
+      "category": "unverified_fix",
+      "recordIndex": 34,
+      "weight": 0.5,
+      "detail": "no test, build or lint command ran in the whole session: pricing.ts, checkout.ts"
     }
   ]
 }

@@ -1,8 +1,11 @@
 import {
   detectAbandonedApproach,
+  detectDestructiveCommand,
+  detectErrorSuppressed,
   detectExternalDependency,
   detectTestModifiedToPass,
   detectUnverifiedAssumption,
+  detectUnverifiedFix,
 } from "./detectors.js";
 import type { Candidate, ParsedSession, SignalCategory } from "./types.js";
 
@@ -46,11 +49,20 @@ export function runStage0(session: ParsedSession): Stage0Result {
     };
   }
 
+  const abandoned = detectAbandonedApproach(session);
+  // A `git reset --hard` that threw away this session's own edits is already
+  // reported as an abandoned approach. Saying it twice, under two headings, is
+  // one command and two notes for the reviewer to reconcile.
+  const alreadyReported = new Set(abandoned.map((candidate) => candidate.toolUseId));
+
   const candidates = [
-    ...detectAbandonedApproach(session),
+    ...abandoned,
     ...detectTestModifiedToPass(session),
     ...detectExternalDependency(session),
     ...detectUnverifiedAssumption(session),
+    ...detectUnverifiedFix(session),
+    ...detectErrorSuppressed(session),
+    ...detectDestructiveCommand(session).filter((c) => !alreadyReported.has(c.toolUseId)),
   ].sort(order);
 
   return {

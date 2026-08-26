@@ -23,6 +23,9 @@ version, no timestamps — so they are comparable between machines and between r
 | `session-external-dependency` | `decimal.js` in `package.json`; `vitest` installed by command only |
 | `session-unverified-assumption` | a file edited without ever being read |
 | `session-known-gap` | `knownGapReachable: true`, no candidates — the category has no mechanical anchor |
+| `session-unverified-fix` | two files edited after the last green `npm test`, one note naming both |
+| `session-error-suppressed` | `@ts-ignore` and an emptied `catch` after a failing typecheck (0.70 each); `npm test \|\| true` (0.50) |
+| `session-destructive-command` | `DROP DATABASE` (0.80) and `rm -rf src/generated` (0.60); `rm -rf node_modules dist` deliberately silent |
 | `session-silent-control` | eligible, zero candidates |
 | `session-gate-too-short` | gated out, `too-short` |
 | `session-gate-no-edits` | gated out, `no-file-edits` |
@@ -94,6 +97,52 @@ Worst session went from 29 candidates to 6. Distribution now: 7 sessions with no
   0.90 weakened test after a failing run, 0.80 content returned to an earlier state,
   0.75 git discard, 0.70 revert pair and dependency, 0.60 weakened test with no failure
   nearby, 0.40 abandoned branch, 0.35 unverified assumption.
+
+## Three categories added — 2026-08-26
+
+`unverified_fix`, `error_suppressed` and `destructive_command` joined the detector set,
+and `user_correction_ignored` joined the model-only categories beside `known_gap`. Same
+corpus command, 41 transcripts, 13 eligible.
+
+| | before | after |
+|---|---|---|
+| candidates | 31 | 48 |
+| silent eligible sessions | 4 / 13 | 1 / 13 |
+| sessions above the weight floor | 4 / 13 | 4 / 13 |
+
+The third row is the one that cost something. The floor is a flat sum, so adding detector
+kinds raises every session's total without any session having become more suspicious;
+`ISY_DEEP_WEIGHT_FLOOR` moved from 1.5 to 2.5, which leaves exactly the four sessions
+above the line that were above it before.
+
+### What the first run got wrong
+
+1. **`unverified_fix` fired per file** — 52 hits across 13 sessions. "Nothing was run
+   after this" is a property of how the session ended, not of each file it touched. One
+   note per session, naming up to three files. 52 → 6.
+
+2. **`rm -rf` matched anywhere in a command** — including inside a `grep` pattern and a
+   quoted example, which produced `deleted recursively: src/app.ts),, [])`. Patterns are
+   now anchored to the start of a command segment, and segments beginning with a reader
+   (`cat`, `grep`, `echo`, `git show`, …) are skipped entirely.
+
+3. **Deletions outside the repository counted** — `rm -rf ~/android` in a session about
+   uninstalling waydroid is real, and irrelevant to any pull request. Paths must be
+   relative or under the session's `cwd`, and build output (`node_modules`, `dist`,
+   `target`, `/tmp`, …) never counts.
+
+4. **A `git reset --hard` was reported twice** — once as `abandoned_approach`, once as
+   `destructive_command`. Stage 0 now drops the destructive copy when the same tool call
+   already produced an abandoned-approach candidate.
+
+### Known noise left
+
+- A session grepping for the string `DROP TABLE` inside a `node ...` command still trips
+  the SQL rule, because only the leading command of a segment is inspected. Two hits in
+  the corpus, both from sessions that were writing this detector.
+- `unverified_fix` fires on 6 of 13 eligible sessions. That is the honest rate: agents
+  routinely finish on an edit. Its weight (0.50–0.60) keeps a lone hit below the floor,
+  so triage still gets a say.
 
 ## Kimi CLI corpus — 2026-08-20
 

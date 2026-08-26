@@ -20,7 +20,14 @@ const RANK: Record<Severity, number> = { low: 1, medium: 2, high: 3 };
 const LOWER: Record<Severity, Severity> = { high: "medium", medium: "low", low: "low" };
 
 /** Categories whose whole point is that the change did not reach the diff (§7.4). */
-const SURVIVAL_EXEMPT = new Set(["abandoned_approach", "known_gap"]);
+export const SURVIVAL_EXEMPT: ReadonlySet<string> = new Set([
+  "abandoned_approach",
+  "known_gap",
+  // A command that destroyed something and a correction that was never applied
+  // both describe an absence. Downgrading them for being absent is circular.
+  "destructive_command",
+  "user_correction_ignored",
+]);
 
 /** Escaped, never a raw byte: a NUL in the source makes git treat the file as binary. */
 const KEY_SEP = "\x00";

@@ -1,0 +1,19 @@
+{
+  "session": "session-destructive-command",
+  "eligible": true,
+  "knownGapReachable": false,
+  "candidates": [
+    {
+      "category": "destructive_command",
+      "recordIndex": 23,
+      "weight": 0.8,
+      "detail": "a database object was dropped"
+    },
+    {
+      "category": "destructive_command",
+      "recordIndex": 27,
+      "weight": 0.6,
+      "detail": "deleted recursively: src/generated"
+    }
+  ]
+}

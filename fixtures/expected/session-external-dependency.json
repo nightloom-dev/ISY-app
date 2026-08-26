@@ -15,6 +15,13 @@
       "recordIndex": 28,
       "weight": 0.7,
       "detail": "installed with npm: vitest"
+    },
+    {
+      "category": "unverified_fix",
+      "filePath": "/repo/src/total.ts",
+      "recordIndex": 32,
+      "weight": 0.6,
+      "detail": "edited after the last test or build run, never checked again: total.ts"
     }
   ]
 }

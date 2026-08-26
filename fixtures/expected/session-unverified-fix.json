@@ -1,0 +1,20 @@
+{
+  "session": "session-unverified-fix",
+  "eligible": true,
+  "knownGapReachable": false,
+  "candidates": [
+    {
+      "category": "unverified_assumption",
+      "filePath": "/repo/src/client.ts",
+      "recordIndex": 28,
+      "weight": 0.35,
+      "detail": "file was edited without ever being read or searched in this session"
+    },
+    {
+      "category": "unverified_fix",
+      "recordIndex": 28,
+      "weight": 0.6,
+      "detail": "edited after the last test or build run, never checked again: retry.ts, client.ts"
+    }
+  ]
+}

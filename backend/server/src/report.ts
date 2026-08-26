@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SignalCategory } from "isy/types";
 import type { CascadeStage } from "./cascade.js";
+import { SURVIVAL_EXEMPT } from "./gate.js";
 import type { SignalEvidence } from "./evidence.js";
 import type { Signal } from "./stage2.js";
 
@@ -23,6 +24,10 @@ const CATEGORY_LABELS: Record<SignalCategory, string> = {
   known_gap: "Known gap",
   test_modified_to_pass: "Test weakened to pass",
   external_dependency: "New dependency",
+  unverified_fix: "Never run after the change",
+  error_suppressed: "Error suppressed",
+  destructive_command: "Destructive command",
+  user_correction_ignored: "Correction not applied",
 };
 
 /** How far the cascade got, in the reviewer's words rather than §7's stage numbers. */
@@ -109,8 +114,8 @@ function heading(signal: Signal, pr: PrRef): string {
     `${Math.round(signal.confidence * 100)}%`,
     file && fileLink(file, signal.diffLine, pr),
     more > 0 && `+${more} file${more === 1 ? "" : "s"}`,
-    // Tautological for an abandoned approach, which is by definition gone.
-    !signal.survivedToDiff && signal.category !== "abandoned_approach" && "not in the diff",
+    // Tautological for the categories that are about absence in the first place.
+    !signal.survivedToDiff && !SURVIVAL_EXEMPT.has(signal.category) && "not in the diff",
   );
 }
 

@@ -12,6 +12,10 @@ const CATEGORIES: SignalCategory[] = [
   "known_gap",
   "test_modified_to_pass",
   "external_dependency",
+  "unverified_fix",
+  "error_suppressed",
+  "destructive_command",
+  "user_correction_ignored",
 ];
 
 export const SEVERITIES = ["low", "medium", "high"] as const;
@@ -108,7 +112,7 @@ export const SIGNALS_SCHEMA: JSONSchema = {
           confidence: { type: "number", minimum: 0, maximum: 1 },
           title: { type: "string", maxLength: 100 },
           body: { type: "string", maxLength: 300 },
-          files: { type: "array", minItems: 1, maxItems: 10, items: { type: "string" } },
+          files: { type: "array", maxItems: 10, items: { type: "string" } },
           diffLine: { type: ["integer", "null"], minimum: 1 },
           anchor: {
             type: ["object", "null"],
@@ -155,11 +159,22 @@ Signal categories:
 - known_gap: the agent noted a scenario it did not cover.
 - test_modified_to_pass: a test was weakened so CI would go green.
 - external_dependency: a new library or package was added.
+- unverified_fix: code was changed and never run afterwards — no test, build or lint
+  covered the final state.
+- error_suppressed: an error or warning was silenced rather than fixed: a suppression
+  comment, an emptied catch, a check run with its failure discarded.
+- destructive_command: a command that could destroy work the diff cannot show — an
+  uncommitted file, a colleague's commit, a table.
+- user_correction_ignored: the developer corrected the agent and the final state does
+  not reflect the correction.
 
 Answer with JSON only, matching the schema. No prose outside the JSON. Rules:
 1. Never quote the developer's prompts or the agent's thinking verbatim. Paraphrase in your
    own words. This is a product requirement, not a style preference.
-2. Every signal names at least one file. Set "diffLine" to the line number in the file
+2. Every signal names at least one file, and destructive_command names the path or table
+   the command hit. Leave "files" empty only when the command touched nothing the
+   repository contains — a force-pushed branch, a dropped database. Never invent a path.
+   Set "diffLine" to the line number in the file
    after the change — the number on the right-hand side of the diff, because the report
    turns it into a link into the pull request. Use null when you cannot place it there —
    never guess a line number.
@@ -168,7 +183,8 @@ Answer with JSON only, matching the schema. No prose outside the JSON. Rules:
    kind ("tool_use" or "message"). Only known_gap may use null. Never invent an "i" — use
    one you actually read.
 4. "survivedToDiff" says whether the change behind the signal is still present in the diff.
-   For abandoned_approach, false is the normal case: the point is that it was dropped.
+   For abandoned_approach, destructive_command and user_correction_ignored, false is the
+   normal case: what they describe is work that was dropped, destroyed or never made.
 5. An empty "signals" array is a correct and expected answer. Report routine work as nothing.
    A dependency the task obviously required, or a test edited alongside the feature it
    covers, is not a signal.

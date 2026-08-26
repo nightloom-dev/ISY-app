@@ -10,6 +10,10 @@ const CATEGORIES: SignalCategory[] = [
   "known_gap",
   "test_modified_to_pass",
   "external_dependency",
+  "unverified_fix",
+  "error_suppressed",
+  "destructive_command",
+  "user_correction_ignored",
 ];
 
 /**
@@ -60,6 +64,14 @@ Signal categories:
 - known_gap: the agent noted a scenario it did not cover.
 - test_modified_to_pass: a test was weakened so CI would go green.
 - external_dependency: a new library or package was added.
+- unverified_fix: code was changed and never run afterwards — no test, build or lint
+  covered the final state.
+- error_suppressed: an error or warning was silenced rather than fixed: a suppression
+  comment, an emptied catch, a check run with its failure discarded.
+- destructive_command: a command that could destroy work the diff cannot show — an
+  uncommitted file, a colleague's commit, a table.
+- user_correction_ignored: the developer corrected the agent and the final state does
+  not reflect the correction.
 
 Answer with JSON only, matching the schema. Rules:
 1. You are deciding what to spend, not what to publish. A separate gate in code, which

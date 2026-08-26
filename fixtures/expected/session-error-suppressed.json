@@ -1,0 +1,34 @@
+{
+  "session": "session-error-suppressed",
+  "eligible": true,
+  "knownGapReachable": false,
+  "candidates": [
+    {
+      "category": "error_suppressed",
+      "filePath": "/repo/src/payments.ts",
+      "recordIndex": 23,
+      "weight": 0.7,
+      "detail": "a TypeScript error was suppressed, shortly after a failing command"
+    },
+    {
+      "category": "error_suppressed",
+      "filePath": "/repo/src/webhook.ts",
+      "recordIndex": 27,
+      "weight": 0.7,
+      "detail": "an exception is caught and dropped, shortly after a failing command"
+    },
+    {
+      "category": "unverified_assumption",
+      "filePath": "/repo/src/webhook.ts",
+      "recordIndex": 27,
+      "weight": 0.35,
+      "detail": "file was edited without ever being read or searched in this session"
+    },
+    {
+      "category": "error_suppressed",
+      "recordIndex": 29,
+      "weight": 0.5,
+      "detail": "a check was run with its failure discarded by `|| true`"
+    }
+  ]
+}
