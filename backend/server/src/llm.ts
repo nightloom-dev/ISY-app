@@ -26,12 +26,11 @@ export interface LlmProvider {
 }
 
 /**
- * Temporary development endpoint: the OpenCode Zen gateway, which already has a
- * balance on it. It speaks the OpenAI chat-completions protocol, same as
- * DeepSeek does, so only the URL changes when the pilot moves to DeepSeek
- * directly.
+ * No default endpoint on purpose. Model ids belong to whichever gateway
+ * `ISY_LLM_URL` names, so a wrong-but-plausible default answers a valid request
+ * with "Model <id> is not supported" and the misconfiguration reads as a model
+ * problem. Missing config fails loudly instead, like `DEEPSEEK_API_KEY` does.
  */
-const DEFAULT_URL = "https://opencode.ai/zen/go/v1/chat/completions";
 const DEFAULT_TIMEOUT_MS = 120_000;
 
 /**
@@ -54,7 +53,8 @@ export function costUsd(model: string, tokensIn: number, tokensOut: number): num
 
 interface ChatCompletion {
   choices?: { message?: { content?: string } }[];
-  usage?: { prompt_tokens?: number; completion_tokens?: number };
+  /** `cost` is an OpenRouter extension; DeepSeek and the Zen gateway omit it. */
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
 }
 
 /** Models answer with a fenced block often enough to be worth undoing here. */
@@ -78,7 +78,14 @@ export function parseCompletion(body: ChatCompletion, model: string): LlmRespons
 
   const tokensIn = body.usage?.prompt_tokens ?? 0;
   const tokensOut = body.usage?.completion_tokens ?? 0;
-  return { json, tokensIn, tokensOut, costUsd: costUsd(model, tokensIn, tokensOut) };
+  // A gateway that bills the call knows the price better than the table below.
+  const billed = body.usage?.cost;
+  return {
+    json,
+    tokensIn,
+    tokensOut,
+    costUsd: typeof billed === "number" ? billed : costUsd(model, tokensIn, tokensOut),
+  };
 }
 
 /**
@@ -149,7 +156,8 @@ export function deepseekProvider(): LlmProvider {
       const apiKey = process.env.DEEPSEEK_API_KEY;
       if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not set");
 
-      const url = process.env.ISY_LLM_URL ?? DEFAULT_URL;
+      const url = process.env.ISY_LLM_URL;
+      if (!url) throw new Error("ISY_LLM_URL is not set");
       const timeout = Number(process.env.ISY_LLM_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS);
 
       const send = async (format: ResponseFormat): Promise<Response> =>
