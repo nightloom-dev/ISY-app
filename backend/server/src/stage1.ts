@@ -27,7 +27,6 @@ export const MAX_THINKING_CHARS = 40_000;
 export const MAX_THINKING_BLOCK_CHARS = 2_000;
 export const MAX_TOOLS_PER_SESSION = 300;
 export const MAX_CANDIDATES_PER_SESSION = 100;
-const TRIAGE_MAX_TOKENS = 600;
 
 export interface TriageResponse {
   worth_deep_analysis: boolean;
@@ -226,7 +225,6 @@ export async function runStage1(
     system: TRIAGE_SYSTEM_PROMPT,
     user: JSON.stringify(input),
     responseSchema: TRIAGE_SCHEMA,
-    maxTokens: TRIAGE_MAX_TOKENS,
     schemaName: "isy_triage",
   });
 

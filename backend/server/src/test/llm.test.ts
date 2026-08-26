@@ -294,3 +294,37 @@ test("a failure that is not about the format is raised, not stepped down", async
     resetNegotiatedFormat();
   }
 });
+
+test("no cap is sent when the caller asks for none, so nothing truncates the answer", async () => {
+  const original = globalThis.fetch;
+  let body: Record<string, unknown> | undefined;
+
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: '{"ok":true}' } }],
+        usage: { prompt_tokens: 10, completion_tokens: 2 },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  process.env.DEEPSEEK_API_KEY = "test-key";
+  process.env.ISY_LLM_URL = "https://example.test/v1/chat/completions";
+
+  try {
+    await deepseekProvider().complete({
+      model: "deepseek-v4-pro",
+      system: "system",
+      user: "user",
+      responseSchema: { type: "object" },
+    });
+  } finally {
+    globalThis.fetch = original;
+    delete process.env.ISY_LLM_URL;
+    resetNegotiatedFormat();
+  }
+
+  assert.ok(body && !("max_tokens" in body), "max_tokens must be absent, not zero or null");
+});

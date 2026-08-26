@@ -21,7 +21,6 @@ const CATEGORIES: SignalCategory[] = [
 export const SEVERITIES = ["low", "medium", "high"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
-const DEEP_MAX_TOKENS = 4000;
 const MAX_SIGNALS_FROM_MODEL = 20;
 
 /**
@@ -630,7 +629,6 @@ export async function runStage2(
     // Field by field, not the whole object: `uuids` is the lookup table and stays here.
     user: JSON.stringify({ triage: input.triage, diff: input.diff, sessions: input.sessions }),
     responseSchema: SIGNALS_SCHEMA,
-    maxTokens: DEEP_MAX_TOKENS,
     schemaName: "isy_signals",
   });
 

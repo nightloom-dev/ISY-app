@@ -9,7 +9,12 @@ export interface LlmRequest {
   system: string;
   user: string;
   responseSchema: JSONSchema;
-  maxTokens: number;
+  /**
+   * Cap on what the model may write back. Omitted by default: the stages ask
+   * for a small JSON object and a cap only ever truncates it mid-string, which
+   * costs the whole call. Set it per request if a provider needs one.
+   */
+  maxTokens?: number;
   /** Names the schema for the provider and shows up in logs. */
   schemaName?: string;
 }
@@ -161,7 +166,7 @@ export function deepseekProvider(): LlmProvider {
           },
           body: JSON.stringify({
             model: req.model,
-            max_tokens: req.maxTokens,
+            ...(req.maxTokens === undefined ? {} : { max_tokens: req.maxTokens }),
             // Triage is a judgement call, not a creative task (§7.3).
             temperature: 0,
             messages: [
