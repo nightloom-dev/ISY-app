@@ -209,7 +209,10 @@ export interface DeepDiff {
 }
 
 /** A stage 0 candidate as the model sees it: pointing at `i`, not at a uuid. */
-export interface DeepCandidate extends Pick<Candidate, "category" | "filePath" | "weight" | "detail"> {
+export interface DeepCandidate extends Pick<
+  Candidate,
+  "category" | "filePath" | "weight" | "detail"
+> {
   /** Absent when the candidate's record did not survive the trim. */
   i?: number;
 }
@@ -242,9 +245,15 @@ export interface DeepInputSource {
 }
 
 /** Keeps the end of a session: the later work is the work the diff came from. */
-function keepTail(text: string, limit: number): { transcript: string; charsOmitted?: number } {
+function keepTail(
+  text: string,
+  limit: number,
+): { transcript: string; charsOmitted?: number } {
   if (text.length <= limit) return { transcript: text };
-  return { transcript: text.slice(text.length - limit), charsOmitted: text.length - limit };
+  return {
+    transcript: text.slice(text.length - limit),
+    charsOmitted: text.length - limit,
+  };
 }
 
 /**
@@ -336,7 +345,11 @@ function resultText(content: unknown): string {
   if (!Array.isArray(content)) return "";
   return content
     .map((part) =>
-      typeof part === "string" ? part : isObject(part) && typeof part.text === "string" ? part.text : "",
+      typeof part === "string"
+        ? part
+        : isObject(part) && typeof part.text === "string"
+          ? part.text
+          : "",
     )
     .filter((part) => part.length > 0)
     .join("\n");
@@ -374,11 +387,14 @@ function compressResult(
   block: Record<string, unknown>,
   tool: string | undefined,
 ): unknown {
-  const detail = isObject(record.toolUseResult) ? record.toolUseResult : undefined;
+  const detail = isObject(record.toolUseResult)
+    ? record.toolUseResult
+    : undefined;
   const text = resultText(block.content);
 
   if (block.is_error === true) {
-    const fallback = typeof record.toolUseResult === "string" ? record.toolUseResult : "";
+    const fallback =
+      typeof record.toolUseResult === "string" ? record.toolUseResult : "";
     return { tool, isError: true, output: text || fallback };
   }
 
@@ -407,11 +423,24 @@ function compressResult(
     case "MultiEdit":
     case "NotebookEdit": {
       const patch = renderPatch(detail?.structuredPatch);
-      if (!patch) return { tool: "Edit", file: detail?.filePath, output: clip(text, CLIP_OTHER) };
-      return { tool: "Edit", file: detail?.filePath, patch: clip(patch, CLIP_PATCH) };
+      if (!patch)
+        return {
+          tool: "Edit",
+          file: detail?.filePath,
+          output: clip(text, CLIP_OTHER),
+        };
+      return {
+        tool: "Edit",
+        file: detail?.filePath,
+        patch: clip(patch, CLIP_PATCH),
+      };
     }
     case "Read": {
-      return { tool: "Read", file: path, lines: file?.totalLines ?? file?.numLines ?? lineCount(text) };
+      return {
+        tool: "Read",
+        file: path,
+        lines: file?.totalLines ?? file?.numLines ?? lineCount(text),
+      };
     }
     case "Bash": {
       const stdout = typeof detail?.stdout === "string" ? detail.stdout : text;
@@ -433,7 +462,10 @@ function compressResult(
  * whose result came back with a structured patch, so the before and after text
  * is dropped here rather than sent twice.
  */
-function compressUse(block: Record<string, unknown>, patched: ReadonlySet<string>): void {
+function compressUse(
+  block: Record<string, unknown>,
+  patched: ReadonlySet<string>,
+): void {
   delete block.caller;
 
   const input = isObject(block.input) ? block.input : undefined;
@@ -442,7 +474,8 @@ function compressUse(block: Record<string, unknown>, patched: ReadonlySet<string
   // The result side drops a lock file's body, so the call side has to as well —
   // a `Write` otherwise carries the whole regenerated file as `content`.
   if (typeof input.file_path === "string" && isLockfile(input.file_path)) {
-    for (const field of ["content", "old_string", "new_string", "edits"]) delete input[field];
+    for (const field of ["content", "old_string", "new_string", "edits"])
+      delete input[field];
     return;
   }
 
@@ -494,7 +527,8 @@ export function trimForModel(raw: string): TrimmedTranscript {
 
   // A transcript this filter empties is one it does not understand. Sending the
   // model nothing at all reads as a clean session, so hand over the original.
-  if (records.length === 0) return { transcript: raw, uuids: [], byUuid: new Map() };
+  if (records.length === 0)
+    return { transcript: raw, uuids: [], byUuid: new Map() };
 
   // A result names its call but not the tool behind it, and an edit's call comes
   // before the patch that makes it redundant — so both directions are read first.
@@ -502,13 +536,23 @@ export function trimForModel(raw: string): TrimmedTranscript {
   const patched = new Set<string>();
   for (const record of records) {
     for (const block of blocksOf(record)) {
-      if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") {
+      if (
+        block.type === "tool_use" &&
+        typeof block.id === "string" &&
+        typeof block.name === "string"
+      ) {
         tools.set(block.id, block.name);
       }
-      if (block.type === "tool_result" && typeof block.tool_use_id === "string") {
-        const detail = isObject(record.toolUseResult) ? record.toolUseResult : undefined;
+      if (
+        block.type === "tool_result" &&
+        typeof block.tool_use_id === "string"
+      ) {
+        const detail = isObject(record.toolUseResult)
+          ? record.toolUseResult
+          : undefined;
         const patch = detail?.structuredPatch;
-        if (Array.isArray(patch) && patch.length > 0) patched.add(block.tool_use_id);
+        if (Array.isArray(patch) && patch.length > 0)
+          patched.add(block.tool_use_id);
       }
     }
   }
@@ -526,7 +570,10 @@ export function trimForModel(raw: string): TrimmedTranscript {
       if (block.type === "tool_use") compressUse(block, patched);
       if (block.type === "thinking") delete block.signature;
       if (block.type === "tool_result") {
-        const tool = typeof block.tool_use_id === "string" ? tools.get(block.tool_use_id) : undefined;
+        const tool =
+          typeof block.tool_use_id === "string"
+            ? tools.get(block.tool_use_id)
+            : undefined;
         block.content = compressResult(record, block, tool);
         delete block.is_error;
       }
@@ -558,11 +605,15 @@ export function buildDeepInput(
   triage: TriageResponse,
   maxChars: number = deepMaxChars(),
 ): DeepInput {
-  const perSession = sessions.length > 0 ? Math.floor(maxChars / sessions.length) : maxChars;
+  const perSession =
+    sessions.length > 0 ? Math.floor(maxChars / sessions.length) : maxChars;
   const uuids = new Map<string, (string | undefined)[]>();
 
   return {
-    triage: { reason: triage.reason, likely_categories: triage.likely_categories },
+    triage: {
+      reason: triage.reason,
+      likely_categories: triage.likely_categories,
+    },
     diff,
     uuids,
     sessions: sessions.map((source) => {
@@ -572,13 +623,15 @@ export function buildDeepInput(
       return {
         sessionId: source.sessionId,
         ...keepTail(trimmed.transcript, perSession),
-        candidates: source.candidates.map(({ category, filePath, uuid, weight, detail }) => ({
-          category,
-          filePath,
-          weight,
-          detail,
-          i: uuid ? trimmed.byUuid.get(uuid) : undefined,
-        })),
+        candidates: source.candidates.map(
+          ({ category, filePath, uuid, weight, detail }) => ({
+            category,
+            filePath,
+            weight,
+            detail,
+            i: uuid ? trimmed.byUuid.get(uuid) : undefined,
+          }),
+        ),
       };
     }),
   };
@@ -597,7 +650,10 @@ export function resolveAnchors(
     const uuid = anchor ? uuids.get(anchor.sessionId)?.[anchor.i] : undefined;
     return {
       ...signal,
-      anchor: anchor && uuid ? { sessionId: anchor.sessionId, uuid, kind: anchor.kind } : null,
+      anchor:
+        anchor && uuid
+          ? { sessionId: anchor.sessionId, uuid, kind: anchor.kind }
+          : null,
     };
   });
 }
@@ -627,10 +683,17 @@ export async function runStage2(
     model: deepModel(),
     system: DEEP_SYSTEM_PROMPT,
     // Field by field, not the whole object: `uuids` is the lookup table and stays here.
-    user: JSON.stringify({ triage: input.triage, diff: input.diff, sessions: input.sessions }),
+    user: JSON.stringify({
+      triage: input.triage,
+      diff: input.diff,
+      sessions: input.sessions,
+    }),
     responseSchema: SIGNALS_SCHEMA,
     schemaName: "isy_signals",
   });
 
-  return { signals: resolveAnchors(parseDeepResponse(usage.json).signals, input.uuids), usage };
+  return {
+    signals: resolveAnchors(parseDeepResponse(usage.json).signals, input.uuids),
+    usage,
+  };
 }

@@ -39,6 +39,18 @@ test("parseCompletion reads the JSON body and the usage", () => {
   assert.ok(result.costUsd > 0);
 });
 
+test("parseCompletion prefers the cost the gateway billed", () => {
+  const body = completion('{"ok":true}');
+  const priced = parseCompletion(
+    { ...body, usage: { ...body.usage, cost: 0.0042 } },
+    "some-new-model",
+  );
+
+  assert.equal(priced.costUsd, 0.0042);
+  // Without one, an unpriced model still falls back to the table's zero.
+  assert.equal(parseCompletion(body, "some-new-model").costUsd, 0);
+});
+
 test("parseCompletion unwraps a fenced block", () => {
   const result = parseCompletion(
     completion('```json\n{"ok":true}\n```'),
