@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation"
 
 import { ReportView } from "@/components/report-view"
-import { SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import { NotFound, SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
 import type { ActivePR, ReportViewData } from "@/lib/isy"
 import { requestNow } from "@/lib/now"
 
@@ -20,7 +20,10 @@ export default async function ReportPage({ params }: PageProps<"/pr/[id]">) {
     report = await api<ReportViewData>(`/api/v1/reports/${encodeURIComponent(id)}`)
   } catch (error) {
     if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
-    notFound()
+    // Only a missing row is a missing page. An API that is down has to surface
+    // as an error, or every outage reads as "this report never existed".
+    if (error instanceof NotFound) notFound()
+    throw error
   }
 
   let switcherItems: ActivePR[] = []

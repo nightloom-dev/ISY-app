@@ -16,6 +16,7 @@ import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderNoSignals, renderReport, renderStarted } from "./report.js";
 import type { Signal } from "./stage2.js";
+import { randomId } from "./tokens.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
 
 const ANALYZE_PR = "analyze_pr";
@@ -109,6 +110,9 @@ async function recordAnalysis(
 ): Promise<string> {
   const analysis = await prisma.analysis.create({
     data: {
+      // The report link is the only key to this row, so the id has to be random
+      // rather than the schema's `cuid()` (`tokens.ts:randomId`).
+      id: randomId(),
       repoFullName: payload.repoFullName,
       prNumber: payload.prNumber,
       prHeadSha: payload.prHeadSha,

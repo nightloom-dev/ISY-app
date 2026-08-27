@@ -9,12 +9,19 @@ const WEBHOOK_BODY_BYTES = 1024 * 1024;
  * Whether GitHub is still talking to us, for the dashboard's system panel
  * (FRONT-BACK D9).
  *
- * ponytail: an in-process counter, so it resets on deploy and one instance
- * cannot see another's traffic. A metrics table is the upgrade; until the
- * panel is trusted for anything but a green dot, a table would be the heavier
- * half of the feature.
+ * `rejectedAt` is a timestamp rather than a count because the endpoint is
+ * public: anyone can post garbage at it, and a count would leave every user's
+ * dot on "degraded" until the next deploy. Only a rejection newer than the last
+ * accepted delivery says anything about a misconfiguration (`dashboard.ts`).
+ *
+ * ponytail: in-process, so it resets on deploy and one instance cannot see
+ * another's traffic. A metrics table is the upgrade; until the panel is trusted
+ * for anything but a green dot, a table would be the heavier half of the feature.
  */
-export const webhookHealth = { lastAt: undefined as Date | undefined, rejected: 0 };
+export const webhookHealth = {
+  lastAt: undefined as Date | undefined,
+  rejectedAt: undefined as Date | undefined,
+};
 
 export async function registerWebhookRoutes(app: FastifyInstance): Promise<void> {
   app.post("/webhooks/github", { bodyLimit: WEBHOOK_BODY_BYTES }, async (request, reply) => {
@@ -26,7 +33,7 @@ export async function registerWebhookRoutes(app: FastifyInstance): Promise<void>
       !request.rawBody ||
       !verifySignature(secret, request.rawBody, typeof signature === "string" ? signature : undefined)
     ) {
-      webhookHealth.rejected += 1;
+      webhookHealth.rejectedAt = new Date();
       return reply.code(401).send({ error: "signature does not match" });
     }
 

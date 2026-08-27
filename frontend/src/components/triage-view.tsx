@@ -13,6 +13,9 @@ import { SectionLabel } from "@/components/section-label"
 import { SystemStatus, type SystemStatusProps } from "@/components/system-status"
 import { WidePRCard } from "@/components/wide-pr-card"
 
+/** What one "Load more" pulls from the archive. */
+const HISTORY_PAGE = 20
+
 export interface TriageViewProps {
   repos: Repo[]
   active: ActivePR[]
@@ -42,16 +45,48 @@ export function TriageView({
 }: TriageViewProps) {
   const [activeRepo, setActiveRepo] = useState<string | null>(null)
   const [switcherOpen, setSwitcherOpen] = useState(false)
+  /**
+   * Pages fetched past the one the server rendered. Kept apart from the prop so
+   * the 30-second refresh can replace the first page without duplicating rows —
+   * the overlap is dropped by id below.
+   */
+  const [extra, setExtra] = useState<LogbookRow[]>([])
+  const [loading, setLoading] = useState(false)
+
+  const loaded = useMemo(() => {
+    const seen = new Set(logbook.map((row) => row.id))
+    return [...logbook, ...extra.filter((row) => !seen.has(row.id))]
+  }, [logbook, extra])
 
   const cards = useMemo(
     () => (activeRepo ? active.filter((pr) => pr.repo === activeRepo) : active),
     [active, activeRepo]
   )
   const rows = useMemo(
-    () =>
-      activeRepo ? logbook.filter((row) => row.repo === activeRepo) : logbook,
-    [logbook, activeRepo]
+    () => (activeRepo ? loaded.filter((row) => row.repo === activeRepo) : loaded),
+    [loaded, activeRepo]
   )
+
+  // The server's total counts every repository. With a filter on, the only
+  // honest count is what the filter left, or the header reads "347 closed" over
+  // three rows.
+  const total = activeRepo ? rows.length : logbookTotal
+  const canLoadMore = loaded.length < logbookTotal
+
+  const loadMore = async () => {
+    if (loading || !canLoadMore) return
+    setLoading(true)
+    try {
+      const response = await fetch(
+        `/api/v1/history?limit=${HISTORY_PAGE}&offset=${loaded.length}`
+      )
+      if (!response.ok) return
+      const page = (await response.json()) as { rows: LogbookRow[] }
+      setExtra((previous) => [...previous, ...page.rows])
+    } finally {
+      setLoading(false)
+    }
+  }
 
   return (
     <div className="flex min-h-full">
@@ -86,12 +121,13 @@ export function TriageView({
 
           {!firstRun && (
             <section id="history" className="flex flex-col gap-3">
-              <SectionLabel
-                label="History"
-                count={`${logbookTotal} closed`}
-                rule
+              <SectionLabel label="History" count={`${total} closed`} rule />
+              <Logbook
+                rows={rows}
+                total={total}
+                canLoadMore={canLoadMore}
+                onLoadMore={loadMore}
               />
-              <Logbook rows={rows} total={logbookTotal} />
             </section>
           )}
         </div>

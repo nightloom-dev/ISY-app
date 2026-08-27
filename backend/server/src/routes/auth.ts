@@ -31,7 +31,18 @@ export function webBaseUrl(): string {
   return url.replace(/\/+$/, "");
 }
 
-function oauthConfig(): OauthConfig {
+/**
+ * `web` decides which host GitHub sends the browser back to, and that decides
+ * which host the session cookie lands on. The dashboard proxies `/auth/*` to
+ * the API (`frontend/next.config.ts`), so the browser flow has to come back
+ * through the dashboard's origin — a cookie set on the API host is one the
+ * dashboard never sees, and the sign-in loops forever. The CLI flow ends on a
+ * page the API serves itself, so it keeps the API host.
+ *
+ * Both callback URLs have to be registered on the GitHub OAuth app when the two
+ * are deployed apart; on one host they are the same string.
+ */
+function oauthConfig(web = false): OauthConfig {
   const clientId = process.env.GITHUB_OAUTH_CLIENT_ID;
   const clientSecret = process.env.GITHUB_OAUTH_CLIENT_SECRET;
   const baseUrl = process.env.PUBLIC_BASE_URL;
@@ -40,10 +51,11 @@ function oauthConfig(): OauthConfig {
       "GITHUB_OAUTH_CLIENT_ID, GITHUB_OAUTH_CLIENT_SECRET and PUBLIC_BASE_URL must be set",
     );
   }
+  const host = web ? webBaseUrl() : baseUrl.replace(/\/+$/, "");
   return {
     clientId,
     clientSecret,
-    redirectUri: `${baseUrl.replace(/\/+$/, "")}/auth/github/callback`,
+    redirectUri: `${host}/auth/github/callback`,
   };
 }
 
@@ -132,8 +144,9 @@ function successPage(login: string, token: string): string {
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Querystring: { web?: string } }>("/auth/github", async (request, reply) => {
-    const config = oauthConfig();
-    const state = (request.query.web !== undefined ? WEB_STATE_PREFIX : "") + randomUUID();
+    const web = request.query.web !== undefined;
+    const config = oauthConfig(web);
+    const state = (web ? WEB_STATE_PREFIX : "") + randomUUID();
     pendingStates.issue(state);
 
     const url = new URL(AUTHORIZE_URL);
@@ -157,7 +170,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         return reply.code(400).send({ error: "state is unknown or expired, restart the sign-in" });
       }
 
-      const config = oauthConfig();
+      // `state` is what survived the round trip, so it — not the host this
+      // request happened to arrive on — says which redirect_uri was signed for.
+      const web = state.startsWith(WEB_STATE_PREFIX);
+      const config = oauthConfig(web);
       const accessToken = await exchangeCode(code, config);
       const githubUser = await fetchGithubUser(accessToken);
 
@@ -170,7 +186,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       const token = await issueToken(user.id);
       request.log.info({ userId: user.id, login: user.githubLogin }, "issued api token");
 
-      if (state.startsWith(WEB_STATE_PREFIX)) {
+      if (web) {
         // Same token as the CLI gets, kept in an HttpOnly cookie so the browser
         // never has to hold it in reachable storage.
         setSessionCookie(reply, token, config.redirectUri.startsWith("https:"));

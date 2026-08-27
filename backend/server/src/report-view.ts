@@ -366,7 +366,8 @@ export function buildReportView(source: ReportSource): ReportViewData {
   );
   const base = sessions[0]?.startedAt.getTime() ?? Date.now();
 
-  const nodes = sessions.flatMap((session) => feedNodes(session.parsed, base)).slice(0, MAX_NODES);
+  const allNodes = sessions.flatMap((session) => feedNodes(session.parsed, base));
+  const nodes = allNodes.slice(0, MAX_NODES);
   const transcript = sessions.flatMap((session) => transcriptMessages(session.parsed));
 
   // An anchor points at a record uuid; the ids above carry that uuid plus the
@@ -376,7 +377,23 @@ export function buildReportView(source: ReportSource): ReportViewData {
     const uuid = message.id.slice(0, message.id.lastIndexOf("-"));
     if (uuid && !anchorTarget.has(uuid)) anchorTarget.set(uuid, message.id);
   }
-  const timeOf = new Map(nodes.map((node) => [node.id, node.t]));
+  // A record holding only a `tool_result` has no message of its own — the result
+  // is rendered under the call that asked for it — but the model may well anchor
+  // on it, since that record is where the failure became visible. Point those at
+  // the call instead of leaving them with a dead anchor at t=0.
+  for (const session of sessions) {
+    for (const use of session.parsed.toolUses) {
+      const resultUuid = use.result?.uuid;
+      const target = use.uuid ? anchorTarget.get(use.uuid) : undefined;
+      if (resultUuid && target && !anchorTarget.has(resultUuid)) {
+        anchorTarget.set(resultUuid, target);
+      }
+    }
+  }
+  // Built from every node, not the `MAX_NODES` the feed renders: the transcript
+  // is not truncated, so an anchor past the cut still has a real time and has to
+  // sort after the nodes above it rather than at the top of the feed.
+  const timeOf = new Map(allNodes.map((node) => [node.id, node.t]));
 
   const insights: FeedItem[] = source.signals.map((signal, index) => {
     const anchorId = signal.anchor ? (anchorTarget.get(signal.anchor.uuid) ?? "") : "";

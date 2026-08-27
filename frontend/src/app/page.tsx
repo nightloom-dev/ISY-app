@@ -12,7 +12,7 @@ import type {
 } from "@/lib/isy"
 import { requestNow } from "@/lib/now"
 
-/** As many rows as the archive reveals; "Load more" pages through what is here. */
+/** The first page of the archive; "Load more" fetches the rest by offset. */
 const HISTORY_LIMIT = 100
 
 type Repo = { id: string; name: string; active: number }

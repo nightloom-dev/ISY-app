@@ -172,6 +172,48 @@ test("an insight lands on the transcript message its anchor points at", () => {
   assert.equal(report.friction.tokens, 12_000);
 });
 
+test("an anchor on a tool_result lands on the call that asked for it", () => {
+  // The model anchors where the failure became visible, which is often the
+  // result record — and a result record has no message of its own.
+  const signal = {
+    category: "error_suppressed",
+    severity: "medium",
+    confidence: 0.9,
+    title: "Test output ignored",
+    body: "The agent read the failing output and moved on.",
+    files: [],
+    diffLine: null,
+    anchor: { sessionId: "s1", uuid: "r2", kind: "message" },
+    survivedToDiff: true,
+  } as unknown as Signal;
+
+  const report = buildReportView({
+    analysisId: "an2",
+    repoFullName: "acme/api",
+    prNumber: 42,
+    prTitle: null,
+    signals: [signal],
+    tokens: 0,
+    sessions: [
+      {
+        id: "s1",
+        startedAt: new Date(START),
+        endedAt: new Date(Date.parse(START) + 44_000),
+        parsed: parseLines(LINES),
+      },
+    ],
+  });
+
+  const insight = report.feed.find((item) => item.type === "insight");
+  assert.ok(insight && insight.type === "insight");
+  // `r2` answers `t6`, the Bash call in record `a8`.
+  assert.ok(insight.anchorId.startsWith("a8-"));
+  assert.ok(report.transcript.some((message) => message.id === insight.anchorId));
+  // Not 0: an insight at t=0 sorts above the first node, which is a lie about
+  // when it happened.
+  assert.equal(insight.t, 40);
+});
+
 test("the worst signal picks the band, the count moves inside it", () => {
   const signal = (severity: string): Signal => ({ severity }) as unknown as Signal;
   const score = (...severities: string[]): number =>

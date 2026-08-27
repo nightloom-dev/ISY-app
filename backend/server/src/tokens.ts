@@ -6,6 +6,16 @@ export function generateToken(): string {
   return TOKEN_PREFIX + randomBytes(32).toString("base64url");
 }
 
+/**
+ * An id nobody can guess, for rows whose only access control is the link that
+ * carries them (`Analysis`, §9). `cuid()` will not do: it embeds a timestamp
+ * and a counter, so one report id is a neighbour away from another repository's
+ * transcript.
+ */
+export function randomId(): string {
+  return randomBytes(24).toString("base64url");
+}
+
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }

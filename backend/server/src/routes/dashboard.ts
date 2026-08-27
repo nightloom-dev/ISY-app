@@ -78,8 +78,11 @@ function webhookStatus(lastAt: Date | undefined): "live" | "degraded" | "down" {
   if (!lastAt) return "down";
   const age = Date.now() - lastAt.getTime();
   if (age > WEBHOOK_DOWN_MS) return "down";
-  // A rejected signature means something is misconfigured on one side or the other.
-  if (age > WEBHOOK_DEGRADED_MS || webhookHealth.rejected > 0) return "degraded";
+  // A rejected signature means something is misconfigured only if nothing has
+  // been accepted since — the endpoint is public, so a stranger's bad POST is
+  // not news about our GitHub App.
+  const rejectedAt = webhookHealth.rejectedAt;
+  if (age > WEBHOOK_DEGRADED_MS || (rejectedAt && rejectedAt > lastAt)) return "degraded";
   return "live";
 }
 

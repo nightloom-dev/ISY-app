@@ -74,13 +74,25 @@ const PAGE = 20
 export function Logbook({
   rows,
   total,
+  canLoadMore = false,
+  onLoadMore,
 }: {
   rows: (LogbookRowProps & { id: string })[]
   total: number
+  /** The archive holds rows this page has not fetched yet. */
+  canLoadMore?: boolean
+  onLoadMore?: () => void
 }) {
   const [shown, setShown] = useState(FIRST_PAGE)
   const visible = rows.slice(0, shown)
-  const done = shown >= Math.min(total, rows.length)
+  // The footer only appears once there is nothing left anywhere — showing a
+  // count while the server still holds rows is what made "100 of 347" a dead end.
+  const done = shown >= rows.length && !canLoadMore
+
+  const more = () => {
+    setShown((n) => n + PAGE)
+    if (shown + PAGE > rows.length && canLoadMore) onLoadMore?.()
+  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -92,14 +104,10 @@ export function Logbook({
 
       {done ? (
         <p className="tabular text-meta text-fg-faint">
-          {Math.min(shown, total)} of {total}
+          {visible.length} of {total}
         </p>
       ) : (
-        <Button
-          variant="outline"
-          size="row"
-          onClick={() => setShown((n) => n + PAGE)}
-        >
+        <Button variant="outline" size="row" onClick={more}>
           Load more
         </Button>
       )}

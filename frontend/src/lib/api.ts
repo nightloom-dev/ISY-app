@@ -17,6 +17,13 @@ export class Unauthorized extends Error {
   }
 }
 
+/** Thrown when the API says the row is gone. Pages turn this into a 404. */
+export class NotFound extends Error {
+  constructor() {
+    super("no such report")
+  }
+}
+
 export async function api<T>(path: string): Promise<T> {
   const cookie = (await cookies()).toString()
 
@@ -27,6 +34,7 @@ export async function api<T>(path: string): Promise<T> {
   })
 
   if (response.status === 401) throw new Unauthorized()
+  if (response.status === 404) throw new NotFound()
   if (!response.ok) {
     throw new Error(`GET ${path} answered ${response.status}`)
   }
