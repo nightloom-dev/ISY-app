@@ -23,11 +23,27 @@ export interface FeedNodeData {
   kind: NodeKind;
   label: string;
   hasTrace: boolean;
+  /** What the call was about — a file basename. Runs are cut on it. */
+  target?: string;
+  /** Reasoning and assistant prose: a run swallows these instead of listing them. */
+  quiet?: boolean;
+  /** Identical calls folded into this one. Absent when nothing folded. */
+  repeat?: number;
 }
 
 export type FeedItem =
   | ({ type: "node" } & FeedNodeData)
-  | { type: "group"; id: string; kind: NodeKind; items: FeedNodeData[]; durationSec?: number }
+  | {
+      type: "group";
+      id: string;
+      kind: NodeKind;
+      items: FeedNodeData[];
+      durationSec?: number;
+      /** `Edited core.py`. Absent when the run has no single object to name. */
+      label?: string;
+      /** Thinking and prose the run swallowed, so the header can say how much. */
+      quiet?: number;
+    }
   | { type: "insight"; id: string; t: number; severity: UiSeverity; body: string; anchorId: string };
 
 export type DiffLineKind = "meta" | "context" | "add" | "del";
@@ -108,8 +124,54 @@ function toolUseOf(
   return typeof block.raw.id === "string" ? useById.get(block.raw.id) : undefined;
 }
 
-/** COMPONENTS §B — a group is four or more consecutive nodes of one kind. */
+/** COMPONENTS §B — a group is four or more consecutive nodes of one run. */
 const GROUP_MIN = 4;
+/**
+ * A pause this long ends a run. Without it two unrelated passes over one file,
+ * an hour apart, read as a single "edited core.py (63 minutes)".
+ */
+const GAP_SEC = 90;
+
+/** What a finished run of work is called, once it is behind the reader. */
+const VERB_PAST: Record<NodeKind, string> = {
+  read: "Explored",
+  write: "Edited",
+  exec: "Ran",
+  delegate: "Delegated on",
+  meta: "Tracked",
+  thinking: "Reasoned about",
+  message: "Discussed",
+};
+
+/** Which member names the run: the edit outranks the reads that led to it. */
+const KIND_RANK: Record<NodeKind, number> = {
+  write: 5,
+  delegate: 4,
+  exec: 3,
+  read: 2,
+  meta: 1,
+  thinking: 0,
+  message: 0,
+};
+
+/**
+ * The object of the call, as the reader would name it: the file, not the path.
+ *
+ * ponytail: file tools only. A shell command's first token is the instrument
+ * (`grep`, `python`), not the object, and sniffing paths out of an arbitrary
+ * command line is guesswork — so `exec` keeps grouping by kind, as before.
+ */
+const TARGET_KEYS = ["file_path", "notebook_path", "path"];
+
+function targetOf(use: ToolUse): string | undefined {
+  for (const key of TARGET_KEYS) {
+    const value = use.input[key];
+    if (typeof value !== "string" || value.length === 0) continue;
+    const base = value.replace(/[/\\]+$/, "").split(/[/\\]/).pop();
+    if (base) return base;
+  }
+  return undefined;
+}
 /** Beyond this the page stops being a page. Trailing nodes are cut, not sampled. */
 const MAX_NODES = 2000;
 const MAX_CONTENT = 4000;
@@ -199,38 +261,110 @@ export function feedNodes(session: ParsedSession, base: number): FeedNodeData[] 
       // Thinking is the one thing the drawer does not carry (§11.1), so there
       // is nothing behind the node to open.
       hasTrace: block.type !== "thinking",
+      target: use ? targetOf(use) : undefined,
+      // Neither reasoning nor assistant prose is ever quoted (§11.1), so a row
+      // for one carries no information a run header cannot carry as a count.
+      // A user turn is the opposite: it is where the work changed direction.
+      quiet: !use && (block.type === "thinking" || roleOf(record) !== "user") ? true : undefined,
     });
   }
   return nodes;
 }
 
-/** Runs of four or more nodes of one kind collapse; everything else stays a node. */
+/** Consecutive calls with the same label are one act, however often it repeated. */
+function collapseRepeats(nodes: readonly FeedNodeData[]): FeedNodeData[] {
+  const out: FeedNodeData[] = [];
+  for (const node of nodes) {
+    const prev = out[out.length - 1];
+    if (prev && prev.kind === node.kind && prev.label === node.label) {
+      prev.repeat = (prev.repeat ?? 1) + 1;
+      continue;
+    }
+    out.push({ ...node });
+  }
+  return out;
+}
+
+/**
+ * Runs of four or more nodes collapse; everything else stays a node.
+ *
+ * A run is what the agent was busy with, not what tool it happened to reach
+ * for: reading a file and then editing it is one act on one object, while
+ * reading two different files is two. So the object decides the boundary where
+ * there is one, the kind decides it where there is not, and a long pause or a
+ * user turn ends it either way.
+ */
+const isTurn = (node: FeedNodeData): boolean => !node.quiet && node.kind === "message";
+
 export function groupNodes(nodes: readonly FeedNodeData[]): FeedItem[] {
   const items: FeedItem[] = [];
   let run: FeedNodeData[] = [];
+  /** The last real action in the run: what the next node has to have in common. */
+  let prev: FeedNodeData | undefined;
 
   const flush = (): void => {
-    if (run.length >= GROUP_MIN) {
+    if (run.length > 0) {
       const first = run[0]!;
       const last = run[run.length - 1]!;
-      items.push({
-        type: "group",
-        id: `grp-${first.id}`,
-        kind: first.kind,
-        items: run,
-        // No GroupStart/GroupEnd marker exists in a transcript, so the span is
-        // the distance between the first and last node in the run.
-        durationSec: Math.max(0, last.t - first.t),
-      });
-    } else {
-      for (const node of run) items.push({ type: "node", ...node });
+      const acts = run.filter((node) => !node.quiet);
+
+      if (run.length >= GROUP_MIN) {
+        // A run of nothing but reasoning still has to show as something, so it
+        // keeps its own nodes and falls back to the plural label.
+        const shown = collapseRepeats(acts.length > 0 ? acts : run);
+        const kind = shown.reduce((best, node) =>
+          KIND_RANK[node.kind] > KIND_RANK[best.kind] ? node : best,
+        ).kind;
+        const targets = new Set(shown.map((node) => node.target).filter(Boolean));
+        items.push({
+          type: "group",
+          id: `grp-${first.id}`,
+          kind,
+          // One object names itself; several are counted. A run with none —
+          // shell commands — has nothing to name, and the front end falls back
+          // to the plural of its kind.
+          label:
+            targets.size === 1
+              ? `${VERB_PAST[kind]} ${[...targets][0]}`
+              : targets.size > 1
+                ? `${VERB_PAST[kind]} ${targets.size} files`
+                : undefined,
+          items: shown,
+          quiet: run.length - shown.reduce((total, node) => total + (node.repeat ?? 1), 0),
+          // No GroupStart/GroupEnd marker exists in a transcript, so the span is
+          // the distance between the first and last node in the run.
+          durationSec: Math.max(0, last.t - first.t),
+        });
+      } else {
+        for (const node of run) items.push({ type: "node", ...node });
+      }
     }
     run = [];
+    prev = undefined;
+  };
+
+  const joins = (node: FeedNodeData): boolean => {
+    const last = run[run.length - 1];
+    if (!last) return true;
+    if (node.t - last.t > GAP_SEC) return false;
+    // A user turn is where the work changed direction: it stands alone, and
+    // nothing that follows it is part of what came before.
+    if (isTurn(node) || (prev && isTurn(prev))) return false;
+    // Reasoning and prose belong to whatever the run is already about. With no
+    // action to belong to they are the run, and then kind still decides.
+    if (node.quiet) return prev !== undefined || run[0]!.kind === node.kind;
+    if (!prev) return true;
+    // Same object, or same thing being done: either one continues the act. An
+    // edit to the file just read belongs with the read, and a sweep through ten
+    // files is still one sweep.
+    if (prev.target && node.target && prev.target === node.target) return true;
+    return prev.kind === node.kind;
   };
 
   for (const node of nodes) {
-    if (run.length > 0 && run[0]!.kind !== node.kind) flush();
+    if (!joins(node)) flush();
     run.push(node);
+    if (!node.quiet) prev = node;
   }
   flush();
   return items;

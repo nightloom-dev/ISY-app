@@ -11,6 +11,8 @@ export interface FeedNodeProps {
   kind: NodeKind
   label: string
   hasTrace: boolean
+  /** Identical calls folded into this row. Shown as `×N`. */
+  repeat?: number
   selected: boolean
   onSelect?: () => void
 }
@@ -21,6 +23,7 @@ export function FeedNode({
   kind,
   label,
   hasTrace,
+  repeat,
   selected,
   onSelect,
 }: FeedNodeProps) {
@@ -60,8 +63,13 @@ export function FeedNode({
         </span>
       </div>
 
-      <div className="flex min-w-0 flex-1 items-center pl-2 [[data-nested]_&]:pl-8">
+      <div className="flex min-w-0 flex-1 items-center gap-2 pl-2 [[data-nested]_&]:pl-8">
         <span className="clamp-2 font-mono text-code text-fg">{label}</span>
+        {repeat && repeat > 1 ? (
+          <span className="tabular shrink-0 font-mono text-meta text-fg-faint">
+            ×{repeat}
+          </span>
+        ) : null}
       </div>
     </>
   )

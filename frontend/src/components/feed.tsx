@@ -37,6 +37,7 @@ export function Feed({
               kind={item.kind}
               label={item.label}
               hasTrace={item.hasTrace}
+              repeat={item.repeat}
               selected={selectedId === item.id}
               onSelect={() => onSelectNode(item.id)}
             />
@@ -49,6 +50,9 @@ export function Feed({
               key={item.id}
               kind={item.kind}
               items={item.items}
+              label={item.label}
+              durationSec={item.durationSec}
+              quiet={item.quiet}
               selectedId={selectedId}
               onSelect={onSelectNode}
             />

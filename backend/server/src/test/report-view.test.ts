@@ -90,14 +90,14 @@ test("the feed says what the agent did without quoting what anyone said", () => 
   assert.equal(nodes.find((node) => node.label === "npm test")?.t, 40);
 });
 
+const node = (
+  id: string,
+  kind: FeedNodeData["kind"],
+  t: number,
+  extra: Partial<FeedNodeData> = {},
+): FeedNodeData => ({ id, t, kind, label: id, hasTrace: true, ...extra });
+
 test("four consecutive nodes of one kind collapse into a group, three do not", () => {
-  const node = (id: string, kind: FeedNodeData["kind"], t: number): FeedNodeData => ({
-    id,
-    t,
-    kind,
-    label: id,
-    hasTrace: true,
-  });
 
   const three = groupNodes([
     node("a", "read", 1),
@@ -125,6 +125,91 @@ test("four consecutive nodes of one kind collapse into a group, three do not", (
   assert.equal(group.type === "group" && group.items.length, 4);
   // No group marker exists in a transcript: the span is first node to last.
   assert.equal(group.type === "group" && group.durationSec, 8);
+});
+
+test("a run is one object, not one tool: reads and edits on a file are one group", () => {
+  const items = groupNodes([
+    node("a", "read", 1, { target: "core.py", label: "Reading src/core.py" }),
+    node("b", "thinking", 4, { quiet: true }),
+    node("c", "read", 6, { target: "core.py", label: "Reading src/core.py" }),
+    node("d", "message", 9, { quiet: true, label: "Assistant message" }),
+    node("e", "write", 12, { target: "core.py", label: "Editing src/core.py" }),
+    node("f", "read", 20, { target: "cli.py", label: "Reading src/cli.py" }),
+  ]);
+
+  assert.deepEqual(
+    items.map((item) => item.type),
+    ["group", "node"],
+  );
+  const group = items[0]!;
+  assert.equal(group.type === "group" && group.label, "Edited core.py");
+  // The edit names the run; the reads that led to it do not.
+  assert.equal(group.type === "group" && group.kind, "write");
+  assert.equal(group.type === "group" && group.durationSec, 11);
+  // Two reads of one file are one act, and neither the thinking nor the prose
+  // between them is a row of its own.
+  assert.deepEqual(
+    group.type === "group" ? group.items.map((item) => [item.label, item.repeat ?? 1]) : [],
+    [
+      ["Reading src/core.py", 2],
+      ["Editing src/core.py", 1],
+    ],
+  );
+  assert.equal(group.type === "group" && group.quiet, 2);
+});
+
+test("a sweep through many files is still one run, counted rather than named", () => {
+  const items = groupNodes([
+    node("a", "read", 0, { target: "models.rs" }),
+    node("b", "read", 2, { target: "db.rs" }),
+    node("c", "read", 4, { target: "lib.rs" }),
+    node("d", "read", 6, { target: "main.rs" }),
+  ]);
+  const group = items[0]!;
+  assert.equal(group.type === "group" && group.label, "Explored 4 files");
+});
+
+test("a pause and a user turn each end a run", () => {
+  const paused = groupNodes([
+    node("a", "read", 0, { target: "core.py" }),
+    node("b", "read", 10, { target: "core.py" }),
+    node("c", "read", 20, { target: "core.py" }),
+    node("d", "read", 200, { target: "core.py" }),
+    node("e", "read", 210, { target: "core.py" }),
+  ]);
+  // Same file either side of the gap, so only the gap can have split them.
+  assert.deepEqual(
+    paused.map((item) => item.type),
+    ["node", "node", "node", "node", "node"],
+  );
+
+  const turn = groupNodes([
+    node("a", "read", 0, { target: "core.py" }),
+    node("b", "thinking", 2, { quiet: true }),
+    node("u", "message", 4, { label: "User message" }),
+    node("c", "read", 6, { target: "core.py" }),
+    node("d", "read", 8, { target: "core.py" }),
+    node("e", "read", 10, { target: "core.py" }),
+    node("f", "read", 12, { target: "core.py" }),
+  ]);
+  assert.deepEqual(
+    turn.map((item) => item.type),
+    ["node", "node", "node", "group"],
+  );
+});
+
+test("a run of nothing but reasoning keeps its nodes and its plural label", () => {
+  const items = groupNodes([
+    node("a", "thinking", 0, { quiet: true }),
+    node("b", "thinking", 2, { quiet: true }),
+    node("c", "thinking", 4, { quiet: true }),
+    node("d", "thinking", 6, { quiet: true }),
+  ]);
+  const group = items[0]!;
+  assert.equal(group.type === "group" && group.kind, "thinking");
+  assert.equal(group.type === "group" && group.label, undefined);
+  assert.equal(group.type === "group" && group.items.length, 4);
+  assert.equal(group.type === "group" && group.quiet, 0);
 });
 
 test("an insight lands on the transcript message its anchor points at", () => {

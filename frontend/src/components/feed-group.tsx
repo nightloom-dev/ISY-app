@@ -1,9 +1,9 @@
 "use client"
 
-import { ChevronRight } from "lucide-react"
+import { Brain, ChevronRight } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { relTime } from "@/lib/format"
+import { duration, relTime } from "@/lib/format"
 import { KIND_PLURAL, type FeedNodeData, type NodeKind } from "@/lib/isy"
 import { FeedNode } from "@/components/feed-node"
 import {
@@ -15,16 +15,23 @@ import {
 export interface FeedGroupProps {
   kind: NodeKind
   items: FeedNodeData[]
+  /** `Edited core.py` — what the run was about, when it was about one thing. */
+  label?: string
+  durationSec?: number
+  quiet?: number
   defaultOpen?: boolean
   /** Plumbing for the nested FeedNodes; the group itself is never selectable. */
   selectedId?: string | null
   onSelect?: (id: string) => void
 }
 
-/** COMPONENTS §B — collapses a run of >= 4 same-kind nodes with no insight between. */
+/** COMPONENTS §B — collapses a run of >= 4 nodes with no insight between. */
 export function FeedGroup({
   kind,
   items,
+  label,
+  durationSec,
+  quiet = 0,
   defaultOpen = false,
   selectedId,
   onSelect,
@@ -32,6 +39,12 @@ export function FeedGroup({
   if (items.length === 0) return null
 
   const first = items[0]
+  // Folded repeats still happened, so the header counts calls, not rows.
+  const steps = items.reduce((total, item) => total + (item.repeat ?? 1), 0)
+  // Without a label the count is already in the title, so it is not repeated.
+  const meta = [label ? `${steps} steps` : "", durationSec ? duration(durationSec) : ""]
+    .filter(Boolean)
+    .join(" · ")
 
   return (
     <Collapsible defaultOpen={defaultOpen} className="flex flex-col">
@@ -62,8 +75,22 @@ export function FeedGroup({
 
         <div className="flex min-w-0 flex-1 items-center gap-2 pl-2">
           <span className="clamp-1 font-mono text-code text-fg-muted">
-            {items.length} {KIND_PLURAL[kind]}
+            {label ?? `${steps} ${KIND_PLURAL[kind]}`}
           </span>
+          {meta && (
+            <span className="tabular shrink-0 font-mono text-meta text-fg-faint">
+              {meta}
+            </span>
+          )}
+          {quiet > 0 && (
+            <span
+              className="flex shrink-0 items-center gap-1 font-mono text-meta text-fg-faint"
+              title={`${quiet} reasoning and message steps`}
+            >
+              <Brain aria-hidden className="size-3" />
+              {quiet}
+            </span>
+          )}
         </div>
       </CollapsibleTrigger>
 
@@ -79,6 +106,7 @@ export function FeedGroup({
               kind={item.kind}
               label={item.label}
               hasTrace={item.hasTrace}
+              repeat={item.repeat}
               selected={selectedId === item.id}
               onSelect={onSelect ? () => onSelect(item.id) : undefined}
             />
