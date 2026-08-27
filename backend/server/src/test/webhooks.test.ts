@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { analyzePrJob, verifySignature } from "../webhooks.js";
+import { analyzePrJob, prStateEvent, verifySignature } from "../webhooks.js";
 
 const SECRET = "webhook-secret";
 const HEAD_SHA = "a".repeat(40);
@@ -100,4 +100,20 @@ test("analyzePrJob returns what the worker needs, and nothing when a field is mi
   );
   assert.equal(analyzePrJob({}), undefined);
   assert.equal(analyzePrJob(undefined), undefined);
+});
+
+test("a close carries whether it was a merge, and a reopen undoes both", () => {
+  const closed = event({ action: "closed", pull_request: pullRequest({ merged: false }) });
+  assert.deepEqual(prStateEvent(closed), { repoFullName: "acme/api", prNumber: 42, state: "closed" });
+
+  // GitHub has no "merged" action: the flag on the close is the whole signal.
+  const merged = event({ action: "closed", pull_request: pullRequest({ merged: true }) });
+  assert.equal(prStateEvent(merged)!.state, "merged");
+
+  assert.equal(prStateEvent(event({ action: "reopened" }))!.state, "open");
+
+  // Actions that say nothing about state, and junk, leave the stored one alone.
+  assert.equal(prStateEvent(event({ action: "synchronize" })), undefined);
+  assert.equal(prStateEvent(event({ action: "closed", repository: {} })), undefined);
+  assert.equal(prStateEvent(undefined), undefined);
 });

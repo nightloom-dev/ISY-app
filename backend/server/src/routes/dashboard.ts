@@ -10,8 +10,9 @@ import {
   repoList,
   terminalNotes,
 } from "../dashboard.js";
-import type { AnalysisRow, SessionRow } from "../dashboard.js";
+import type { AnalysisRow, PrStates, SessionRow } from "../dashboard.js";
 import { prisma } from "../db.js";
+import type { PrState } from "../webhooks.js";
 import { webhookHealth } from "./webhooks.js";
 
 const ANALYSIS_FIELDS = {
@@ -58,6 +59,20 @@ async function sessionsFor(rows: readonly AnalysisRow[]): Promise<Map<string, Se
   return new Map(sessions.map((session) => [session.id, session]));
 }
 
+/**
+ * Closed and merged pull requests, as `repo#number` keys. One query for the
+ * whole page: the table only holds pull requests that stopped being open, so
+ * scoping it to the user's repositories is bound enough without a per-row `in`.
+ */
+async function prStates(repos: readonly string[]): Promise<PrStates> {
+  if (repos.length === 0) return new Map();
+  const rows = await prisma.prState.findMany({
+    where: { repoFullName: { in: [...repos] } },
+    select: { repoFullName: true, prNumber: true, state: true },
+  });
+  return new Map(rows.map((row) => [prKey(row.repoFullName, row.prNumber), row.state as PrState]));
+}
+
 /** Pull requests with work in flight (FRONT-BACK D3), as `repo#number` keys. */
 async function queuedPrs(): Promise<Set<string>> {
   const jobs = await prisma.job.findMany({
@@ -95,8 +110,12 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
   app.get("/api/v1/prs", { onRequest: authenticate }, async (request) => {
     const repos = await userRepos(request.auth!.userId);
     const rows = await recentAnalyses(repos);
-    const [sessions, queued] = await Promise.all([sessionsFor(rows), queuedPrs()]);
-    return { prs: activePrs(rows, sessions, queued) };
+    const [sessions, queued, states] = await Promise.all([
+      sessionsFor(rows),
+      queuedPrs(),
+      prStates(repos),
+    ]);
+    return { prs: activePrs(rows, sessions, queued, states) };
   });
 
   /**
@@ -160,8 +179,12 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
   app.get("/api/v1/repos", { onRequest: authenticate }, async (request) => {
     const repos = await userRepos(request.auth!.userId);
     const rows = await recentAnalyses(repos);
-    const [sessions, queued] = await Promise.all([sessionsFor(rows), queuedPrs()]);
-    return { repos: repoList(repos, activePrs(rows, sessions, queued)) };
+    const [sessions, queued, states] = await Promise.all([
+      sessionsFor(rows),
+      queuedPrs(),
+      prStates(repos),
+    ]);
+    return { repos: repoList(repos, activePrs(rows, sessions, queued, states)) };
   });
 
   app.get<{ Querystring: { limit?: number; offset?: number } }>(
@@ -197,7 +220,8 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         prisma.analysis.count({ where }),
       ]);
 
-      return { rows: logbookRows(rows, await sessionsFor(rows)), total };
+      const [sessions, states] = await Promise.all([sessionsFor(rows), prStates(repos)]);
+      return { rows: logbookRows(rows, sessions, states), total };
     },
   );
 

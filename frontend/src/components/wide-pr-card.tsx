@@ -8,15 +8,19 @@ import {
   THRESHOLD_CLASS,
   thresholdOf,
   type AgentKind,
+  type PRState,
   type Severity,
 } from "@/lib/isy"
 import { InsightBadge } from "@/components/insight-badge"
+import { PRStateMark } from "@/components/pr-state-mark"
 import { ScoreBlock } from "@/components/score-block"
 import { Separator } from "@/components/ui/separator"
 
 export interface WidePRCardProps {
   score: number | null
+  /** How far the analysis got. Orthogonal to `state`, which is where the PR is. */
   status: "ready" | "pending" | "reanalyzing"
+  state: PRState
   agent: AgentKind
   repo: string
   number: number
@@ -32,6 +36,7 @@ export interface WidePRCardProps {
 export function WidePRCard({
   score,
   status,
+  state,
   agent,
   repo,
   number,
@@ -97,6 +102,7 @@ export function WidePRCard({
                   {branch}
                 </span>
               </span>
+              <PRStateMark state={state} withLabel />
               <span className="flex-1" />
               <time
                 title={absolute(updatedAt)}

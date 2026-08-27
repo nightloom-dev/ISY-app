@@ -11,6 +11,7 @@ import {
   terminalNotes,
 } from "../dashboard.js";
 import type { AnalysisRow, SessionRow } from "../dashboard.js";
+import type { PrState } from "../webhooks.js";
 import type { Signal } from "../stage2.js";
 
 function signal(severity: string, ...files: string[]): Signal {
@@ -55,7 +56,10 @@ test("only the newest run of a pull request reaches the triage list", () => {
   );
 
   // A failed attempt computed nothing, so the last real verdict stands.
-  const withError = [analysis({ id: "failed", outcome: "error" }), analysis({ id: "good" })];
+  const withError = [
+    analysis({ id: "failed", outcome: "error" }),
+    analysis({ id: "good" }),
+  ];
   assert.deepEqual(
     latestPerPr(withError).map((row) => row.id),
     ["good"],
@@ -73,7 +77,7 @@ test("a card carries the front end's severities, its agent and its status", () =
   ]);
   const queued = new Set([prKey("acme/api", 43)]);
 
-  const [first, second] = activePrs(rows, sessions, queued);
+  const [first, second] = activePrs(rows, sessions, queued, new Map());
 
   assert.equal(first!.agent, "claude-code");
   assert.deepEqual(first!.counts, { critical: 2, assumption: 1 });
@@ -90,20 +94,30 @@ test("a card carries the front end's severities, its agent and its status", () =
   assert.equal(second!.score, 1);
 
   // An upload from a client too old to send one has no agent to show.
-  const [orphan] = activePrs([analysis({ sessionIds: ["gone"] })], new Map(), new Set());
+  const [orphan] = activePrs(
+    [analysis({ sessionIds: ["gone"] })],
+    new Map(),
+    new Set(),
+    new Map(),
+  );
   assert.equal(orphan!.agent, "unknown");
 });
 
 test("severity counts translate every backend severity and drop none", () => {
-  assert.deepEqual(severityCounts([signal("high"), signal("medium"), signal("medium")]), {
-    critical: 1,
-    friction: 2,
-  });
+  assert.deepEqual(
+    severityCounts([signal("high"), signal("medium"), signal("medium")]),
+    {
+      critical: 1,
+      friction: 2,
+    },
+  );
   assert.deepEqual(severityCounts([]), {});
 });
 
 test("the logbook takes its duration from the sessions, not from the run", () => {
-  const rows = [analysis({ signals: [signal("medium")], sessionIds: ["s1", "s2"] })];
+  const rows = [
+    analysis({ signals: [signal("medium")], sessionIds: ["s1", "s2"] }),
+  ];
   const sessions = new Map([
     ["s1", session()],
     [
@@ -116,13 +130,17 @@ test("the logbook takes its duration from the sessions, not from the run", () =>
     ],
   ]);
 
-  const [row] = logbookRows(rows, sessions);
+  const [row] = logbookRows(rows, sessions, new Map());
   assert.equal(row!.date, "2026-08-22");
   assert.equal(row!.durationSec, 252 + 30);
   assert.equal(row!.insightCount, 1);
   assert.equal(row!.score, 5);
   // A pull request whose title never arrived still needs a label.
-  const [untitled] = logbookRows([analysis({ prTitle: null })], sessions);
+  const [untitled] = logbookRows(
+    [analysis({ prTitle: null })],
+    sessions,
+    new Map(),
+  );
   assert.equal(untitled!.title, "#42");
 });
 
@@ -130,9 +148,17 @@ test("hot spots rank by how often a file comes back, worst severity settling tie
   const rows = [
     analysis({
       sessionIds: ["s1"],
-      signals: [signal("high", "src/auth.ts"), signal("low", "src/auth.ts"), signal("medium", "lib/quota.ts")],
+      signals: [
+        signal("high", "src/auth.ts"),
+        signal("low", "src/auth.ts"),
+        signal("medium", "lib/quota.ts"),
+      ],
     }),
-    analysis({ id: "an2", sessionIds: ["s2"], signals: [signal("low", "src/auth.ts")] }),
+    analysis({
+      id: "an2",
+      sessionIds: ["s2"],
+      signals: [signal("low", "src/auth.ts")],
+    }),
   ];
 
   const { items, sessions } = hotSpots(rows);
@@ -145,7 +171,9 @@ test("hot spots rank by how often a file comes back, worst severity settling tie
   assert.equal(sessions, 2);
 
   // A tie goes to the worse severity.
-  const tied = hotSpots([analysis({ signals: [signal("low", "a.ts"), signal("high", "a.ts")] })]);
+  const tied = hotSpots([
+    analysis({ signals: [signal("low", "a.ts"), signal("high", "a.ts")] }),
+  ]);
   assert.equal(tied.items[0]!.dominant, "critical");
 });
 
@@ -182,7 +210,10 @@ test("terminal notes carry the label the comment uses and a task naming the pull
   assert.equal(note?.label, "Test weakened to pass");
   assert.equal(note?.file, "tests/test_rounding.py");
   assert.equal(note?.line, 42);
-  assert.match(note!.prompt, /In tests\/test_rounding\.py around line 42: ISY flagged "Test weakened to pass"/);
+  assert.match(
+    note!.prompt,
+    /In tests\/test_rounding\.py around line 42: ISY flagged "Test weakened to pass"/,
+  );
   assert.match(note!.prompt, /behind acme\/api#7/);
   // The machine key never leaves the pipeline (§8).
   assert.ok(!note!.prompt.includes("test_modified_to_pass"));
@@ -190,4 +221,20 @@ test("terminal notes carry the label the comment uses and a task naming the pull
 
 test("a run with no signals yields no notes rather than an empty note", () => {
   assert.deepEqual(terminalNotes(analysis({ signals: null })), []);
+});
+
+test("a pull request with no state row is open, and a closed one still gets a card", () => {
+  const rows = [
+    analysis({ signals: [signal("high")] }),
+    analysis({ id: "an2", prNumber: 43 }),
+  ];
+  const states = new Map<string, PrState>([[prKey("acme/api", 43), "merged"]]);
+
+  const [first, second] = activePrs(rows, new Map(), new Set(), states);
+  assert.equal(first!.state, "open");
+  // Merged, and still listed: the critical signal is on code that is now on main.
+  assert.equal(second!.state, "merged");
+
+  const [logged] = logbookRows([analysis({ prNumber: 43 })], new Map(), states);
+  assert.equal(logged!.state, "merged");
 });

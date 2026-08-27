@@ -191,6 +191,13 @@ export type TranscriptMessageData = {
  */
 export type PRStatus = "ready" | "pending" | "reanalyzing"
 
+/**
+ * Where the pull request itself is, as opposed to `PRStatus`, which is where its
+ * analysis got to. A pull request closed before ISY started listening has no
+ * webhook to have heard, so the server answers "open" for it.
+ */
+export type PRState = "open" | "closed" | "merged"
+
 export type PRSummary = {
   id: string
   score: number | null
@@ -203,6 +210,7 @@ export type PRSummary = {
 
 export type ActivePR = PRSummary & {
   status: PRStatus
+  state: PRState
   agent: AgentKind
   branch: string
   counts: Partial<Record<Severity, number>>
@@ -214,6 +222,7 @@ export type LogbookRow = {
   repo: string
   number: number
   title: string
+  state: PRState
   score: number
   durationSec: number
   insightCount: number

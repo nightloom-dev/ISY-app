@@ -3,6 +3,7 @@ import { frictionScore } from "./report-view.js";
 import { uiAgent, uiSeverity } from "./serialize.js";
 import type { UiAgent, UiSeverity } from "./serialize.js";
 import type { Signal } from "./stage2.js";
+import type { PrState } from "./webhooks.js";
 
 /**
  * The triage screen, derived from rows that already exist. Every number here is
@@ -38,10 +39,18 @@ export interface SessionRow {
 
 export type PrStatus = "ready" | "pending" | "reanalyzing";
 
+/**
+ * State of the pull request itself, as opposed to `PrStatus`, which is where the
+ * analysis got to. Only the `pull_request` webhook writes it, so a pull request
+ * that was closed before ISY was installed has no row — see `stateOf`.
+ */
+export type PrStates = ReadonlyMap<string, PrState>;
+
 export interface ActivePR {
   id: string;
   score: number | null;
   status: PrStatus;
+  state: PrState;
   agent: UiAgent;
   repo: string;
   number: number;
@@ -58,6 +67,7 @@ export interface LogbookRow {
   repo: string;
   number: number;
   title: string;
+  state: PrState;
   score: number;
   durationSec: number;
   insightCount: number;
@@ -149,10 +159,20 @@ export function prKey(repoFullName: string, prNumber: number): string {
   return `${repoFullName}#${prNumber}`;
 }
 
+/**
+ * A missing row means open, not unknown: state is only ever written by a
+ * `closed` or `reopened` webhook, so every pull request starts without one and
+ * gains it the moment it stops being open.
+ */
+export function stateOf(row: AnalysisRow, states: PrStates): PrState {
+  return states.get(prKey(row.repoFullName, row.prNumber)) ?? "open";
+}
+
 export function activePrs(
   rows: readonly AnalysisRow[],
   sessions: ReadonlyMap<string, SessionRow>,
   queued: ReadonlySet<string>,
+  states: PrStates,
 ): ActivePR[] {
   return latestPerPr(rows)
     .map((row) => {
@@ -166,6 +186,9 @@ export function activePrs(
         // A run with no signals is not a missing score: it is a clean one.
         score: frictionScore(signals.map((signal) => uiSeverity(signal.severity))),
         status: statusOf(row, queued),
+        // Closed pull requests stay on the list: a merged one with a critical
+        // signal is the case that matters most, the code is already on main.
+        state: stateOf(row, states),
         agent: uiAgent(agent),
         repo: row.repoFullName,
         number: row.prNumber,
@@ -194,6 +217,7 @@ export function durationSecOf(
 export function logbookRows(
   rows: readonly AnalysisRow[],
   sessions: ReadonlyMap<string, SessionRow>,
+  states: PrStates,
 ): LogbookRow[] {
   return rows
     .filter((row) => row.outcome !== "error")
@@ -205,6 +229,7 @@ export function logbookRows(
         repo: row.repoFullName,
         number: row.prNumber,
         title: titleOf(row),
+        state: stateOf(row, states),
         score: frictionScore(signals.map((signal) => uiSeverity(signal.severity))),
         durationSec: durationSecOf(row, sessions),
         insightCount: signals.length,

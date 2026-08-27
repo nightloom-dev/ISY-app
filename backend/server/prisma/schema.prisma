@@ -97,6 +97,17 @@ model PrComment {
   @@unique([repoFullName, prNumber])
 }
 
+model PrState {
+  repoFullName String
+  prNumber     Int
+  /// "open" | "closed" | "merged": GitHub reports a merge as a close plus a flag.
+  state        String
+  updatedAt    DateTime @updatedAt
+
+  /// No surrogate id: a pull request already is the key, and every read is by it.
+  @@id([repoFullName, prNumber])
+}
+
 model Job {
   id         String   @id @default(cuid())
   kind       String

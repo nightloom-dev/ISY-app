@@ -3,6 +3,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 /** Actions the analysis reacts to (§6.1). Everything else is noise. */
 const ANALYZED_ACTIONS = new Set(["opened", "synchronize", "reopened", "ready_for_review"]);
 
+/** Actions that only move a pull request's state. `reopened` is in both sets. */
+const STATE_ACTIONS = new Set(["closed", "reopened"]);
+
 declare module "fastify" {
   interface FastifyRequest {
     /** Exactly the bytes the client sent — the webhook signature covers those, not the parsed body. */
@@ -38,6 +41,7 @@ interface PullRequestEvent {
   number?: number;
   pull_request?: {
     draft?: boolean;
+    merged?: boolean;
     created_at?: string;
     title?: string;
     head?: { sha?: string; ref?: string };
@@ -90,5 +94,34 @@ export function analyzePrJob(event: unknown): AnalyzePrPayload | undefined {
     // Not part of the required set: a title is a label, and a missing one is no
     // reason to skip an analysis.
     prTitle: pullRequest?.title ?? "",
+  };
+}
+
+export type PrState = "open" | "closed" | "merged";
+
+export interface PrStateEvent {
+  repoFullName: string;
+  prNumber: number;
+  state: PrState;
+}
+
+/**
+ * The same `pull_request` event read for state instead of for work. Kept apart
+ * from `analyzePrJob` because closing a pull request is not a reason to analyse
+ * one — and `reopened` is both, so the caller runs the two independently.
+ */
+export function prStateEvent(event: unknown): PrStateEvent | undefined {
+  const { action, number, pull_request: pullRequest, repository } = (event ?? {}) as PullRequestEvent;
+
+  if (!action || !STATE_ACTIONS.has(action)) return undefined;
+
+  const repoFullName = repository?.full_name;
+  if (!repoFullName || typeof number !== "number") return undefined;
+
+  return {
+    repoFullName,
+    prNumber: number,
+    // GitHub has no "merged" action: a merge arrives as a close with the flag set.
+    state: action === "reopened" ? "open" : pullRequest?.merged ? "merged" : "closed",
   };
 }

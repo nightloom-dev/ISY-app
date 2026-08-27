@@ -5,14 +5,16 @@ import Link from "next/link"
 
 import { cn } from "@/lib/utils"
 import { compactDuration } from "@/lib/format"
-import { THRESHOLD_CLASS, thresholdOf } from "@/lib/isy"
+import { THRESHOLD_CLASS, thresholdOf, type PRState } from "@/lib/isy"
 import { Button } from "@/components/ui/button"
+import { PRStateMark } from "@/components/pr-state-mark"
 
 export interface LogbookRowProps {
   date: string
   repo: string
   number: number
   title: string
+  state: PRState
   score: number
   durationSec: number
   insightCount: number
@@ -25,6 +27,7 @@ export function LogbookRow({
   repo,
   number,
   title,
+  state,
   score,
   durationSec,
   insightCount,
@@ -46,6 +49,11 @@ export function LogbookRow({
       </span>
       <span className="tabular w-14 shrink-0 font-mono text-code text-fg-faint transition-[color] duration-fast ease-isy group-hover/row:text-fg-muted">
         #{number}
+      </span>
+      {/* A fixed slot, empty for open pull requests: the columns have to line
+          up down the log whether or not a row carries a mark. */}
+      <span className="flex w-3.5 shrink-0 justify-center">
+        <PRStateMark state={state} />
       </span>
       <span className="clamp-1 min-w-0 flex-1 font-mono text-code text-fg-muted transition-[color] duration-fast ease-isy group-hover/row:text-fg">
         {title}

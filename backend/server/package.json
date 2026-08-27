@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "prune-transcripts": "tsx src/scripts/prune-transcripts.ts"
+    "prune-transcripts": "tsx src/scripts/prune-transcripts.ts",
+    "backfill-pr-state": "tsx src/scripts/backfill-pr-state.ts"
   },
   "dependencies": {
     "@octokit/app": "^16.1.4",

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
+import { prisma } from "../db.js";
 import { enqueueAnalyzePr } from "../queue.js";
-import { analyzePrJob, verifySignature } from "../webhooks.js";
+import { analyzePrJob, prStateEvent, verifySignature } from "../webhooks.js";
 
 /** PR events are a few kilobytes; the default 1 MB limit would already do. */
 const WEBHOOK_BODY_BYTES = 1024 * 1024;
@@ -43,8 +44,19 @@ export async function registerWebhookRoutes(app: FastifyInstance): Promise<void>
       return reply.code(202).send({ queued: false });
     }
 
+    // Before the analysis branch, not instead of it: `reopened` is both a state
+    // change and a reason to re-analyse.
+    const state = prStateEvent(request.body);
+    if (state) {
+      await prisma.prState.upsert({
+        where: { repoFullName_prNumber: { repoFullName: state.repoFullName, prNumber: state.prNumber } },
+        create: state,
+        update: { state: state.state },
+      });
+    }
+
     const payload = analyzePrJob(request.body);
-    if (!payload) return reply.code(202).send({ queued: false });
+    if (!payload) return reply.code(202).send({ queued: false, state: state?.state });
 
     // Answer before the analysis runs — GitHub times webhooks out after 10 seconds (§6.2).
     const jobId = await enqueueAnalyzePr(payload);
