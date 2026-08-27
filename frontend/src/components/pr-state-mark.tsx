@@ -9,41 +9,24 @@ const MARK = {
 } as const
 
 /**
- * Marks a pull request that is no longer open. Open renders nothing: it is the
- * common case, and a chip on every card would be noise rather than a signal.
+ * How a row in the archive got there. Every row has one — the archive is
+ * closed pull requests — so the icon is the distinction between merged and
+ * closed, not between marked and unmarked.
  *
- * The palette is deliberately not touched — the severity colours mean severity
- * here, and a purple "merged" chip would read as an assumption signal. The icon
- * carries the meaning, the colour stays muted.
+ * The palette is deliberately left alone: the severity colours mean severity
+ * here, and a purple "merged" mark would read as an assumption signal.
  */
-export function PRStateMark({
-  state,
-  withLabel = false,
-  className,
-}: {
-  state: PRState
-  withLabel?: boolean
-  className?: string
-}) {
+export function PRStateMark({ state, className }: { state: PRState; className?: string }) {
+  // Zone 1 keeps the open ones, so this is unreachable from the archive — but
+  // the state is three-valued and the map is not.
   if (state === "open") return null
 
   const { icon: Icon, label } = MARK[state]
 
   return (
-    <span
-      title={`This pull request is ${label}`}
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1 text-fg-muted",
-        withLabel && "rounded-sm bg-raised px-1.5 py-px",
-        className
-      )}
-    >
+    <span title={`This pull request is ${label}`} className={cn("shrink-0 text-fg-muted", className)}>
       <Icon aria-hidden className="size-3" />
-      {withLabel ? (
-        <span className="font-mono text-meta">{label}</span>
-      ) : (
-        <span className="sr-only">{label}</span>
-      )}
+      <span className="sr-only">{label}</span>
     </span>
   )
 }

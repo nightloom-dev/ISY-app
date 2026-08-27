@@ -50,7 +50,6 @@ export interface ActivePR {
   id: string;
   score: number | null;
   status: PrStatus;
-  state: PrState;
   agent: UiAgent;
   repo: string;
   number: number;
@@ -168,6 +167,11 @@ export function stateOf(row: AnalysisRow, states: PrStates): PrState {
   return states.get(prKey(row.repoFullName, row.prNumber)) ?? "open";
 }
 
+/**
+ * Zone 1: one card per still-open pull request (HOMEPAGE_SPEC §2.C, whose empty
+ * state reads "No open pull requests"). A closed one moves to the archive
+ * rather than disappearing — `archivedPrs` is the other half of the same split.
+ */
 export function activePrs(
   rows: readonly AnalysisRow[],
   sessions: ReadonlyMap<string, SessionRow>,
@@ -175,6 +179,7 @@ export function activePrs(
   states: PrStates,
 ): ActivePR[] {
   return latestPerPr(rows)
+    .filter((row) => stateOf(row, states) === "open")
     .map((row) => {
       const signals = signalsOf(row);
       const agent = row.sessionIds
@@ -186,9 +191,6 @@ export function activePrs(
         // A run with no signals is not a missing score: it is a clean one.
         score: frictionScore(signals.map((signal) => uiSeverity(signal.severity))),
         status: statusOf(row, queued),
-        // Closed pull requests stay on the list: a merged one with a critical
-        // signal is the case that matters most, the code is already on main.
-        state: stateOf(row, states),
         agent: uiAgent(agent),
         repo: row.repoFullName,
         number: row.prNumber,
@@ -212,6 +214,24 @@ export function durationSecOf(
     if (!session) return total;
     return total + Math.max(0, Math.round((session.endedAt.getTime() - session.startedAt.getTime()) / 1000));
   }, 0);
+}
+
+/**
+ * Zone 2: one row per pull request that is no longer open, newest first
+ * (HOMEPAGE_SPEC §2.D — "плотная матрица закрытых PR").
+ *
+ * Both halves are why the caller pages over this array instead of over SQL:
+ * `skip`/`take` on `Analysis` counts runs, and five pushes to one pull request
+ * are five runs but one line.
+ *
+ * ponytail: the archive is therefore whatever `HISTORY_SCAN` reaches — a pull
+ * request whose every run has scrolled past it is not listed at all, and
+ * `total` counts what the window holds rather than the table. `DISTINCT ON
+ * (repoFullName, prNumber)` joined to `PrState` lifts the cap when the archive
+ * outgrows the window.
+ */
+export function archivedPrs(rows: readonly AnalysisRow[], states: PrStates): AnalysisRow[] {
+  return latestPerPr(rows).filter((row) => stateOf(row, states) !== "open");
 }
 
 export function logbookRows(

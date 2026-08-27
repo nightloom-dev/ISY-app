@@ -4,6 +4,7 @@ import {
   HISTORY_SCAN,
   activePrs,
   agentsSeen,
+  archivedPrs,
   hotSpots,
   logbookRows,
   prKey,
@@ -207,21 +208,18 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
 
       const limit = request.query.limit ?? HISTORY_PAGE;
       const offset = request.query.offset ?? 0;
-      const where = { repoFullName: { in: repos }, outcome: { not: "error" } };
 
-      const [rows, total] = await Promise.all([
-        prisma.analysis.findMany({
-          where,
-          orderBy: { createdAt: "desc" },
-          skip: offset,
-          take: limit,
-          select: ANALYSIS_FIELDS,
-        }),
-        prisma.analysis.count({ where }),
-      ]);
+      // Paged here rather than by `skip`/`take`: the archive counts pull
+      // requests, and SQL would count runs (`archivedPrs`). Only the page's
+      // sessions are fetched — the rest are needed by nothing.
+      const [rows, states] = await Promise.all([recentAnalyses(repos), prStates(repos)]);
+      const archived = archivedPrs(rows, states);
+      const page = archived.slice(offset, offset + limit);
 
-      const [sessions, states] = await Promise.all([sessionsFor(rows), prStates(repos)]);
-      return { rows: logbookRows(rows, sessions, states), total };
+      return {
+        rows: logbookRows(page, await sessionsFor(page), states),
+        total: archived.length,
+      };
     },
   );
 

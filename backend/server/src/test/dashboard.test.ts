@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   activePrs,
   agentsSeen,
+  archivedPrs,
   hotSpots,
   latestPerPr,
   logbookRows,
@@ -223,18 +224,31 @@ test("a run with no signals yields no notes rather than an empty note", () => {
   assert.deepEqual(terminalNotes(analysis({ signals: null })), []);
 });
 
-test("a pull request with no state row is open, and a closed one still gets a card", () => {
+test("the two zones split a pull request by state, and neither shows it twice", () => {
   const rows = [
-    analysis({ signals: [signal("high")] }),
-    analysis({ id: "an2", prNumber: 43 }),
+    // Two runs of an open pull request, and two of a merged one.
+    analysis({ id: "open-new", createdAt: new Date("2026-08-22T10:00:00Z") }),
+    analysis({ id: "open-old", createdAt: new Date("2026-08-21T10:00:00Z") }),
+    analysis({ id: "gone-new", prNumber: 43, createdAt: new Date("2026-08-22T11:00:00Z") }),
+    analysis({ id: "gone-old", prNumber: 43, createdAt: new Date("2026-08-20T11:00:00Z") }),
   ];
+  // No row for 42: a pull request nothing has closed is open.
   const states = new Map<string, PrState>([[prKey("acme/api", 43), "merged"]]);
 
-  const [first, second] = activePrs(rows, new Map(), new Set(), states);
-  assert.equal(first!.state, "open");
-  // Merged, and still listed: the critical signal is on code that is now on main.
-  assert.equal(second!.state, "merged");
+  const active = activePrs(rows, new Map(), new Set(), states);
+  assert.deepEqual(
+    active.map((pr) => pr.id),
+    ["open-new"],
+  );
 
-  const [logged] = logbookRows([analysis({ prNumber: 43 })], new Map(), states);
+  const archived = archivedPrs(rows, states);
+  assert.deepEqual(
+    archived.map((row) => row.id),
+    ["gone-new"],
+  );
+
+  // Which is the state the archive labels its row with.
+  const [logged] = logbookRows(archived, new Map(), states);
   assert.equal(logged!.state, "merged");
+  assert.equal(logged!.number, 43);
 });

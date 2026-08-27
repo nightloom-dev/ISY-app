@@ -1,3 +1,5 @@
+import { structuredPatch } from "diff";
+
 import type { ContentBlock, ParsedSession, ToolUse, TranscriptRecord } from "isy/types";
 import { EDIT_TOOLS } from "isy/parser";
 import { detailOf } from "./evidence.js";
@@ -31,12 +33,18 @@ export type FeedItem =
 export type DiffLineKind = "meta" | "context" | "add" | "del";
 export interface DiffLine {
   kind: DiffLineKind;
-  num?: number;
+  /** Where the line sat before the edit. Absent on additions and hunk headers. */
+  oldNum?: number;
+  /** Where it sits after. Absent on deletions and hunk headers. */
+  newNum?: number;
+  /** The line itself, with no `+`/`-` marker: `kind` already carries the sign. */
   text: string;
 }
 export interface UnifiedDiffData {
   file: string;
   lines: DiffLine[];
+  /** Lines cut past `MAX_DIFF_LINES`, so the view can say how many. */
+  truncated?: number;
 }
 
 export interface TranscriptMessageData {
@@ -105,7 +113,10 @@ const GROUP_MIN = 4;
 /** Beyond this the page stops being a page. Trailing nodes are cut, not sampled. */
 const MAX_NODES = 2000;
 const MAX_CONTENT = 4000;
-const MAX_DIFF_LINES = 40;
+/** COMPONENTS §I — three lines either side of a change, as `git diff` shows. */
+const DIFF_CONTEXT = 3;
+/** Unchanged runs are folded away, so this buys a lot more of an edit than it used to. */
+const MAX_DIFF_LINES = 80;
 
 function shorten(text: string, limit: number): string {
   const flat = text.trim();
@@ -225,34 +236,92 @@ export function groupNodes(nodes: readonly FeedNodeData[]): FeedItem[] {
   return items;
 }
 
+/** A tool input value that is only useful when it is a string. */
+function str(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 /**
- * A unified diff for one edit, from the strings the tool was called with. Write
- * has no `old_string`, so it renders as an addition — which is what it is.
+ * The pairs of strings one edit tool call changed. `Edit` carries one, `MultiEdit`
+ * carries a list, and `Write` carries only the new content — an addition, which
+ * is what it is.
+ */
+function editPairs(use: ToolUse): Array<{ before: string; after: string }> {
+  const edits = use.input.edits;
+  if (Array.isArray(edits)) {
+    return edits
+      .map((edit: Record<string, unknown>) => ({
+        before: str(edit?.old_string),
+        after: str(edit?.new_string),
+      }))
+      .filter((pair) => pair.before !== "" || pair.after !== "");
+  }
+
+  const before = str(use.input.old_string);
+  const after = str(use.input.new_string) || str(use.input.content);
+  return before === "" && after === "" ? [] : [{ before, after }];
+}
+
+/**
+ * ponytail: Myers is O(ND), and the two sides of an edit are near-identical by
+ * construction, so this only bites on a `Write` of something enormous. Both
+ * sides are cut rather than the diff skipped — the output is capped anyway.
+ */
+const MAX_DIFF_CHARS = 400_000;
+
+function hunksOf(before: string, after: string) {
+  const cut = (text: string): string =>
+    text.length > MAX_DIFF_CHARS ? text.slice(0, MAX_DIFF_CHARS) : text;
+  // File names and headers go unused: the view prints `file` itself, and the
+  // `--- / +++` preamble would only repeat it.
+  return structuredPatch("a", "b", cut(before), cut(after), "", "", {
+    context: DIFF_CONTEXT,
+  }).hunks;
+}
+
+/**
+ * A unified diff for one edit, from the strings the tool was called with.
+ *
+ * The line numbers are relative to the fragment, not to the file. `Edit` sends
+ * the two strings and nothing else, so where they sat in the file is not
+ * knowable from the transcript alone.
+ *
+ * ponytail: absolute numbers need the file's content at the time of the call.
+ * Reading it back off an earlier `Read` in the same session would place most of
+ * them, at the cost of being wrong whenever it guesses the wrong `Read`.
  */
 export function diffOfEdit(use: ToolUse): UnifiedDiffData | undefined {
   const file = typeof use.input.file_path === "string" ? use.input.file_path : undefined;
   if (!file) return undefined;
 
-  const before = typeof use.input.old_string === "string" ? use.input.old_string : "";
-  const after =
-    typeof use.input.new_string === "string"
-      ? use.input.new_string
-      : typeof use.input.content === "string"
-        ? use.input.content
-        : "";
-  if (!before && !after) return undefined;
-
-  const lines: DiffLine[] = [{ kind: "meta", text: `@@ ${file} @@` }];
-  const push = (kind: DiffLineKind, text: string, marker: string): void => {
-    for (const line of text.split("\n")) {
-      if (lines.length > MAX_DIFF_LINES) return;
-      lines.push({ kind, text: `${marker}${line}` });
+  const lines: DiffLine[] = [];
+  for (const { before, after } of editPairs(use)) {
+    for (const hunk of hunksOf(before, after)) {
+      lines.push({
+        kind: "meta",
+        text: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
+      });
+      let oldNum = hunk.oldStart;
+      let newNum = hunk.newStart;
+      for (const raw of hunk.lines) {
+        const text = raw.slice(1);
+        // "\ No newline at end of file" is a note about the file, not a line of
+        // it, and falls through unprinted.
+        if (raw.startsWith("-")) lines.push({ kind: "del", oldNum: oldNum++, text });
+        else if (raw.startsWith("+")) lines.push({ kind: "add", newNum: newNum++, text });
+        else if (raw.startsWith(" "))
+          lines.push({ kind: "context", oldNum: oldNum++, newNum: newNum++, text });
+      }
     }
-  };
-  push("del", before, "- ");
-  push("add", after, "+ ");
-  if (lines.length > MAX_DIFF_LINES) lines.push({ kind: "meta", text: "@@ truncated @@" });
-  return { file, lines };
+  }
+
+  // An edit that replaced a string with itself has nothing to show.
+  if (lines.length === 0) return undefined;
+
+  const dropped = lines.length - MAX_DIFF_LINES;
+  return dropped > 0
+    ? { file, lines: lines.slice(0, MAX_DIFF_LINES), truncated: dropped }
+    : { file, lines };
 }
 
 /**

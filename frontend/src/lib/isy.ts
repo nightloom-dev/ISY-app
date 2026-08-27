@@ -168,9 +168,27 @@ export function thresholdOf(score: number): Threshold {
 
 export type DiffLineKind = "meta" | "context" | "add" | "del"
 
-export type DiffLine = { kind: DiffLineKind; num?: number; text: string }
+/** One token of syntax highlighting, attached by `lib/highlight.ts` on the server. */
+export type CodeToken = { text: string; color?: string }
 
-export type UnifiedDiffData = { file: string; lines: DiffLine[] }
+export type DiffLine = {
+  kind: DiffLineKind
+  /** Where the line sat before the edit. Absent on additions and hunk headers. */
+  oldNum?: number
+  /** Where it sits after. Absent on deletions and hunk headers. */
+  newNum?: number
+  /** The line itself, with no `+`/`-` marker: `kind` already carries the sign. */
+  text: string
+  /** Present once the page has run the diff through Shiki. */
+  tokens?: CodeToken[]
+}
+
+export type UnifiedDiffData = {
+  file: string
+  lines: DiffLine[]
+  /** Lines the server cut, so the view can say how many. */
+  truncated?: number
+}
 
 export type TranscriptRole = "user" | "assistant" | "tool"
 
@@ -193,8 +211,8 @@ export type PRStatus = "ready" | "pending" | "reanalyzing"
 
 /**
  * Where the pull request itself is, as opposed to `PRStatus`, which is where its
- * analysis got to. A pull request closed before ISY started listening has no
- * webhook to have heard, so the server answers "open" for it.
+ * analysis got to. Only the archive carries it: Zone 1 is open pull requests by
+ * definition, so a card has nothing to say about state.
  */
 export type PRState = "open" | "closed" | "merged"
 
@@ -210,7 +228,6 @@ export type PRSummary = {
 
 export type ActivePR = PRSummary & {
   status: PRStatus
-  state: PRState
   agent: AgentKind
   branch: string
   counts: Partial<Record<Severity, number>>
