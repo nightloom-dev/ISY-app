@@ -29,6 +29,8 @@ export interface FeedNodeData {
   quiet?: boolean;
   /** Identical calls folded into this one. Absent when nothing folded. */
   repeat?: number;
+  /** Thinking and prose folded into this row. Absent when nothing folded. */
+  absorbed?: number;
 }
 
 export type FeedItem =
@@ -42,7 +44,7 @@ export type FeedItem =
       /** `Edited core.py`. Absent when the run has no single object to name. */
       label?: string;
       /** Thinking and prose the run swallowed, so the header can say how much. */
-      quiet?: number;
+      absorbed?: number;
     }
   | { type: "insight"; id: string; t: number; severity: UiSeverity; body: string; anchorId: string };
 
@@ -307,11 +309,17 @@ export function groupNodes(nodes: readonly FeedNodeData[]): FeedItem[] {
       const first = run[0]!;
       const last = run[run.length - 1]!;
       const acts = run.filter((node) => !node.quiet);
+      // A run of nothing but reasoning still has to show as something, so it
+      // keeps its own nodes and falls back to the plural label.
+      const shown = collapseRepeats(acts.length > 0 ? acts : run);
+      const absorbed = run.length - shown.reduce((total, node) => total + (node.repeat ?? 1), 0);
 
-      if (run.length >= GROUP_MIN) {
-        // A run of nothing but reasoning still has to show as something, so it
-        // keeps its own nodes and falls back to the plural label.
-        const shown = collapseRepeats(acts.length > 0 ? acts : run);
+      if (shown.length === 1 && acts.length > 0 && run.length > 1) {
+        // Everything the run did was one act, repeated or thought about. A
+        // panel holding a single row would cost a click and hide nothing, so
+        // the row carries the counts itself.
+        items.push({ type: "node", ...shown[0]!, absorbed: absorbed || undefined });
+      } else if (run.length >= GROUP_MIN) {
         const kind = shown.reduce((best, node) =>
           KIND_RANK[node.kind] > KIND_RANK[best.kind] ? node : best,
         ).kind;
@@ -330,7 +338,7 @@ export function groupNodes(nodes: readonly FeedNodeData[]): FeedItem[] {
                 ? `${VERB_PAST[kind]} ${targets.size} files`
                 : undefined,
           items: shown,
-          quiet: run.length - shown.reduce((total, node) => total + (node.repeat ?? 1), 0),
+          absorbed,
           // No GroupStart/GroupEnd marker exists in a transcript, so the span is
           // the distance between the first and last node in the run.
           durationSec: Math.max(0, last.t - first.t),

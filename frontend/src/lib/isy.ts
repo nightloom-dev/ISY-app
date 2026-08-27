@@ -34,6 +34,8 @@ export type FeedNodeData = {
   quiet?: boolean
   /** Identical calls folded into this one. Absent when nothing folded. */
   repeat?: number
+  /** Thinking and prose folded into this row. Absent when nothing folded. */
+  absorbed?: number
 }
 
 export type FeedItem =
@@ -48,7 +50,7 @@ export type FeedItem =
       /** First node to last, in seconds. */
       durationSec?: number
       /** Thinking and prose the run swallowed. */
-      quiet?: number
+      absorbed?: number
     }
   | {
       type: "insight"

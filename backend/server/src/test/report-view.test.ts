@@ -155,7 +155,7 @@ test("a run is one object, not one tool: reads and edits on a file are one group
       ["Editing src/core.py", 1],
     ],
   );
-  assert.equal(group.type === "group" && group.quiet, 2);
+  assert.equal(group.type === "group" && group.absorbed, 2);
 });
 
 test("a sweep through many files is still one run, counted rather than named", () => {
@@ -167,6 +167,24 @@ test("a sweep through many files is still one run, counted rather than named", (
   ]);
   const group = items[0]!;
   assert.equal(group.type === "group" && group.label, "Explored 4 files");
+});
+
+test("a run that did one thing is a row with its counts, not a panel", () => {
+  const items = groupNodes([
+    node("a", "write", 0, { target: "core.py", label: "Editing src/core.py" }),
+    node("b", "thinking", 3, { quiet: true }),
+    node("c", "write", 6, { target: "core.py", label: "Editing src/core.py" }),
+    node("d", "message", 9, { quiet: true, label: "Assistant message" }),
+  ]);
+
+  assert.deepEqual(
+    items.map((item) => item.type),
+    ["node"],
+  );
+  const row = items[0]!;
+  assert.equal(row.type === "node" && row.label, "Editing src/core.py");
+  assert.equal(row.type === "node" && row.repeat, 2);
+  assert.equal(row.type === "node" && row.absorbed, 2);
 });
 
 test("a pause and a user turn each end a run", () => {
@@ -192,10 +210,14 @@ test("a pause and a user turn each end a run", () => {
     node("e", "read", 10, { target: "core.py" }),
     node("f", "read", 12, { target: "core.py" }),
   ]);
+  // The read and the thinking behind it are one row; the turn stands between
+  // that row and the run it set off.
   assert.deepEqual(
     turn.map((item) => item.type),
-    ["node", "node", "node", "group"],
+    ["node", "node", "group"],
   );
+  assert.equal(turn[0]!.type === "node" && turn[0]!.absorbed, 1);
+  assert.equal(turn[1]!.type === "node" && turn[1]!.label, "User message");
 });
 
 test("a run of nothing but reasoning keeps its nodes and its plural label", () => {
@@ -209,7 +231,7 @@ test("a run of nothing but reasoning keeps its nodes and its plural label", () =
   assert.equal(group.type === "group" && group.kind, "thinking");
   assert.equal(group.type === "group" && group.label, undefined);
   assert.equal(group.type === "group" && group.items.length, 4);
-  assert.equal(group.type === "group" && group.quiet, 0);
+  assert.equal(group.type === "group" && group.absorbed, 0);
 });
 
 test("an insight lands on the transcript message its anchor points at", () => {

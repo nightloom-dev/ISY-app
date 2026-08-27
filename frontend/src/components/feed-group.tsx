@@ -1,11 +1,11 @@
 "use client"
 
-import { Brain, ChevronRight } from "lucide-react"
+import { ChevronRight } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { duration, relTime } from "@/lib/format"
 import { KIND_PLURAL, type FeedNodeData, type NodeKind } from "@/lib/isy"
-import { FeedNode } from "@/components/feed-node"
+import { AbsorbedMark, FeedNode } from "@/components/feed-node"
 import {
   Collapsible,
   CollapsibleContent,
@@ -18,7 +18,7 @@ export interface FeedGroupProps {
   /** `Edited core.py` — what the run was about, when it was about one thing. */
   label?: string
   durationSec?: number
-  quiet?: number
+  absorbed?: number
   defaultOpen?: boolean
   /** Plumbing for the nested FeedNodes; the group itself is never selectable. */
   selectedId?: string | null
@@ -31,7 +31,7 @@ export function FeedGroup({
   items,
   label,
   durationSec,
-  quiet = 0,
+  absorbed = 0,
   defaultOpen = false,
   selectedId,
   onSelect,
@@ -82,15 +82,7 @@ export function FeedGroup({
               {meta}
             </span>
           )}
-          {quiet > 0 && (
-            <span
-              className="flex shrink-0 items-center gap-1 font-mono text-meta text-fg-faint"
-              title={`${quiet} reasoning and message steps`}
-            >
-              <Brain aria-hidden className="size-3" />
-              {quiet}
-            </span>
-          )}
+          <AbsorbedMark n={absorbed} />
         </div>
       </CollapsibleTrigger>
 
@@ -107,6 +99,7 @@ export function FeedGroup({
               label={item.label}
               hasTrace={item.hasTrace}
               repeat={item.repeat}
+              absorbed={item.absorbed}
               selected={selectedId === item.id}
               onSelect={onSelect ? () => onSelect(item.id) : undefined}
             />

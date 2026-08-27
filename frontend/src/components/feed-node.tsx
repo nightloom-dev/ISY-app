@@ -1,5 +1,7 @@
 "use client"
 
+import { Brain } from "lucide-react"
+
 import { cn } from "@/lib/utils"
 import { relTime } from "@/lib/format"
 import { KIND_ICON, type NodeKind } from "@/lib/isy"
@@ -13,6 +15,8 @@ export interface FeedNodeProps {
   hasTrace: boolean
   /** Identical calls folded into this row. Shown as `×N`. */
   repeat?: number
+  /** Thinking and prose folded into this row. */
+  absorbed?: number
   selected: boolean
   onSelect?: () => void
 }
@@ -24,6 +28,7 @@ export function FeedNode({
   label,
   hasTrace,
   repeat,
+  absorbed,
   selected,
   onSelect,
 }: FeedNodeProps) {
@@ -70,6 +75,7 @@ export function FeedNode({
             ×{repeat}
           </span>
         ) : null}
+        <AbsorbedMark n={absorbed} />
       </div>
     </>
   )
@@ -113,5 +119,22 @@ export function FeedNode({
         {absolute}
       </TooltipContent>
     </Tooltip>
+  )
+}
+
+/**
+ * What a row or a group swallowed: reasoning and prose neither of which is ever
+ * quoted (§11.1), so a count is everything there is to show.
+ */
+export function AbsorbedMark({ n = 0 }: { n?: number }) {
+  if (n <= 0) return null
+  return (
+    <span
+      className="tabular flex shrink-0 items-center gap-1 font-mono text-meta text-fg-faint"
+      title={`${n} reasoning and message steps`}
+    >
+      <Brain aria-hidden className="size-3" />
+      {n}
+    </span>
   )
 }
