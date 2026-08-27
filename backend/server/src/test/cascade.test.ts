@@ -420,9 +420,10 @@ test("a published signal carries the tool calls behind it", async () => {
   assert.ok(evidence);
   assert.equal(evidence.anchorIndex, 1);
   assert.deepEqual(evidence.steps, [
-    { i: 0, tool: "Edit", detail: "src/pay.ts" },
-    { i: 1, tool: "Bash", detail: "npm install left-pad" },
+    { i: 0, tool: "Edit", detail: "src/pay.ts", at: "2026-08-17T12:00:00.000Z" },
+    { i: 1, tool: "Bash", detail: "npm install left-pad", at: "2026-08-17T12:01:00.000Z" },
   ]);
+  assert.equal(evidence.omitted, 0);
 });
 
 test("a signal the model could not anchor still reaches the gate", async () => {

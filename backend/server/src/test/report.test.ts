@@ -167,9 +167,16 @@ test("the evidence trail is folded away under the note", () => {
     signal({
       evidence: {
         anchorIndex: 76,
+        omitted: 0,
         steps: [
-          { i: 71, tool: "Edit", detail: "src/worker.rs" },
-          { i: 73, tool: "Bash", detail: "cargo test --lib sweep", failed: true },
+          { i: 71, tool: "Edit", detail: "src/worker.rs", at: "2026-08-25T12:41:03.000Z" },
+          {
+            i: 73,
+            tool: "Bash",
+            detail: "cargo test --lib sweep",
+            failed: true,
+            at: "2026-08-25T12:46:11.000Z",
+          },
         ],
         startedAt: "2026-08-25T12:41:03.000Z",
         endedAt: "2026-08-25T12:46:11.000Z",
@@ -178,9 +185,37 @@ test("the evidence trail is folded away under the note", () => {
   ]);
 
   assert.match(body, /<details><summary>Session trail · 2 steps · 12:41–12:46 UTC<\/summary>/);
-  assert.match(body, /\n- `#73` Bash `cargo test --lib sweep` — failed\n/);
+  // One stem column top to bottom: the trail reads as one run, not two calls.
+  assert.match(body, /\n12:41 ┌ Edit  src\/worker\.rs\n/);
+  assert.match(body, /\n12:46 │ Bash  cargo test --lib sweep  ✗ failed\n/);
   // The anchored record is a message here, so the trail ends on its own row.
-  assert.match(body, /\n- `#76` ← this note\n<\/details>/);
+  assert.match(body, /\n      └ ← this note\n````\n<\/details>/);
+});
+
+test("the trail says where it was cut and where the agent stopped working", () => {
+  const at = (minute: number) => `2026-08-25T12:${String(minute).padStart(2, "0")}:00.000Z`;
+  const body = render([
+    signal({
+      evidence: {
+        anchorIndex: 40,
+        omitted: 36,
+        steps: [
+          { i: 36, tool: "Read", detail: "src/worker.rs", at: at(41) },
+          { i: 38, tool: "Bash", detail: "cargo build", at: at(42) },
+          { i: 40, tool: "Edit", detail: "src/worker.rs", at: at(51) },
+        ],
+        startedAt: at(41),
+        endedAt: at(51),
+      },
+    }),
+  ]);
+
+  assert.match(body, /Session trail · 3 of 39 steps · 12:41–12:51 UTC/);
+  // The window is a cut, not the start of the session, and the first step says so.
+  assert.match(body, /\n      ⋮ 36 earlier steps\n12:41 │ Read/);
+  // A minute between calls is the agent working; nine is the agent gone.
+  assert.ok(!body.includes("⋮ 1m"));
+  assert.match(body, /\n      ⋮ 9m\n12:51 └ Edit/);
 });
 
 test("a signal with no evidence prints the note alone", () => {

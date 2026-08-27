@@ -64,13 +64,21 @@ test("the trail is the tool calls leading up to the anchored record", () => {
   assert.ok(evidence);
   assert.equal(evidence.anchorIndex, 6);
   assert.deepEqual(evidence.steps, [
-    { i: 0, tool: "Read", detail: "src/worker.rs" },
-    { i: 2, tool: "Edit", detail: "src/worker.rs" },
-    { i: 4, tool: "Bash", detail: "cargo test --lib sweep", failed: true },
+    { i: 0, tool: "Read", detail: "src/worker.rs", at: parsed.records[0]?.timestamp },
+    { i: 2, tool: "Edit", detail: "src/worker.rs", at: parsed.records[2]?.timestamp },
+    {
+      i: 4,
+      tool: "Bash",
+      detail: "cargo test --lib sweep",
+      failed: true,
+      at: parsed.records[4]?.timestamp,
+    },
   ]);
   // Calls made after the anchor belong to later work, not to this signal.
   assert.equal(evidence.endedAt, parsed.records[6]?.timestamp);
   assert.equal(evidence.startedAt, parsed.records[0]?.timestamp);
+  // Nothing was cut: the trail is the whole run, and says so by omitting the head.
+  assert.equal(evidence.omitted, 0);
 });
 
 test("only the last few calls are kept, and the anchor may be one of them", () => {
@@ -86,6 +94,9 @@ test("only the last few calls are kept, and the anchor may be one of them", () =
   );
   // The anchor is a tool call here, so the trail ends on it rather than past it.
   assert.equal(evidence.anchorIndex, evidence.steps.at(-1)?.i);
+  // The three calls the window dropped are counted, so the report can say the
+  // trail starts mid-run instead of letting it read as the whole session.
+  assert.equal(evidence.omitted, 3);
 });
 
 test("a long command is clipped to one line", () => {

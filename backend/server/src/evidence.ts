@@ -16,12 +16,21 @@ export interface EvidenceStep {
   /** The one argument that says what the call was about. May be empty. */
   detail: string;
   failed?: boolean;
+  /** When the call was made, so the trail can show where the agent paused. */
+  at?: string;
 }
 
 export interface SignalEvidence {
   /** Index of the anchored record: equal to the last step when it is a tool call. */
   anchorIndex: number;
   steps: EvidenceStep[];
+  /**
+   * Tool calls before the window. Printed as one line above the trail: without
+   * it the first step reads as the start of the session rather than as the
+   * point the trail was cut, which is what made the trail look like a handful
+   * of unrelated calls instead of the tail of a longer run.
+   */
+  omitted: number;
   startedAt?: string;
   endedAt?: string;
 }
@@ -74,23 +83,22 @@ export function buildEvidence(
   const anchorIndex = indexOfUuid(session, anchorUuid);
   if (anchorIndex === undefined) return undefined;
 
-  const steps = session.toolUses
-    .filter((use) => use.recordIndex <= anchorIndex)
-    .slice(-limit)
-    .map((use) => ({
-      i: use.recordIndex,
-      tool: use.name,
-      detail: detailOf(use),
-      ...(use.result?.isError ? { failed: true } : {}),
-    }));
+  const before = session.toolUses.filter((use) => use.recordIndex <= anchorIndex);
+  const steps = before.slice(-limit).map((use) => ({
+    i: use.recordIndex,
+    tool: use.name,
+    detail: detailOf(use),
+    ...(use.result?.isError ? { failed: true } : {}),
+    ...(use.timestamp === undefined ? {} : { at: use.timestamp }),
+  }));
 
   if (steps.length === 0) return undefined;
 
-  const first = session.toolUses.find((use) => use.recordIndex === steps[0]!.i);
   return {
     anchorIndex,
     steps,
-    startedAt: first?.timestamp,
+    omitted: before.length - steps.length,
+    startedAt: steps[0]!.at,
     endedAt: session.records[anchorIndex]?.timestamp,
   };
 }

@@ -127,32 +127,77 @@ function clock(iso: string | undefined): string | undefined {
 }
 
 /**
+ * A pause worth drawing. Tool calls land seconds apart, so a minute is still
+ * the agent working; below this a row per gap would break the line it draws.
+ */
+const GAP_MS = 120_000;
+
+/** How long the agent was away between two steps, as `4m` or `1h20`. */
+function pause(from: string | undefined, to: string | undefined): string | undefined {
+  if (!from || !to) return undefined;
+  const ms = Date.parse(to) - Date.parse(from);
+  if (!Number.isFinite(ms) || ms < GAP_MS) return undefined;
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/** Time column, padded so the stem below it stays in one column. */
+const TIME_WIDTH = 5;
+
+/**
  * The tool calls behind the note, folded away. Collapsed rather than inline
  * because §8 is explicit that the comment is scanned: the trail is for the
  * reviewer who does not believe the body, and it costs nothing until then.
+ *
+ * Drawn as a preformatted timeline rather than a bullet list. The list version
+ * printed a record index per row, and indexes that jump — `#71`, `#73`, `#76` —
+ * read as three unrelated calls with holes between them, when they are in fact
+ * consecutive tool calls with the agent's own messages in between. The stem
+ * column carries the continuity instead, the clipped head and the pauses are
+ * drawn where they actually happened, and the index, which the reviewer has
+ * nothing to look it up in, is gone.
  */
 function trail(evidence: SignalEvidence): string {
-  const rows = evidence.steps.map((step) => {
-    const detail = step.detail ? ` \`${step.detail}\`` : "";
-    return `- \`#${step.i}\` ${step.tool}${detail}${step.failed ? " — failed" : ""}`;
-  });
-
+  const steps = evidence.steps;
+  const width = Math.max(...steps.map((step) => step.tool.length));
   // The anchor is the last step only when it is itself a tool call; a message
   // anchor gets its own row so the trail visibly ends where the signal does.
-  const last = evidence.steps.at(-1);
-  if (last && evidence.anchorIndex > last.i) {
-    rows.push(`- \`#${evidence.anchorIndex}\` ← this note`);
+  const dangling = evidence.anchorIndex > (steps.at(-1)?.i ?? -1);
+
+  const rows: string[] = [];
+  const broken = (text: string) => rows.push(`${" ".repeat(TIME_WIDTH)} ⋮ ${text}`);
+
+  if (evidence.omitted > 0) {
+    broken(`${evidence.omitted} earlier step${evidence.omitted === 1 ? "" : "s"}`);
   }
+
+  steps.forEach((step, n) => {
+    const waited = pause(steps[n - 1]?.at, step.at);
+    if (waited) broken(waited);
+    const stem = n === steps.length - 1 && !dangling ? "└" : n === 0 && evidence.omitted === 0 ? "┌" : "│";
+    const time = (clock(step.at) ?? "").padEnd(TIME_WIDTH);
+    const detail = step.detail ? `  ${step.detail}` : "";
+    const failed = step.failed ? "  ✗ failed" : "";
+    rows.push(`${time} ${stem} ${step.tool.padEnd(width)}${detail}${failed}`.trimEnd());
+  });
+
+  if (dangling) rows.push(`${" ".repeat(TIME_WIDTH)} └ ← this note`);
 
   const from = clock(evidence.startedAt);
   const to = clock(evidence.endedAt);
   const span = from && to && (from === to ? from : `${from}–${to}`);
-  const count = `${evidence.steps.length} step${evidence.steps.length === 1 ? "" : "s"}`;
+  const shown = `${steps.length}${evidence.omitted > 0 ? ` of ${steps.length + evidence.omitted}` : ""}`;
+  const count = `${shown} step${steps.length + evidence.omitted === 1 ? "" : "s"}`;
 
   return [
     `<details><summary>${line("Session trail", count, span && `${span} UTC`)}</summary>`,
     "",
+    // Four backticks: a step detail is a command line, and a command line can
+    // carry a fence of its own.
+    "````text",
     rows.join("\n"),
+    "````",
     "</details>",
   ].join("\n");
 }
