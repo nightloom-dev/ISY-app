@@ -1,3 +1,4 @@
+import { CATEGORY_LABELS, agentPromptText } from "./report.js";
 import { frictionScore } from "./report-view.js";
 import { uiAgent, uiSeverity } from "./serialize.js";
 import type { UiAgent, UiSeverity } from "./serialize.js";
@@ -63,6 +64,16 @@ export interface LogbookRow {
   href: string;
 }
 
+/** One finding as `isy notes` prints it: what the reviewer scans, plus the task itself. */
+export interface TerminalNote {
+  label: string;
+  severity: string;
+  confidence: number;
+  file: string | null;
+  line: number | null;
+  prompt: string;
+}
+
 export interface HotSpot {
   path: string;
   failures: number;
@@ -71,6 +82,22 @@ export interface HotSpot {
 
 export function signalsOf(row: AnalysisRow): Signal[] {
   return Array.isArray(row.signals) ? (row.signals as unknown as Signal[]) : [];
+}
+
+/**
+ * The stored signals as terminal notes. The prompt is the same text the pull
+ * request comment carries, built by the same function, so the comment and the
+ * terminal can never drift apart.
+ */
+export function terminalNotes(row: AnalysisRow): TerminalNote[] {
+  return signalsOf(row).map((signal) => ({
+    label: CATEGORY_LABELS[signal.category],
+    severity: signal.severity,
+    confidence: signal.confidence,
+    file: signal.files[0] ?? null,
+    line: signal.diffLine,
+    prompt: agentPromptText(signal, { repoFullName: row.repoFullName, prNumber: row.prNumber }),
+  }));
 }
 
 /** The report page is a front-end route; the server only ever hands out its path. */

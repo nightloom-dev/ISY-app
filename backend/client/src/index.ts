@@ -7,17 +7,29 @@ import { runCommitCommand } from "./commands/commit.js";
 import { runHealth } from "./commands/health.js";
 import { runInit } from "./commands/init.js";
 import { runLogout } from "./commands/logout.js";
+import { runNotes } from "./commands/notes.js";
 import { runStatus } from "./commands/status.js";
 import { formatUploadAlert, formatUploadReport, runUpload } from "./commands/upload.js";
 import { errorMessage, logError } from "./log.js";
 
-const COMMANDS = new Set(["init", "status", "check", "health", "upload", "commit", "logout", "analyze"]);
+const COMMANDS = new Set([
+  "init",
+  "status",
+  "check",
+  "health",
+  "upload",
+  "commit",
+  "logout",
+  "analyze",
+  "notes",
+]);
 const USAGE =
   "Usage: isy <init|status|logout> [--silent] [--json] [--token <token>]\n" +
   "       isy upload [--silent] [--hook] [--all] [--agent <claude|kimi|codex>]\n" +
   "       isy commit [--hook] [--json]\n" +
   "       isy check [--ping] [--json] [--hook] [--agent <claude|kimi|codex>]\n" +
   "       isy health [--json] [--fix]\n" +
+  "       isy notes [--pr <number>] [--json]\n" +
   "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]\n" +
   "                   [--expect <dir>] [--update]";
 
@@ -46,6 +58,7 @@ function parse() {
         all: { type: "boolean", default: false },
         agent: { type: "string" },
         fix: { type: "boolean", default: false },
+        pr: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
       },
     });
@@ -68,6 +81,7 @@ async function run(
     all: boolean;
     agent?: string;
     fix: boolean;
+    pr?: string;
   },
   positionals: string[],
 ): Promise<void> {
@@ -76,6 +90,11 @@ async function run(
       return runStatus({ json: values.json }, process.cwd());
     case "check":
       return runCheck({ json: values.json, hook: values.hook, ping: values.ping, agent: values.agent });
+    case "notes": {
+      const pr = values.pr === undefined ? undefined : Number(values.pr);
+      if (pr !== undefined && !Number.isInteger(pr)) throw new Error("--pr takes a pull request number");
+      return runNotes({ json: values.json, pr }, process.cwd());
+    }
     case "health":
       return runHealth({ json: values.json, fix: values.fix }, process.cwd());
     case "init":

@@ -8,6 +8,7 @@ import {
   logbookRows,
   prKey,
   repoList,
+  terminalNotes,
 } from "../dashboard.js";
 import type { AnalysisRow, SessionRow } from "../dashboard.js";
 import { prisma } from "../db.js";
@@ -97,6 +98,64 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     const [sessions, queued] = await Promise.all([sessionsFor(rows), queuedPrs()]);
     return { prs: activePrs(rows, sessions, queued) };
   });
+
+  /**
+   * What `isy notes` prints in the terminal: the same findings as the sticky
+   * comment, each already written as a task for a coding agent. The comment is
+   * on GitHub and the session that earned it is over, so this is the shortest
+   * path from "ISY said something" to an agent fixing it on the branch it is
+   * about.
+   *
+   * Scoped like the rest of the dashboard, and answered from `Analysis.signals`
+   * alone — no transcript is read, so it stays cheap enough to run per commit.
+   */
+  app.get<{ Querystring: { repo: string; branch?: string; pr?: number } }>(
+    "/api/v1/notes",
+    {
+      onRequest: authenticate,
+      schema: {
+        querystring: {
+          type: "object",
+          required: ["repo"],
+          properties: {
+            repo: { type: "string" },
+            branch: { type: "string" },
+            pr: { type: "integer", minimum: 1 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { repo, branch, pr } = request.query;
+      const repos = await userRepos(request.auth!.userId);
+      if (!repos.includes(repo)) return reply.code(404).send({ error: `no sessions for ${repo}` });
+
+      // An explicit pull request wins over the branch: `--pr` is how the caller
+      // says the checkout has moved on and the branch no longer identifies it.
+      const row = await prisma.analysis.findFirst({
+        where: {
+          repoFullName: repo,
+          outcome: { not: "error" },
+          ...(pr !== undefined ? { prNumber: pr } : branch ? { prBranch: branch } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+        select: ANALYSIS_FIELDS,
+      });
+
+      if (!row) {
+        const where = pr !== undefined ? `#${pr}` : branch ? `branch ${branch}` : "any pull request";
+        return reply.code(404).send({ error: `no analysis for ${repo} ${where}` });
+      }
+
+      return {
+        repo: row.repoFullName,
+        prNumber: row.prNumber,
+        branch: row.prBranch,
+        analysisId: row.id,
+        notes: terminalNotes(row),
+      };
+    },
+  );
 
   app.get("/api/v1/repos", { onRequest: authenticate }, async (request) => {
     const repos = await userRepos(request.auth!.userId);

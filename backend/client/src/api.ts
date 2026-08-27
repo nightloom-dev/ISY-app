@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import type { GitMetadata } from "./git.js";
+import { errorMessage } from "./log.js";
 import type { CommitMark } from "./state.js";
 
 const gzipAsync = promisify(gzip);
@@ -136,4 +137,58 @@ export async function verifyToken(
       : undefined;
 
   return { ok: true, githubLogin };
+}
+
+/** One finding as the terminal shows it, task included (§8). */
+export interface Note {
+  label: string;
+  severity: string;
+  confidence: number;
+  file: string | null;
+  line: number | null;
+  prompt: string;
+}
+
+export interface NotesResponse {
+  repo: string;
+  prNumber: number;
+  branch: string | null;
+  analysisId: string;
+  notes: Note[];
+}
+
+/**
+ * The findings for one branch, already written as tasks for a coding agent.
+ * Errors come back as thrown messages rather than an outcome union: unlike an
+ * upload there is nothing to queue and retry — the user is at the terminal and
+ * wants the reason now.
+ */
+export async function fetchNotes(
+  options: ApiOptions & { repo: string; branch?: string; pr?: number },
+): Promise<NotesResponse> {
+  const url = new URL("/api/v1/notes", options.baseUrl);
+  url.searchParams.set("repo", options.repo);
+  if (options.pr !== undefined) url.searchParams.set("pr", String(options.pr));
+  else if (options.branch) url.searchParams.set("branch", options.branch);
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: { Authorization: `Bearer ${options.token}` },
+      signal: AbortSignal.timeout(options.timeoutMs ?? UPLOAD_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new Error(`could not reach ${options.baseUrl}: ${errorMessage(error)}`);
+  }
+
+  const parsed: unknown = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    const message =
+      typeof parsed === "object" && parsed !== null && "error" in parsed
+        ? String((parsed as { error: unknown }).error)
+        : `request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  return parsed as NotesResponse;
 }

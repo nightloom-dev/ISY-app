@@ -18,7 +18,7 @@ const STAGE0 =
   "Sessions matched, but the stage-0 heuristics gate filtered them all out (too short or no file edits). Nothing to analyse.";
 
 /** Human-readable names, never the machine keys (§8). */
-const CATEGORY_LABELS: Record<SignalCategory, string> = {
+export const CATEGORY_LABELS: Record<SignalCategory, string> = {
   abandoned_approach: "Abandoned approach",
   unverified_assumption: "Unverified assumption",
   known_gap: "Known gap",
@@ -202,10 +202,88 @@ function trail(evidence: SignalEvidence): string {
   ].join("\n");
 }
 
-/** One block per signal: a heading to scan, a body to read, a trail to check (§8). */
+/**
+ * What the agent that picks the note up should actually do. The body says what
+ * happened; a fixing agent needs the next move, and the category is the only
+ * field that carries it reliably enough to template on.
+ */
+const CATEGORY_TASKS: Record<SignalCategory, string> = {
+  abandoned_approach:
+    "decide whether dropping that approach was right. If the problem it addressed is still open in the shipped code, solve it there or restore the approach.",
+  unverified_assumption:
+    "check the assumption against the code or a real run instead of trusting it, then fix whichever of the two is wrong.",
+  known_gap:
+    "close the gap, or record it as an issue or a TODO with an owner so it stops being invisible.",
+  test_modified_to_pass:
+    "restore the original assertion and make the production code satisfy it. If the assertion really was wrong, say why in the test.",
+  external_dependency:
+    "justify the dependency — license, maintenance, size — or drop it for existing code in this repository or the standard library.",
+  unverified_fix:
+    "work out what actually exercises the change — its tests, or the command it belongs to — because nothing ran after the edit.",
+  error_suppressed:
+    "remove the suppression and handle the error, or narrow it to the one case that is genuinely safe and comment why.",
+  destructive_command:
+    "check what that command destroyed and whether it must be restored, then make the step guarded or reversible.",
+  user_correction_ignored:
+    "apply the correction that was given during the session, or state why it should not be applied.",
+};
+
+/** Fence runs defused: the prompt is printed inside a fence of its own. */
+function plain(text: string): string {
+  return text.replace(/`{3,}/g, "'''").trim();
+}
+
+/** Where the fixing agent starts reading, as a path rather than a link. */
+function where(signal: Signal): string {
+  const file = signal.files[0];
+  if (!file) return "In this pull request";
+  const path = file.replace(/^\.?\/+/, "");
+  const also = signal.files.length > 1 ? `, also ${signal.files.slice(1).join(", ")}` : "";
+  const at = signal.diffLine === null ? "" : ` around line ${signal.diffLine}`;
+  return `In ${path}${at}${also}`;
+}
+
+/**
+ * The note rewritten as a task, so the reviewer hands it to a coding agent
+ * instead of retyping it. Templated from the signal's own fields: the model
+ * already spent a call on this pull request, and a category plus a body is
+ * enough for an instruction that invents nothing.
+ *
+ * Self-contained on purpose. The session that earned the note is over by the
+ * time anyone reads it, and §11 rules out quoting its prompts or its thinking,
+ * so the fixing agent gets a place, a finding and a task rather than a history.
+ */
+export function agentPromptText(signal: Signal, pr: Pick<PrRef, "repoFullName" | "prNumber">): string {
+  const absent =
+    !signal.survivedToDiff && !SURVIVAL_EXEMPT.has(signal.category)
+      ? " The edit never reached the diff, so read it as intent from the session, not as code in the file."
+      : "";
+
+  return [
+    `${where(signal)}: ISY flagged "${CATEGORY_LABELS[signal.category]}" (${signal.severity} severity, ${Math.round(signal.confidence * 100)}% confidence) in the agent session behind ${pr.repoFullName}#${pr.prNumber}.`,
+    `What the session showed: ${plain(signal.title)} — ${plain(signal.body)}${absent}`,
+    `Task: ${CATEGORY_TASKS[signal.category]} Then check it with a real run and report what you changed and what the run said. If the note is wrong, say so instead of editing around it.`,
+  ].join("\n\n");
+}
+
+/** Collapsed for the same reason as the trail: it costs nothing until wanted (§8). */
+function agentPrompt(signal: Signal, pr: PrRef): string {
+  return [
+    "<details><summary>🤖 Prompt for AI agents</summary>",
+    "",
+    "````text",
+    agentPromptText(signal, pr),
+    "````",
+    "</details>",
+  ].join("\n");
+}
+
+/** One block per signal: a heading to scan, a body to read, a trail to check, a task to hand off (§8). */
 function section(signal: Signal, pr: PrRef): string {
-  const note = `${heading(signal, pr)}\n${signal.body}`;
-  return signal.evidence ? `${note}\n\n${trail(signal.evidence)}` : note;
+  const parts = [`${heading(signal, pr)}\n${signal.body}`];
+  if (signal.evidence) parts.push(trail(signal.evidence));
+  parts.push(agentPrompt(signal, pr));
+  return parts.join("\n\n");
 }
 
 function footer(lead?: string): string {

@@ -75,7 +75,7 @@ test("categories reach the reviewer by name, never as machine keys", () => {
   }
   // A signal with no file keeps its label rather than printing empty backticks.
   assert.match(body, /\*\*Known gap\*\* · high · 86%\n/);
-  assert.ok(!body.includes("``"));
+  assert.ok(!body.includes("[``]"));
 });
 
 test("the footer counts sessions and links the report when a base URL is set", () => {
@@ -218,9 +218,36 @@ test("the trail says where it was cut and where the agent stopped working", () =
   assert.match(body, /\n      ⋮ 9m\n12:51 └ Edit/);
 });
 
-test("a signal with no evidence prints the note alone", () => {
+test("a signal with no evidence prints the note without a trail", () => {
   const body = render([signal()]);
 
-  assert.ok(!body.includes("<details>"));
+  assert.ok(!body.includes("Session trail"));
   assert.match(body, /86%.*\nThe agent removed the assertion/);
+});
+
+test("every note carries a ready-to-paste task for a coding agent", () => {
+  const body = render([signal({ files: ["tests/payments/test_rounding.py", "src/money.py"] })]);
+  const start = body.indexOf("<details><summary>🤖");
+  const block = body.slice(start, body.indexOf("</details>", start) + "</details>".length);
+
+  assert.match(block, /In tests\/payments\/test_rounding\.py around line 42, also src\/money\.py:/);
+  assert.match(block, /"Test weakened to pass" \(high severity, 86% confidence\) in the agent session behind acme\/api#12/);
+  assert.match(block, /Task: restore the original assertion/);
+  // The prompt is fenced with four backticks so a body of its own cannot break out.
+  assert.ok(block.includes("\n````text\n") && block.trimEnd().endsWith("</details>"));
+});
+
+test("a note with no file and no line still produces a usable task", () => {
+  const body = render([signal({ category: "known_gap", anchor: null, files: [], diffLine: null })]);
+
+  assert.match(body, /In this pull request: ISY flagged "Known gap"/);
+  assert.match(body, /Task: close the gap/);
+});
+
+test("a fence inside the model's text cannot break the prompt block", () => {
+  const body = render([signal({ body: "The agent wrote ```` then closed it wrong." })]);
+  const start = body.indexOf("<details><summary>🤖");
+  const block = body.slice(start, body.indexOf("</details>", start));
+
+  assert.ok(!block.slice(block.indexOf("````text") + 8, block.lastIndexOf("````")).includes("```"));
 });

@@ -68,8 +68,12 @@ ISY молчит: ни комментария, ни заглушки.
   `ISY_MODEL_TRIAGE` и `ISY_MODEL_DEEP` обязаны быть id из каталога того шлюза, который
   назван в `ISY_LLM_URL`; дефолта у URL нет, без него провайдер падает на старте вызова.
 - **Команд CLI больше**, чем в ТЗ: кроме `init`, `status`, `upload`, `logout`, `analyze`
-  есть `check`, `health`, `commit`. Плюс git-хук `post-commit` (`npx isy commit --hook || true`),
+  есть `check`, `health`, `commit`, `notes`. Плюс git-хук `post-commit` (`npx isy commit --hook || true`),
   который ставится в репозиторий и уважает `core.hooksPath`.
+- **`isy notes` печатает те же заметки, что и комментарий в PR**, каждую в виде готового
+  задания для кодящего агента (`report.ts:agentPromptText`). Репозиторий и ветку берёт из
+  git, анализ ищет по ним же (`--pr <N>`, когда ветка уже уехала). Чинит всегда новая
+  сессия: старый транскрипт для этого не нужен и цитировать его нельзя (§11).
 - **Каждый вызов модели пишется на диск**: `$ISY_DATA_DIR/llm/<owner>_<repo>/pr-<N>/*.json`.
   API поверх этих файлов нет, выключается `ISY_LLM_LOG=0`, никто их не чистит.
 
@@ -113,6 +117,7 @@ POST /webhooks/github
 GET  /r/:analysisId          302 на <PUBLIC_WEB_URL>/pr/:analysisId
 GET  /api/v1/reports/:id     публичный: доступ по неугадываемой ссылке (§9)
 GET  /api/v1/prs             ↓ дальше — только с сессией, скоуп по userRepos
+GET  /api/v1/notes           ?repo&branch|pr — заметки с промптами для `isy notes`
 GET  /api/v1/repos
 GET  /api/v1/history         ?limit&offset
 GET  /api/v1/hotspots        ?window=week

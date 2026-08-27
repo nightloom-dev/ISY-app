@@ -8,6 +8,7 @@ import {
   logbookRows,
   prKey,
   severityCounts,
+  terminalNotes,
 } from "../dashboard.js";
 import type { AnalysisRow, SessionRow } from "../dashboard.js";
 import type { Signal } from "../stage2.js";
@@ -156,4 +157,37 @@ test("agentsSeen names every CLI once, and never invents gemini", () => {
     session({ id: "s4", agent: null }),
   ]);
   assert.deepEqual(seen, ["claude-code", "codex-cli"]);
+});
+
+test("terminal notes carry the label the comment uses and a task naming the pull request", () => {
+  const row = analysis({
+    prNumber: 7,
+    signals: [
+      {
+        category: "test_modified_to_pass",
+        severity: "high",
+        confidence: 0.9,
+        title: "Assertion removed",
+        body: "The agent dropped the assertion instead of fixing the rounding.",
+        files: ["tests/test_rounding.py"],
+        diffLine: 42,
+        anchor: { sessionId: "s1", uuid: "u1", kind: "tool_use" },
+        survivedToDiff: true,
+      },
+    ] as unknown as AnalysisRow["signals"],
+  });
+
+  const [note] = terminalNotes(row);
+
+  assert.equal(note?.label, "Test weakened to pass");
+  assert.equal(note?.file, "tests/test_rounding.py");
+  assert.equal(note?.line, 42);
+  assert.match(note!.prompt, /In tests\/test_rounding\.py around line 42: ISY flagged "Test weakened to pass"/);
+  assert.match(note!.prompt, /behind acme\/api#7/);
+  // The machine key never leaves the pipeline (§8).
+  assert.ok(!note!.prompt.includes("test_modified_to_pass"));
+});
+
+test("a run with no signals yields no notes rather than an empty note", () => {
+  assert.deepEqual(terminalNotes(analysis({ signals: null })), []);
 });
