@@ -183,3 +183,60 @@ export type TranscriptMessageData = {
   diff?: UnifiedDiffData
   defaultOpen?: boolean
 }
+
+/**
+ * The shapes the API answers with. Mirrors `backend/server/src/dashboard.ts`
+ * and `report-view.ts`: the server already speaks the front end's severities
+ * and agent names, so nothing is translated on this side.
+ */
+export type PRStatus = "ready" | "pending" | "reanalyzing"
+
+export type PRSummary = {
+  id: string
+  score: number | null
+  repo: string
+  number: number
+  title: string
+  updatedAt: string
+  href: string
+}
+
+export type ActivePR = PRSummary & {
+  status: PRStatus
+  agent: AgentKind
+  branch: string
+  counts: Partial<Record<Severity, number>>
+}
+
+export type LogbookRow = {
+  id: string
+  date: string
+  repo: string
+  number: number
+  title: string
+  score: number
+  durationSec: number
+  insightCount: number
+  href: string
+}
+
+export type HotSpot = { path: string; failures: number; dominant: Severity }
+
+export type SystemStatusData = {
+  webhook: "live" | "degraded" | "down"
+  /** ISO, or null when no webhook has ever arrived. Formatted for display by the page. */
+  lastSyncAt: string | null
+  connectedRepos: number
+  agentsSeen: AgentKind[]
+}
+
+export type ReportViewData = {
+  analysisId: string
+  sessionId: string
+  startedAt: string
+  pr: { title: string; repo: string; number: number; url: string }
+  breadcrumbRepo: string
+  friction: { score: number; iterations: number; durationSec: number; tokens: number }
+  feed: FeedItem[]
+  transcript: TranscriptMessageData[]
+}

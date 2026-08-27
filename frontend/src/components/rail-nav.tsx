@@ -26,11 +26,11 @@ const DOT_LABEL: Record<WebhookState, string> = {
 
 /** DESIGN_SYSTEM_PATCH §2 — the product has no top header; this rail is it. */
 export function RailNav({
-  webhook = "live",
-  lastSyncLabel = "2m ago",
+  webhook,
+  lastSyncLabel,
 }: {
-  webhook?: WebhookState
-  lastSyncLabel?: string
+  webhook: WebhookState
+  lastSyncLabel: string
 }) {
   const pathname = usePathname()
   const [hash, setHash] = useState("")

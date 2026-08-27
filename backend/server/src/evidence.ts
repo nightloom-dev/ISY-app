@@ -54,7 +54,7 @@ const DETAIL_KEYS = [
 ];
 
 /** One line, no backticks: the detail is rendered inside a code span. */
-function detailOf(use: ToolUse): string {
+export function detailOf(use: ToolUse): string {
   for (const key of DETAIL_KEYS) {
     const value = use.input[key];
     if (typeof value !== "string" || value.length === 0) continue;

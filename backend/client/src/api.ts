@@ -12,6 +12,8 @@ export const DEFAULT_API_BASE_URL = "https://isy-production.up.railway.app";
 
 export interface UploadPayload {
   sessionId: string;
+  /** Which CLI recorded this (§4.5). The server cannot tell Codex from Claude Code. */
+  agent?: string;
   contentHash: string;
   startedAt: string;
   endedAt: string;

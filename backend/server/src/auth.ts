@@ -1,0 +1,115 @@
+import type { FastifyReply, FastifyRequest } from "fastify";
+import { prisma } from "./db.js";
+import { bearerToken, hashToken } from "./tokens.js";
+
+/**
+ * One guard for every authenticated route. The CLI sends `Authorization:
+ * Bearer`, the browser sends a cookie, and both carry the same `ApiToken` — a
+ * second session model would be a second thing to revoke.
+ */
+export const SESSION_COOKIE = "isy_token";
+
+export interface AuthContext {
+  userId: string;
+  tokenId: string;
+  githubId: number;
+  githubLogin: string;
+}
+
+declare module "fastify" {
+  interface FastifyRequest {
+    auth?: AuthContext;
+  }
+}
+
+/**
+ * ponytail: one cookie read by name, no dependency. Swap in @fastify/cookie the
+ * day anything needs signing or more than one cookie.
+ */
+export function cookieToken(header: string | undefined): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== SESSION_COOKIE) continue;
+    const value = part.slice(eq + 1).trim();
+    return value.length > 0 ? decodeURIComponent(value) : undefined;
+  }
+  return undefined;
+}
+
+export function setSessionCookie(reply: FastifyReply, token: string, secure: boolean): void {
+  const attributes = [
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    // The token itself never expires; the cookie outliving the browser session
+    // is what keeps the dashboard from asking for GitHub on every visit.
+    `Max-Age=${60 * 60 * 24 * 30}`,
+  ];
+  if (secure) attributes.push("Secure");
+  reply.header("set-cookie", attributes.join("; "));
+}
+
+export function clearSessionCookie(reply: FastifyReply): void {
+  reply.header("set-cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+}
+
+/**
+ * Runs on `onRequest`, before the body is read, so an unauthenticated client
+ * cannot make us buffer 50 MB.
+ */
+export async function authenticate(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  const token = bearerToken(request.headers.authorization) ?? cookieToken(request.headers.cookie);
+  if (!token) {
+    await reply.code(401).send({ error: "Authorization: Bearer <token> is required" });
+    return;
+  }
+
+  const record = await prisma.apiToken.findUnique({
+    where: { tokenHash: hashToken(token) },
+    include: { user: true },
+  });
+
+  if (!record || record.revokedAt) {
+    // A stale cookie is the common case here; drop it so the browser stops sending it.
+    if (!bearerToken(request.headers.authorization)) clearSessionCookie(reply);
+    await reply.code(401).send({ error: "token is unknown or revoked" });
+    return;
+  }
+
+  request.auth = {
+    userId: record.userId,
+    tokenId: record.id,
+    githubId: record.user.githubId,
+    githubLogin: record.user.githubLogin,
+  };
+
+  await prisma.apiToken.update({
+    where: { id: record.id },
+    data: { lastUsedAt: new Date() },
+  });
+}
+
+/**
+ * The repositories this user may look at.
+ *
+ * `Analysis` has no owner: it is keyed by repository, and a pull request can be
+ * analysed from sessions several people uploaded. The only link a user has to a
+ * repository is having uploaded a session for it, so that is the scope.
+ *
+ * ponytail: this is "whoever uploaded, sees" — not GitHub's permission model.
+ * Replace with installation membership once an `Installation` table exists.
+ */
+export async function userRepos(userId: string): Promise<string[]> {
+  const rows = await prisma.session.findMany({
+    where: { userId },
+    distinct: ["repoFullName"],
+    select: { repoFullName: true },
+  });
+  return rows.map((row) => row.repoFullName);
+}

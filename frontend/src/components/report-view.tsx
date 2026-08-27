@@ -3,8 +3,7 @@
 import { useCallback, useMemo, useState } from "react"
 
 import { SEVERITY_ORDER, type FeedItem, type Severity } from "@/lib/isy"
-import type { PRSummary } from "@/lib/mock"
-import type { TranscriptMessageData } from "@/lib/isy"
+import type { PRSummary, TranscriptMessageData } from "@/lib/isy"
 import { Breadcrumbs } from "@/components/breadcrumbs"
 import { Drawer } from "@/components/drawer"
 import { Feed } from "@/components/feed"

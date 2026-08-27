@@ -1,0 +1,195 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseLines } from "isy/parser";
+import { buildReportView, feedNodes, frictionIndex, groupNodes } from "../report-view.js";
+import type { FeedNodeData } from "../report-view.js";
+import type { Signal } from "../stage2.js";
+
+const START = "2026-08-22T09:00:00.000Z";
+
+function at(seconds: number): string {
+  return new Date(Date.parse(START) + seconds * 1000).toISOString();
+}
+
+function user(uuid: string, seconds: number, text: string): string {
+  return JSON.stringify({
+    type: "user",
+    uuid,
+    timestamp: at(seconds),
+    message: { role: "user", content: [{ type: "text", text }] },
+  });
+}
+
+function assistant(uuid: string, seconds: number, content: unknown[]): string {
+  return JSON.stringify({
+    type: "assistant",
+    uuid,
+    timestamp: at(seconds),
+    message: { role: "assistant", content },
+  });
+}
+
+function toolResult(uuid: string, seconds: number, id: string, text: string): string {
+  return JSON.stringify({
+    type: "user",
+    uuid,
+    timestamp: at(seconds),
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text }] },
+  });
+}
+
+function use(id: string, name: string, input: Record<string, unknown>): unknown {
+  return { type: "tool_use", id, name, input };
+}
+
+const LINES = [
+  user("u1", 0, "Add a rate limiter."),
+  assistant("a1", 4, [{ type: "thinking", thinking: "secret reasoning" }]),
+  assistant("a2", 6, [{ type: "text", text: "I will add the middleware." }]),
+  assistant("a3", 10, [use("t1", "Read", { file_path: "src/gateway.ts" })]),
+  toolResult("r1", 11, "t1", "line one\nline two"),
+  assistant("a4", 14, [use("t2", "Grep", { pattern: "limiter" })]),
+  assistant("a5", 18, [use("t3", "Glob", { pattern: "src/**" })]),
+  assistant("a6", 22, [use("t4", "Read", { file_path: "src/auth.ts" })]),
+  assistant("a7", 30, [
+    use("t5", "Edit", {
+      file_path: "src/auth.ts",
+      old_string: "if (!user) throw new AuthError();",
+      new_string: "// TODO",
+    }),
+  ]),
+  assistant("a8", 40, [use("t6", "Bash", { command: "npm test" })]),
+  toolResult("r2", 44, "t6", "ok"),
+];
+
+test("the feed says what the agent did without quoting what anyone said", () => {
+  const session = parseLines(LINES);
+  const nodes = feedNodes(session, Date.parse(START));
+
+  const labels = nodes.map((node) => node.label);
+  assert.deepEqual(labels.slice(0, 3), ["User message", "Thinking", "Assistant message"]);
+  // §11.1: neither the prompt nor the thinking text reaches a label.
+  assert.ok(!labels.some((label) => /rate limiter|secret reasoning/.test(label)));
+  // A tool call is what the agent did, so its argument is fair game.
+  assert.ok(labels.includes("Reading src/gateway.ts"));
+  assert.ok(labels.includes("Editing src/auth.ts"));
+  assert.ok(labels.includes("npm test"));
+
+  const kinds = nodes.map((node) => node.kind);
+  assert.deepEqual(kinds.slice(0, 3), ["message", "thinking", "message"]);
+  assert.equal(nodes.find((node) => node.label === "npm test")?.kind, "exec");
+  // Seconds from the start of the session, not wall-clock.
+  assert.equal(nodes[0]!.t, 0);
+  assert.equal(nodes.find((node) => node.label === "npm test")?.t, 40);
+});
+
+test("four consecutive nodes of one kind collapse into a group, three do not", () => {
+  const node = (id: string, kind: FeedNodeData["kind"], t: number): FeedNodeData => ({
+    id,
+    t,
+    kind,
+    label: id,
+    hasTrace: true,
+  });
+
+  const three = groupNodes([
+    node("a", "read", 1),
+    node("b", "read", 2),
+    node("c", "read", 3),
+    node("d", "exec", 4),
+  ]);
+  assert.deepEqual(
+    three.map((item) => item.type),
+    ["node", "node", "node", "node"],
+  );
+
+  const four = groupNodes([
+    node("a", "read", 1),
+    node("b", "read", 2),
+    node("c", "read", 5),
+    node("d", "read", 9),
+    node("e", "exec", 10),
+  ]);
+  assert.deepEqual(
+    four.map((item) => item.type),
+    ["group", "node"],
+  );
+  const group = four[0]!;
+  assert.equal(group.type === "group" && group.items.length, 4);
+  // No group marker exists in a transcript: the span is first node to last.
+  assert.equal(group.type === "group" && group.durationSec, 8);
+});
+
+test("an insight lands on the transcript message its anchor points at", () => {
+  const signal = {
+    category: "error_suppressed",
+    severity: "high",
+    confidence: 0.9,
+    title: "Guard removed",
+    body: "The agent dropped the null check to get the build passing.",
+    files: ["src/auth.ts"],
+    diffLine: null,
+    anchor: { sessionId: "s1", uuid: "a7", kind: "tool_use" },
+    survivedToDiff: true,
+  } as unknown as Signal;
+
+  const report = buildReportView({
+    analysisId: "an1",
+    repoFullName: "acme/api",
+    prNumber: 42,
+    prTitle: "Rate limiter",
+    signals: [signal],
+    tokens: 12_000,
+    sessions: [
+      {
+        id: "s1",
+        startedAt: new Date(START),
+        endedAt: new Date(Date.parse(START) + 44_000),
+        parsed: parseLines(LINES),
+      },
+    ],
+  });
+
+  const insight = report.feed.find((item) => item.type === "insight");
+  assert.ok(insight && insight.type === "insight");
+  // FRONT-BACK D5: the front end has no "high".
+  assert.equal(insight.severity, "critical");
+  assert.ok(insight.anchorId.startsWith("a7-"));
+  // FRONT-BACK D6: the anchor has to name a message the drawer actually renders.
+  assert.ok(report.transcript.some((message) => message.id === insight.anchorId));
+  assert.equal(insight.t, 30);
+
+  const edit = report.transcript.find((message) => message.toolName === "Edit");
+  assert.equal(edit?.diff?.file, "src/auth.ts");
+  assert.ok(edit?.diff?.lines.some((line) => line.kind === "del"));
+
+  const read = report.transcript.find((message) => message.toolName === "Read");
+  assert.equal(read?.lines, 2);
+
+  assert.equal(report.pr.url, "https://github.com/acme/api/pull/42");
+  assert.equal(report.breadcrumbRepo, "api");
+  assert.equal(report.friction.durationSec, 44);
+  assert.equal(report.friction.tokens, 12_000);
+});
+
+test("the worst signal picks the band, the count moves inside it", () => {
+  const signal = (severity: string): Signal => ({ severity }) as unknown as Signal;
+  const score = (...severities: string[]): number =>
+    frictionIndex({
+      signals: severities.map(signal),
+      iterations: 0,
+      durationSec: 0,
+      tokens: 0,
+    }).score;
+
+  // thresholdOf: 1-4 CLEAN, 5-7 FRICTION, 8-10 CRITICAL.
+  assert.equal(score(), 1);
+  assert.equal(score("low"), 3);
+  assert.equal(score("low", "low"), 4);
+  // A count cannot push a band past its ceiling.
+  assert.equal(score("low", "low", "low", "low"), 4);
+  // One high signal must never print CLEAN.
+  assert.equal(score("high"), 8);
+  assert.equal(score("high", "medium", "low"), 10);
+  assert.equal(score("medium"), 5);
+});

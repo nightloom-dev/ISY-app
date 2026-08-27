@@ -112,6 +112,8 @@ async function recordAnalysis(
       repoFullName: payload.repoFullName,
       prNumber: payload.prNumber,
       prHeadSha: payload.prHeadSha,
+      prTitle: payload.prTitle || null,
+      prBranch: payload.branch,
       sessionIds: result.sessionIds,
       candidateHash: result.candidateHash,
       stage: result.stage,

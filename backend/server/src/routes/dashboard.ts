@@ -1,0 +1,180 @@
+import type { FastifyInstance } from "fastify";
+import { authenticate, userRepos } from "../auth.js";
+import {
+  HISTORY_SCAN,
+  activePrs,
+  agentsSeen,
+  hotSpots,
+  logbookRows,
+  prKey,
+  repoList,
+} from "../dashboard.js";
+import type { AnalysisRow, SessionRow } from "../dashboard.js";
+import { prisma } from "../db.js";
+import { webhookHealth } from "./webhooks.js";
+
+const ANALYSIS_FIELDS = {
+  id: true,
+  repoFullName: true,
+  prNumber: true,
+  prTitle: true,
+  prBranch: true,
+  sessionIds: true,
+  outcome: true,
+  signals: true,
+  createdAt: true,
+} as const;
+
+const HOT_SPOT_WINDOW_DAYS = 7;
+const HISTORY_PAGE = 20;
+const MAX_HISTORY_PAGE = 100;
+/** A webhook this old means GitHub stopped talking to us, not that it is quiet. */
+const WEBHOOK_DOWN_MS = 7 * 24 * 60 * 60 * 1000;
+const WEBHOOK_DEGRADED_MS = 24 * 60 * 60 * 1000;
+
+async function recentAnalyses(repos: string[], take = HISTORY_SCAN): Promise<AnalysisRow[]> {
+  if (repos.length === 0) return [];
+  return prisma.analysis.findMany({
+    where: { repoFullName: { in: repos } },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: ANALYSIS_FIELDS,
+  });
+}
+
+/**
+ * The sessions those analyses were built from, by id. One query for the whole
+ * page rather than one per row: the agent badge and the duration column both
+ * need them.
+ */
+async function sessionsFor(rows: readonly AnalysisRow[]): Promise<Map<string, SessionRow>> {
+  const ids = [...new Set(rows.flatMap((row) => row.sessionIds))];
+  if (ids.length === 0) return new Map();
+  const sessions = await prisma.session.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, agent: true, startedAt: true, endedAt: true },
+  });
+  return new Map(sessions.map((session) => [session.id, session]));
+}
+
+/** Pull requests with work in flight (FRONT-BACK D3), as `repo#number` keys. */
+async function queuedPrs(): Promise<Set<string>> {
+  const jobs = await prisma.job.findMany({
+    where: { kind: "analyze_pr", status: { in: ["pending", "running"] } },
+    select: { payload: true },
+  });
+
+  const keys = new Set<string>();
+  for (const job of jobs) {
+    const payload = job.payload as { repoFullName?: string; prNumber?: number } | null;
+    if (typeof payload?.repoFullName === "string" && typeof payload.prNumber === "number") {
+      keys.add(prKey(payload.repoFullName, payload.prNumber));
+    }
+  }
+  return keys;
+}
+
+function webhookStatus(lastAt: Date | undefined): "live" | "degraded" | "down" {
+  if (!lastAt) return "down";
+  const age = Date.now() - lastAt.getTime();
+  if (age > WEBHOOK_DOWN_MS) return "down";
+  // A rejected signature means something is misconfigured on one side or the other.
+  if (age > WEBHOOK_DEGRADED_MS || webhookHealth.rejected > 0) return "degraded";
+  return "live";
+}
+
+/**
+ * Everything the dashboard reads. Scoped by `userRepos`: a repository this user
+ * never uploaded a session for is not theirs to look at.
+ */
+export async function registerDashboardRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/api/v1/prs", { onRequest: authenticate }, async (request) => {
+    const repos = await userRepos(request.auth!.userId);
+    const rows = await recentAnalyses(repos);
+    const [sessions, queued] = await Promise.all([sessionsFor(rows), queuedPrs()]);
+    return { prs: activePrs(rows, sessions, queued) };
+  });
+
+  app.get("/api/v1/repos", { onRequest: authenticate }, async (request) => {
+    const repos = await userRepos(request.auth!.userId);
+    const rows = await recentAnalyses(repos);
+    const [sessions, queued] = await Promise.all([sessionsFor(rows), queuedPrs()]);
+    return { repos: repoList(repos, activePrs(rows, sessions, queued)) };
+  });
+
+  app.get<{ Querystring: { limit?: number; offset?: number } }>(
+    "/api/v1/history",
+    {
+      onRequest: authenticate,
+      schema: {
+        querystring: {
+          type: "object",
+          properties: {
+            limit: { type: "integer", minimum: 1, maximum: MAX_HISTORY_PAGE },
+            offset: { type: "integer", minimum: 0 },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const repos = await userRepos(request.auth!.userId);
+      if (repos.length === 0) return { rows: [], total: 0 };
+
+      const limit = request.query.limit ?? HISTORY_PAGE;
+      const offset = request.query.offset ?? 0;
+      const where = { repoFullName: { in: repos }, outcome: { not: "error" } };
+
+      const [rows, total] = await Promise.all([
+        prisma.analysis.findMany({
+          where,
+          orderBy: { createdAt: "desc" },
+          skip: offset,
+          take: limit,
+          select: ANALYSIS_FIELDS,
+        }),
+        prisma.analysis.count({ where }),
+      ]);
+
+      return { rows: logbookRows(rows, await sessionsFor(rows)), total };
+    },
+  );
+
+  app.get<{ Querystring: { window?: string } }>(
+    "/api/v1/hotspots",
+    { onRequest: authenticate },
+    async (request) => {
+      const repos = await userRepos(request.auth!.userId);
+      if (repos.length === 0) return { items: [], sessions: 0 };
+
+      // `week` is the only window the design asks for; anything else means the
+      // same thing until a second one exists.
+      const since = new Date(Date.now() - HOT_SPOT_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+      const rows = await prisma.analysis.findMany({
+        where: { repoFullName: { in: repos }, createdAt: { gte: since } },
+        orderBy: { createdAt: "desc" },
+        take: HISTORY_SCAN,
+        select: ANALYSIS_FIELDS,
+      });
+      return hotSpots(rows);
+    },
+  );
+
+  app.get("/api/v1/system", { onRequest: authenticate }, async (request) => {
+    const userId = request.auth!.userId;
+    const [repos, sessions] = await Promise.all([
+      userRepos(userId),
+      prisma.session.findMany({
+        where: { userId },
+        distinct: ["agent"],
+        select: { id: true, agent: true, startedAt: true, endedAt: true },
+      }),
+    ]);
+
+    return {
+      webhook: webhookStatus(webhookHealth.lastAt),
+      lastSyncAt: webhookHealth.lastAt?.toISOString() ?? null,
+      connectedRepos: repos.length,
+      agentsSeen: agentsSeen(sessions),
+    };
+  });
+}

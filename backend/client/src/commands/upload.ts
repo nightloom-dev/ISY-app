@@ -73,6 +73,7 @@ export async function buildPayload(
 
   return {
     sessionId: session.sessionId ?? fallbackSessionId,
+    agent: agent.id,
     contentHash,
     startedAt: session.meta.startedAt ?? now,
     endedAt: session.meta.endedAt ?? now,

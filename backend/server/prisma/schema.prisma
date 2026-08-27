@@ -42,6 +42,8 @@ model Session {
   candidates      Json?
   /// Digest of that output. Null means stage 0 has not run for this version yet.
   candidateHash   String?
+  /// Which CLI recorded the session (§4.5). Optional: uploads from older clients have none.
+  agent           String?
   startedAt       DateTime
   endedAt         DateTime
   rawPath         String
@@ -61,6 +63,9 @@ model Analysis {
   repoFullName String
   prNumber     Int
   prHeadSha    String
+  /// Copied off the webhook payload, so the UI never needs a GET /pulls/{n}.
+  prTitle      String?
+  prBranch     String?
   sessionIds   String[]
   /// The stage 0 digest this run was based on: an unchanged one can be reused.
   candidateHash String?

@@ -63,6 +63,11 @@ npm run calibrate:corpus    # реальный корпус ~/.claude/projects
 
 Health check: `curl localhost:3000/healthz` → `{"ok":true}`
 
+Веб-интерфейс требует входа: открыть http://localhost:3001, он редиректит на
+`/auth/github?web=1`, а тот — на GitHub. После возврата кука `isy_token` ставится на
+origin фронтенда (через прокси из `next.config.ts`), и server components ходят в API
+с ней. Выход — `POST /auth/logout`.
+
 ## Деплой
 
 Прод: **https://isy-production.up.railway.app** (Railway, база — `postgres.railway.internal` по приватной сети).
@@ -83,6 +88,9 @@ docker build -t isy-server . && docker run --rm --network host -e DATABASE_URL=p
 2. Заполнить остальные переменные из `backend/server/.env.example`.
 3. Указать healthcheck-путь `/healthz`.
 4. `PUBLIC_BASE_URL` — публичный URL приложения, выданный хостингом. Он же идёт в настройки GitHub App: callback `<PUBLIC_BASE_URL>/auth/github/callback`, webhook `<PUBLIC_BASE_URL>/webhooks/github`.
+5. `PUBLIC_WEB_URL` — публичный URL фронтенда: туда возвращается браузер после входа и
+   туда же редиректит `/r/:analysisId` из комментария в PR. Если фронт и API на одном
+   домене, переменную можно не задавать — по умолчанию берётся `PUBLIC_BASE_URL`.
 
 Для текущего деплоя это:
 

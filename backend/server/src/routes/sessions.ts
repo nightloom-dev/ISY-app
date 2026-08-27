@@ -2,61 +2,15 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { deleteTranscript, storeTranscript } from "../storage.js";
-import { bearerToken, createRateLimiter, hashToken } from "../tokens.js";
+import { authenticate } from "../auth.js";
+import { createRateLimiter } from "../tokens.js";
 
 export const MAX_BODY_BYTES = 50 * 1024 * 1024;
 
 const RATE_LIMIT_PER_HOUR = 60;
 const GZIP_MAGIC = 0x1f8b;
 
-interface AuthContext {
-  userId: string;
-  tokenId: string;
-  githubId: number;
-  githubLogin: string;
-}
-
-declare module "fastify" {
-  interface FastifyRequest {
-    auth?: AuthContext;
-  }
-}
-
 const uploadLimiter = createRateLimiter(RATE_LIMIT_PER_HOUR, 60 * 60 * 1000);
-
-/**
- * Runs on `onRequest`, before the body is read, so an unauthenticated client
- * cannot make us buffer 50 MB.
- */
-async function authenticate(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const token = bearerToken(request.headers.authorization);
-  if (!token) {
-    await reply.code(401).send({ error: "Authorization: Bearer <token> is required" });
-    return;
-  }
-
-  const record = await prisma.apiToken.findUnique({
-    where: { tokenHash: hashToken(token) },
-    include: { user: true },
-  });
-
-  if (!record || record.revokedAt) {
-    await reply.code(401).send({ error: "token is unknown or revoked" });
-    return;
-  }
-
-  request.auth = {
-    userId: record.userId,
-    tokenId: record.id,
-    githubId: record.user.githubId,
-    githubLogin: record.user.githubLogin,
-  };
-
-  await prisma.apiToken.update({
-    where: { id: record.id },
-    data: { lastUsedAt: new Date() },
-  });
-}
 
 async function rateLimit(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const auth = request.auth;
@@ -79,6 +33,8 @@ const sessionBodySchema = {
     startedAt: { type: "string", minLength: 1 },
     endedAt: { type: "string", minLength: 1 },
     claudeVersion: { type: "string" },
+    // Which CLI recorded it. Absent from uploads by clients older than the field.
+    agent: { type: "string", pattern: "^[a-z0-9-]{1,32}$" },
     isyVersion: { type: "string" },
     git: {
       type: "object",
@@ -119,6 +75,7 @@ interface SessionBody {
   endedAt: string;
   claudeVersion?: string;
   isyVersion?: string;
+  agent?: string;
   git: { remote: string; branch: string; headSha: string; recentShas?: string[] };
   transcript: string;
   commits?: { sha: string; records: number }[];
@@ -200,6 +157,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
       const rawPath = await storeTranscript(auth.userId, body.sessionId, digest, raw);
 
       const record = {
+        agent: body.agent ?? null,
         repoFullName: body.git.remote,
         branch: body.git.branch,
         headSha: body.git.headSha,

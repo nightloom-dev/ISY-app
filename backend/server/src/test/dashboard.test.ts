@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  activePrs,
+  agentsSeen,
+  hotSpots,
+  latestPerPr,
+  logbookRows,
+  prKey,
+  severityCounts,
+} from "../dashboard.js";
+import type { AnalysisRow, SessionRow } from "../dashboard.js";
+import type { Signal } from "../stage2.js";
+
+function signal(severity: string, ...files: string[]): Signal {
+  return { severity, files } as unknown as Signal;
+}
+
+function analysis(overrides: Partial<AnalysisRow> = {}): AnalysisRow {
+  return {
+    id: "an1",
+    repoFullName: "acme/api",
+    prNumber: 42,
+    prTitle: "Rate limiter",
+    prBranch: "feat/limiter",
+    sessionIds: ["s1"],
+    outcome: "published",
+    signals: [],
+    createdAt: new Date("2026-08-22T09:00:00.000Z"),
+    ...overrides,
+  };
+}
+
+function session(overrides: Partial<SessionRow> = {}): SessionRow {
+  return {
+    id: "s1",
+    agent: "claude",
+    startedAt: new Date("2026-08-22T09:00:00.000Z"),
+    endedAt: new Date("2026-08-22T09:04:12.000Z"),
+    ...overrides,
+  };
+}
+
+test("only the newest run of a pull request reaches the triage list", () => {
+  const rows = [
+    analysis({ id: "new", createdAt: new Date("2026-08-22T10:00:00Z") }),
+    analysis({ id: "old", createdAt: new Date("2026-08-21T10:00:00Z") }),
+    analysis({ id: "other", prNumber: 43 }),
+  ];
+
+  assert.deepEqual(
+    latestPerPr(rows).map((row) => row.id),
+    ["new", "other"],
+  );
+
+  // A failed attempt computed nothing, so the last real verdict stands.
+  const withError = [analysis({ id: "failed", outcome: "error" }), analysis({ id: "good" })];
+  assert.deepEqual(
+    latestPerPr(withError).map((row) => row.id),
+    ["good"],
+  );
+});
+
+test("a card carries the front end's severities, its agent and its status", () => {
+  const rows = [
+    analysis({ signals: [signal("high"), signal("high"), signal("low")] }),
+    analysis({ id: "an2", prNumber: 43, sessionIds: ["s2"], signals: [] }),
+  ];
+  const sessions = new Map([
+    ["s1", session()],
+    ["s2", session({ id: "s2", agent: "codex" })],
+  ]);
+  const queued = new Set([prKey("acme/api", 43)]);
+
+  const [first, second] = activePrs(rows, sessions, queued);
+
+  assert.equal(first!.agent, "claude-code");
+  assert.deepEqual(first!.counts, { critical: 2, assumption: 1 });
+  // Three signals, the worst of them critical: the top of the CRITICAL band.
+  assert.equal(first!.score, 10);
+  // Nothing queued for this pull request.
+  assert.equal(first!.status, "ready");
+  assert.equal(first!.href, "/pr/an1");
+  assert.equal(first!.branch, "feat/limiter");
+
+  assert.equal(second!.agent, "codex-cli");
+  // Queued, and a verdict already exists: this is a re-analysis.
+  assert.equal(second!.status, "reanalyzing");
+  assert.equal(second!.score, 1);
+
+  // An upload from a client too old to send one has no agent to show.
+  const [orphan] = activePrs([analysis({ sessionIds: ["gone"] })], new Map(), new Set());
+  assert.equal(orphan!.agent, "unknown");
+});
+
+test("severity counts translate every backend severity and drop none", () => {
+  assert.deepEqual(severityCounts([signal("high"), signal("medium"), signal("medium")]), {
+    critical: 1,
+    friction: 2,
+  });
+  assert.deepEqual(severityCounts([]), {});
+});
+
+test("the logbook takes its duration from the sessions, not from the run", () => {
+  const rows = [analysis({ signals: [signal("medium")], sessionIds: ["s1", "s2"] })];
+  const sessions = new Map([
+    ["s1", session()],
+    [
+      "s2",
+      session({
+        id: "s2",
+        startedAt: new Date("2026-08-22T10:00:00Z"),
+        endedAt: new Date("2026-08-22T10:00:30Z"),
+      }),
+    ],
+  ]);
+
+  const [row] = logbookRows(rows, sessions);
+  assert.equal(row!.date, "2026-08-22");
+  assert.equal(row!.durationSec, 252 + 30);
+  assert.equal(row!.insightCount, 1);
+  assert.equal(row!.score, 5);
+  // A pull request whose title never arrived still needs a label.
+  const [untitled] = logbookRows([analysis({ prTitle: null })], sessions);
+  assert.equal(untitled!.title, "#42");
+});
+
+test("hot spots rank by how often a file comes back, worst severity settling ties", () => {
+  const rows = [
+    analysis({
+      sessionIds: ["s1"],
+      signals: [signal("high", "src/auth.ts"), signal("low", "src/auth.ts"), signal("medium", "lib/quota.ts")],
+    }),
+    analysis({ id: "an2", sessionIds: ["s2"], signals: [signal("low", "src/auth.ts")] }),
+  ];
+
+  const { items, sessions } = hotSpots(rows);
+  assert.equal(items[0]!.path, "src/auth.ts");
+  assert.equal(items[0]!.failures, 3);
+  // Two assumptions against one critical: the count wins, not the rank.
+  assert.equal(items[0]!.dominant, "assumption");
+  assert.equal(items[1]!.dominant, "friction");
+  // "Based on N sessions this week" counts sessions, not analyses.
+  assert.equal(sessions, 2);
+
+  // A tie goes to the worse severity.
+  const tied = hotSpots([analysis({ signals: [signal("low", "a.ts"), signal("high", "a.ts")] })]);
+  assert.equal(tied.items[0]!.dominant, "critical");
+});
+
+test("agentsSeen names every CLI once, and never invents gemini", () => {
+  const seen = agentsSeen([
+    session(),
+    session({ id: "s2", agent: "codex" }),
+    session({ id: "s3", agent: "claude" }),
+    session({ id: "s4", agent: null }),
+  ]);
+  assert.deepEqual(seen, ["claude-code", "codex-cli"]);
+});

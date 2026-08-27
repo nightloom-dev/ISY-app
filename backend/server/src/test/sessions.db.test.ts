@@ -247,6 +247,7 @@ test("reuses the last verdict only when nothing that fed it moved", {
     installationId: 1,
     branch: "main",
     prCreatedAt: "2026-08-20T09:00:00Z",
+    prTitle: "Reuse the last verdict",
   };
 
   const hashes = ["sha256:aa", "sha256:bb"];

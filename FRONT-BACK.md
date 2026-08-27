@@ -1,94 +1,102 @@
-# FRONT ↔ BACK — реестр нереализованных на бэкенде возможностей
+# FRONT ↔ BACK — контракт фронтенда и бэкенда
 
-Контракт между фронтендом (макеты + компоненты) и бэкендом. Фронтенд сейчас на 100% моках
-(`frontend/src/lib/mock.ts`), ни одного `fetch`/WebSocket. Прокси в `frontend/next.config.ts`:
-`/api/*`, `/auth/*`, `/healthz`. Бэкенд реализовал весь пайплайн приёма и анализа
-(upload → webhook → cascade → sticky-комментарий), но не отдаёт **ни одного** эндпоинта для UI.
-Ссылка «full report» в PR-комментарии ведёт в 404 — страницы `/r/:analysisId` нет.
+Что отдаёт каждый эндпоинт UI, откуда он это берёт и что осталось нереализованным.
+Фронтенд ходит в API из server components через `frontend/src/lib/api.ts`; моков нет.
 
 Источники: `TZ.md`, `frontend/layout/{HOMEPAGE_SPEC,COMPONENTS,DESIGN_SYSTEM,DESIGN_SYSTEM_PATCH}.md`,
-типы `frontend/src/lib/{isy,mock}.ts`, схема `backend/server/prisma/schema.prisma`.
+типы `frontend/src/lib/isy.ts`, схема `backend/server/prisma/schema.prisma`.
 
 ---
 
 ## A. Эндпоинты
 
-| # | Метод и путь | UI-контекст | Ожидаемый запрос → ответ | Статус |
+| # | Метод и путь | UI-контекст | Ответ | Статус |
 |---|---|---|---|---|
-| A1 | `GET /r/:analysisId` | ТЗ §9. Ссылка «full report» из sticky-комментария (`report.ts:reportLink`). Страница без SPA | ТЗ §9: все сигналы (включая отсечённые по порогу отображения), ссылки на файлы в GitHub, таймлайн сессий, служебные данные прогона (стадии, токены, стоимость, длительность) | **Отсутствует.** Маршрута нет в `server/src/index.ts`. Данные готовы: `Analysis.signals`, `sessionIds`, `stage`, `outcome`, `tokensIn/Out`, `costUsd`, `durationMs` + сырьё транскриптов (`storage.readTranscript`) |
-| A2 | `GET /api/v1/prs` | Triage Zone 1 «ACTIVE», `WidePRCard` | Без тела → `ActivePR[]` (mock.ts:195: id, score, status `ready/pending/reanalyzing`, agent, repo, number, branch, title, updatedAt, counts{critical,friction,assumption}, href) | **Отсутствует.** DB не хватает полей D1–D5; counts/score — агрегация по `Analysis.signals` |
-| A3 | `GET /api/v1/history?limit&offset` | Triage Zone 2 «HISTORY», `Logbook` + «Load more» (5 → +20, mock.ts) | `{ rows: LogbookRow[]{date, repo, number, title, score, durationSec, insightCount, href}, total }` | **Отсутствует.** Нет `title` (D2), `score`/`durationSec` (C5). Пагинация по `Analysis.createdAt DESC` |
-| A4 | `GET /api/v1/hotspots?window=week` | Aside «HOT SPOTS», `HotSpots` (max 6) | `{ items: {path, failures, dominant}[], sessions }` (mock.ts: HOT_SPOTS, HOT_SPOT_SESSIONS) | **Отсутствует.** Выводимо: распарсить `files` из `Analysis.signals`, группировка по файлу, dominant = мажоритарный severity, sessions = distinct `Analysis.sessionIds` за 7 дней |
-| A5 | `GET /api/v1/system` | Aside «SYSTEM», `SystemStatus` | `{ webhook: live/down/degraded, lastSyncAt, connectedRepos, agentsSeen }` (mock.ts: SYSTEM) | **Отсутствует.** Не из чего собрать — liveness/инсталляции/agentsSeen см. D8, D9, D1 |
-| A6 | `GET /api/v1/repos` | `PageHeader`, селектор репозиториев (скрыт при 1 репо, HOMEPAGE_SPEC §2.A) | `Repo[]{id, name, active}` (mock.ts: REPOS) | **Отсутствует.** Источник — инсталляции GitHub App (таблицы нет, D8) либо distinct `Session.repoFullName` |
-| A7 | `GET /api/v1/reports/:id` (либо `/api/v1/prs/:id`) | Страница отчёта `/pr/[id]`, `ReportView` | `ReportViewData` = mock REPORT/REPORT_EMPTY (mock.ts:167): sessionId, startedAt, pr{title,repo,number,url}, breadcrumbRepo, friction{score,iterations,durationSec,tokens}, feed[], transcript[], switcherItems | **Отсутствует.** Нужен серверный билдер фида и транскрипта (C2–C4) и Friction Index (C5). Транскрипт есть как сырьё; парсер переиспользуется из пакета `isy` (server уже тянет `isy/parser`, `isy/stage0`) |
-| A8 | `GET /api/v1/me` | Пока только CLI (`client/src/api.ts:verifyToken`), веб не вызывает | Реализован (routes/sessions.ts:117) | **Готов** для CLI. Для веб-дашборда авторизации нет — решение не принято (см. E5) |
-| A9 | `GET /api/v1/prs/:id/status` (опция) | pending/reanalyzing без перезагрузки | `{ status, score, updatedAt }` | **Отсутствует.** Если делать поллинг — покрывает место WebSocket'а (см. B). Realtime вынесен за MVP |
+| A1 | `GET /r/:analysisId` | Ссылка «full report» из sticky-комментария (`report.ts:reportLink`) | 302 на `<PUBLIC_WEB_URL>/pr/:analysisId` | **Готов** (`routes/reports.ts`). Отдельного серверного рендера нет: страница — фронтовая |
+| A2 | `GET /api/v1/prs` | Triage Zone 1 «ACTIVE», `WidePRCard`, а также Cmd+K switcher | `{ prs: ActivePR[] }` | **Готов** (`routes/dashboard.ts`). Последний непровальный `Analysis` на каждый (repo, pr) |
+| A3 | `GET /api/v1/history?limit&offset` | Triage Zone 2 «HISTORY», `Logbook` | `{ rows: LogbookRow[], total }` | **Готов.** Пагинация по `Analysis.createdAt DESC`, `outcome != error` |
+| A4 | `GET /api/v1/hotspots?window=week` | Aside «HOT SPOTS» (max 6) | `{ items: HotSpot[], sessions }` | **Готов.** Группировка `signal.files` за 7 дней |
+| A5 | `GET /api/v1/system` | Aside «SYSTEM», `SystemStatus` | `{ webhook, lastSyncAt, connectedRepos, agentsSeen }` | **Готов.** `lastSyncAt` — ISO либо `null`; строку «2m ago» делает страница через `age()` |
+| A6 | `GET /api/v1/repos` | `PageHeader`, селектор репозиториев | `{ repos: {id, name, active}[] }` | **Готов.** `id` = `name` = полное имя (`acme/api`); `active` — счёт по A2 |
+| A7 | `GET /api/v1/reports/:id` | Страница `/pr/[id]`, `ReportView` | `ReportViewData` | **Готов** (`report-view.ts`). Без авторизации — доступ по неугадываемой ссылке (§9) |
+| A8 | `GET /api/v1/me` | CLI (`client/src/api.ts:verifyToken`) | `{ id, githubId, githubLogin }` | **Готов** |
+| A9 | `GET /api/v1/prs/:id/status` | — | — | **Не сделан и не нужен.** Обновление статуса покрыто рефетчем A2 (см. B) |
+
+Авторизация: `Authorization: Bearer` (CLI) либо кука `isy_token` (браузер) — одна и та же
+строка `ApiToken`, один guard `auth.ts:authenticate`. Браузерный вход — `/auth/github?web=1`,
+выход — `POST /auth/logout`.
+
+**Скоуп данных.** У `Analysis` нет владельца, поэтому все эндпоинты фильтруются по
+`auth.ts:userRepos` — репозитории, для которых пользователь загружал сессии.
+
+> `ponytail: «кто загрузил — тот и видит», а не права GitHub. Заменить на членство в
+> инсталляции, когда появится таблица Installation (D8)`
 
 ---
 
-## B. WebSocket-события
+## B. Свежесть данных
 
-| Событие | UI-потребитель | Пейлоад | Статус |
+WebSocket не поднимался и по макетам не требуется (HOMEPAGE_SPEC §7). Вместо него
+`frontend/src/components/auto-refresh.tsx` — `router.refresh()` раз в 30 секунд, только
+когда вкладка видима. Этого хватает, чтобы карточка доехала из `pending` в `ready`.
+
+Поднимать WS/SSE — только если поллинг начнёт заметно врать по задержке.
+
+---
+
+## C. DTO
+
+Серверные типы — `backend/server/src/{dashboard,report-view,serialize}.ts`, фронтовые
+зеркала — `frontend/src/lib/isy.ts`. Сервер отдаёт уже фронтовые severity и имена агентов,
+на стороне фронта ничего не переводится.
+
+| # | DTO | Где живёт | Замечания |
 |---|---|---|---|
-| `analysis:updated` (опция) | Обновление `WidePRCard` pending/reanalyzing → ready без перезагрузки | `ActivePR` (та же форма, что A2) | **Не требуется по макетам.** HOMEPAGE_SPEC §7: «Realtime-обновление статуса (сейчас — при перезагрузке / poll)». MVP покрывается refetch `A2`. Поднимать WS/SSE только когда poll окажется недостаточно |
-| Альтернатива WS: refetch `GET /api/v1/system` (A5) | Rail, точка-индикатор вебхука | — | Poll по таймеру |
+| C1 | `ReportViewData` | `report-view.ts:buildReportView` | Собирается из `Analysis.signals` + транскриптов с диска. Ни модели, ни GitHub |
+| C2 | `FeedItem[]` = node / group / insight | `report-view.ts:feedNodes`, `groupNodes` | Группа — 4+ подряд нод одного kind; `durationSec` группы = `last.t − first.t` (маркера границ в транскрипте нет) |
+| C3 | `FeedNodeData` | там же | `label` тула несёт его аргумент; промпты и `thinking` не цитируются (§11.1) — у них лейблы «User message» / «Thinking». Записи субагента помечены префиксом `Subagent · ` (§14) |
+| C4 | `TranscriptMessageData[]` | `report-view.ts:transcriptMessages` | `role: tool` разворачивает `tool_result` (`lines` = число строк вывода); `diff` — из аргументов Edit/Write. `thinking` в транскрипт не попадает вовсе |
+| C5 | `FrictionIndex` | `report-view.ts:frictionIndex` | `score` — из сигналов и только из них (см. ниже); `iterations` = `meta.editToolUses`, `durationSec` = Σ сессий, `tokens` = `tokensIn + tokensOut` |
+| C6 | `ActivePR`, `LogbookRow`, `HotSpot`, `PRSummary` | `dashboard.ts` | `PRSummary` для switcher'а — подмножество `ActivePR`, отдельного эндпоинта нет |
+| C7 | `UnifiedDiffData` | `report-view.ts:diffOfEdit` | Из `old_string` / `new_string` вызова, не из диффа PR. Обрезается на 40 строках |
+
+**Friction score** (`frictionScore`): худший сигнал выбирает полосу — CLEAN 1–4,
+FRICTION 5–7, CRITICAL 8–10 — количество двигает внутри полосы. Объём правок в скор
+не входит намеренно: иначе список PR не смог бы показать то же число, не открывая
+транскрипт. Один критический сигнал никогда не печатается как CLEAN.
+
+> `ponytail: полосы не откалиброваны на корпусе, §12 задаёт числа честно`
 
 ---
 
-## C. DTO (серверные типы, которых нет)
+## D. Поля данных
 
-| # | DTO | Где потребляется | Контракт | Статус |
-|---|---|---|---|---|
-| C1 | `ReportViewData` | `/pr/[id]` → `ReportView` (report-view.tsx:19) | mock REPORT (mock.ts:167) + REPORT_EMPTY | **Нет.** Агрегирует A7 |
-| C2 | `FeedItem[]` = node / group / insight | `Feed` (isy.ts:36–50) | node{id,t,kind,label,hasTrace}; group{id,kind,items,durationSec?}; insight{id,t,severity,body,anchorId} | **Нет.** Серверного билдера из транскрипта нет. Группу триггерит `>=4` подряд ноды одной kind (COMPONENTS §B), `durationSec` группы = `last.t − first.t` (маркер GroupStart/End в транскрипте отсутствует) |
-| C3 | `FeedNodeData` | ноды фида | isy.ts:25. `label` — «Reading src/x» / «Editing src/x» / «pnpm test…», `kind` из 7 групп (isy.ts:62), `t` — секунды от старта сессии, `hasTrace` | **Нет.** Источник — `ContentBlock`/`ToolUse` из `isy/parser` |
-| C4 | `TranscriptMessageData[]` | Drawer → `TranscriptMessage`, `UnifiedDiff` | isy.ts:179: id, role(user/assistant/tool), content, lines?, toolName?, diff?, defaultOpen? | **Нет.** `role: tool` разворачивает `tool_result` (lines = число строк вывода, свёрнутый заголовок «bash · N lines»); `diff` — из Edit/Write-блоков (old_string/new_string/hunk) |
-| C5 | `FrictionIndex` {score 1–10, iterations, durationSec, tokens} | `SummaryPanel` (COMPONENTS §E), карточки, логбук | mock.ts:177. Пороги score: 1–4 CLEAN / 5–7 FRICTION / 8–10 CRITICAL | **Нет и не считается нигде.** Ни score (эвристика по сигналам/итерациям), ни iterations (правки/агрессивные ретраи). `durationSec` = Σ сессий (есть в `Session`), `tokens` = `Analysis.tokensIn + tokensOut` |
-| C6 | `ActivePR`, `LogbookRow`, `HotSpot`, `SystemStatusData`, `PRSummary` | Triage + Cmd+K switcher | mock.ts:14, 195, 253, 341, 349; switcher — PRSummary (mock.ts:361) | **Нет.** Серверные эквиваленты по формам mock |
-| C7 | `UnifiedDiffData` {file, lines[]} | Drawer, инлайн-доказательство insight'а | isy.ts:171–175; DiffLine{kind: meta/context/add/del, num?, text} | **Нет** серверной сериализации (фронтовый тип есть). Для insight'ов источник — файлы PR-диффа или edit-блоков |
-
----
-
-## D. Вспомогательные поля данных (схема / модель / контракт)
-
-| # | Поле | Нужно для | Где должно жить | Статус |
-|---|---|---|---|---|
-| D1 | `Session.agent` (AgentKind) | `WidePRCard.agent`, `SystemStatus.agentsSeen` (mock.ts) | клиент знает (`detectAgent`, `commands/upload.ts:133`), но **не шлёт**: `buildPayload` (`commands/upload.ts:54`) соответствует §4.5 без agent. В схеме `Session` поля нет | **Отсутствует.** Контракт §4.5 расширить опциональным `agent`, добавить колонку. **Плюс разрыв enum**: клиент знает только `claude/kimi/codex` (`agents/index.ts:AgentId`, третьего — `gemini` — нет вообще, фикстуры есть только для codex/kimi/claude); фронт ждёт `claude-code/codex-cli/kimi-cli/gemini-cli/unknown` (isy.ts:52). Нужен маппинг на сериализаторе вдобавок к колонке, `gemini-cli` пока нечем наполнять |
-| D2 | `Analysis.prTitle` (и `prBranch`) | логбук, switcher, карточки — заголовок PR | у `Analysis` только `repoFullName, prNumber`. Добирать через GitHub API (`GET /pulls/{n}`) либо кэшировать в `Analysis`/`PrComment` | **Отсутствует.** Данные живут только в GitHub |
-| D3 | Статус PR `ready/pending/reanalyzing` | `WidePRCard.status` | выводимо в рантайме: `Job(kind=analyze_pr, repo, pr).status` в `pending/running` → `pending` (или `reanalyzing`, если есть прошлый `Analysis`); иначе `ready` | Поля в схеме нет; нужен резолвер поверх `Job` + `Analysis` |
-| D4 | Время последнего прогона по PR | сортировка карточек и логбука, `age()` (format.ts:37) | у `Analysis` только `createdAt`; каждый прогон создаёт новую строку | **Частично:** новая строка = новый `createdAt`; для `age` по PR — `max(createdAt)` на (repo, pr) |
-| D5 | **Разрыв контракта severity** | все инсайты/бейджи | фронт: `critical/friction/assumption` (isy.ts:14); бэкенд: `low/medium/high` (stage2.ts:15) | **Разрыв.** Нужен маппинг на сериализаторе: `high→critical`, `medium→friction`, `low→assumption`. От него зависят `WidePRCard.counts` и бейджи |
-| D6 | `anchorId` в insight | прокрутка Drawer и подсветка улики (COMPONENTS §G) | `Signal.anchor.uuid` — uuid записи JSONL; фронт ждёт `id` сообщения транскрипта (report-view.tsx:openInsight) | **Отсутствует маппинг** uuid → messageId при сборке C2/C4 |
-| D7 | `hotSpotSessions` = «Based on N sessions this week» | футер `HotSpots` | count distinct `sessionIds` по Analysis за 7 дней | **Отсутствует.** Агрегат, поля нет |
-| D8 | `connectedRepos` (инсталляции GitHub App) | `SystemStatus` | таблицы `Installation` нет; бэкенд держит один app-токен без учёта инсталляций (`github.ts`) | **Отсутствует.** Нужны либо миграция, либо счёт distinct `Session.repoFullName` |
-| D9 | liveness вебхука: время последнего `POST /webhooks/github`, доля ошибок | `SystemStatus.webhook` (live/degraded/down) | в webhook-роуте (routes/webhooks.ts) пишется только лог, не метрика | **Отсутствует.** Нужна таблица-счётчик или метрик-запись |
-| D10 | `isSidechain` / метка субагентов в отчёте | ТЗ §14 «Записи субагентов включаются, помечаются в отчёте» | парсер клиента знает (`ContentBlock.isSidechain`), в `Analysis.signals` не попадает | **Отсутствует** в сигналах/отчёте |
-| D11 | `sizeBytes` / `rawPath` | отчёт A1 | уже есть в `Session` | **Готово** |
-| D12 | PR-тайтл «старой» строки | логбук за закрытые PR | см. D2 | **Отсутствует** |
+| # | Поле | Статус |
+|---|---|---|
+| D1 | `Session.agent` | **Готово.** Клиент шлёт `agent` в payload (§4.5), колонка в схеме, маппинг `serialize.ts:uiAgent`. `gemini-cli` есть в enum фронта, но наполнять его нечем — адаптера нет |
+| D2 | `Analysis.prTitle`, `prBranch` | **Готово.** Берутся из `pull_request` вебхука, без `GET /pulls/{n}` |
+| D3 | Статус PR `ready/pending/reanalyzing` | **Готово** как рантайм-резолвер `dashboard.ts:statusOf` поверх `Job`. Колонки нет и не нужно |
+| D4 | Время последнего прогона по PR | **Готово.** `latestPerPr` берёт первую строку из отсортированной выборки = `max(createdAt)` |
+| D5 | Разрыв severity | **Закрыт.** `serialize.ts:uiSeverity`, `high→critical`, `medium→friction`, `low→assumption` |
+| D6 | `anchorId` инсайта | **Закрыт.** Id сообщения транскрипта = `<uuid записи>-<индекс блока>`, инсайт резолвит `Signal.anchor.uuid` в него |
+| D7 | `hotSpotSessions` | **Готово.** `distinct sessionIds` за 7 дней |
+| D8 | `connectedRepos` | **Обходной путь.** Считается как `distinct Session.repoFullName`, а не по инсталляциям GitHub App — таблицы `Installation` по-прежнему нет |
+| D9 | Liveness вебхука | **Обходной путь.** Счётчик в памяти процесса (`routes/webhooks.ts:webhookHealth`): сбрасывается при рестарте, один инстанс не видит трафик другого. Таблица метрик — апгрейд |
+| D10 | Пометка субагентов | **Готово** в фиде (префикс лейбла). В `Analysis.signals` по-прежнему не попадает |
+| D11 | `sizeBytes` / `rawPath` | **Готово** |
+| D12 | Тайтл закрытого PR | **Закрыто** через D2 — кэш в `Analysis`, GitHub для этого не нужен |
 
 ---
 
-## E. Общий статус готовности
+## E. Что осталось
 
-| Слой | Состояние |
+| Тема | Состояние |
 |---|---|
-| Сквозной бэкенд-пайплайн (upload, oauth CLI, webhook, очередь, каскад, sticky-комментарий) | **Готов** |
-| HTTP для CLI (`/api/v1/me`, `/api/v1/sessions`) | **Готов** |
-| Страница отчёта `/r/:analysisId` (A1) | **Не реализовано.** Первое в списке отсечения ТЗ §15, но ссылка уже публикуется в PR — сейчас ведёт в 404 |
-| Веб-дашборд (`/` Triage) | **Не реализовано** ни на одном слое: нет эндпоинтов A2–A6, нет полей D1–D4, нет Friction Index (C5) |
-| Страница отчёта `/pr/[id]` | **Не реализовано** на бэкенде: фронт рендерит моки. Не хватает A7 + C1–C5 |
-| Авторизация веб-интерфейса | **Не решено.** ТЗ §9 — страница отчёта по неугадываемой ссылке без прав. Дашборд требует авторизации; серверный GitHub OAuth уже есть (`routes/auth.ts`), но браузерного flow (cookie/session) нет |
-
-### Приоритет реализации
-
-1. **A1 (`/r/:analysisId`)** — уже публикуемая ссылка ведёт в 404. Данные готовы, нужен только рендер.
-2. **A7 + C1–C5 (отчёт по PR)** — ядро продуктового UI, покрывает фид, транскрипт и Friction Index.
-3. **A2 + D1–D5 (Triage)** — главный экран; требует точечных миграций (`Session.agent`) и маппинга severity.
-4. **A3–A6** — вторичные зоны (логбук, хотспоты, системный статус), чистые агрегаты по тем же данным.
-
-### Известные дефекты контракта, чинить до первого эндпоинта
-
-- Severity: бэкенд `low/medium/high` ↔ фронт `critical/friction/assumption` (D5).
-- Агент: клиент детектит, но не передаёт; нужен `agent` в §4.5 и колонка в `Session`. Плюс разные enum'ы (`claude/kimi/codex` ↔ `claude-code/codex-cli/kimi-cli/gemini-cli/unknown`), `gemini` бэкенд не поддерживает вовсе (D1).
-- Якорь: `Signal.anchor.uuid` не совпадает с фронтовым `messageId` (D6).
+| Права на репозиторий | Скоуп «кто загрузил сессию, тот и видит». Настоящие права GitHub — перед внешним пилотом |
+| Отчёт по ссылке без проверки прав | Осознанный риск §11.3, не изменился |
+| Таблица `Installation` | Нет. Пока хватает `distinct Session.repoFullName` (D8) |
+| Метрики вебхука | В памяти процесса (D9) |
+| Realtime | Поллинг вместо WS (см. B) |
+| `gemini-cli` | В enum фронта есть, адаптера в клиенте нет |
+| Логи вызовов модели (`$ISY_DATA_DIR/llm/`) | API поверх них нет и не планируется |
+| «Load more» в логбуке | Клиентская пагинация по уже загруженной странице (100 строк). Счётчик показывает настоящий `total`; за 100-й строкой архив не листается |

@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation"
 
 import { cn } from "@/lib/utils"
 import { age } from "@/lib/format"
-import { THRESHOLD_CLASS, thresholdOf } from "@/lib/isy"
-import type { PRSummary } from "@/lib/mock"
+import { THRESHOLD_CLASS, thresholdOf, type PRSummary } from "@/lib/isy"
 
 export interface PRSwitcherProps {
   items: PRSummary[]

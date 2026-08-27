@@ -17,6 +17,8 @@ export interface AnalyzePrPayload {
   installationId: number;
   /** Head branch, for the fallback when no SHA matches (§6.3). */
   branch: string;
+  /** Cached on the Analysis row: the UI lists pull requests by title, not by number. */
+  prTitle: string;
   /** ISO string: the payload is stored as JSON, which has no date type. */
   prCreatedAt: string;
 }
@@ -37,6 +39,7 @@ interface PullRequestEvent {
   pull_request?: {
     draft?: boolean;
     created_at?: string;
+    title?: string;
     head?: { sha?: string; ref?: string };
   };
   repository?: { full_name?: string };
@@ -77,5 +80,15 @@ export function analyzePrJob(event: unknown): AnalyzePrPayload | undefined {
     return undefined;
   }
 
-  return { repoFullName, prNumber: number, prHeadSha, installationId, branch, prCreatedAt };
+  return {
+    repoFullName,
+    prNumber: number,
+    prHeadSha,
+    installationId,
+    branch,
+    prCreatedAt,
+    // Not part of the required set: a title is a label, and a missing one is no
+    // reason to skip an analysis.
+    prTitle: pullRequest?.title ?? "",
+  };
 }

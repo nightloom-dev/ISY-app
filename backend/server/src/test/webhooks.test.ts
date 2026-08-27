@@ -16,6 +16,7 @@ function pullRequest(overrides: Record<string, unknown> = {}): unknown {
   return {
     draft: false,
     created_at: CREATED_AT,
+    title: "Add the API",
     head: { sha: HEAD_SHA, ref: "feat/api" },
     ...overrides,
   };
@@ -75,7 +76,14 @@ test("analyzePrJob returns what the worker needs, and nothing when a field is mi
     installationId: 777,
     branch: "feat/api",
     prCreatedAt: CREATED_AT,
+    prTitle: "Add the API",
   });
+
+  // A title is a label, not a precondition: an event without one still queues.
+  assert.equal(
+    analyzePrJob(event({ pull_request: pullRequest({ title: undefined }) }))?.prTitle,
+    "",
+  );
 
   assert.equal(analyzePrJob(event({ installation: undefined })), undefined);
   assert.equal(analyzePrJob(event({ repository: {} })), undefined);

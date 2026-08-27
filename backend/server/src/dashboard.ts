@@ -1,0 +1,250 @@
+import { frictionScore } from "./report-view.js";
+import { uiAgent, uiSeverity } from "./serialize.js";
+import type { UiAgent, UiSeverity } from "./serialize.js";
+import type { Signal } from "./stage2.js";
+
+/**
+ * The triage screen, derived from rows that already exist. Every number here is
+ * an aggregate over `Analysis.signals` computed per request — no counter column
+ * is kept in step with anything.
+ *
+ * ponytail: aggregation in JavaScript over the recent rows, not in SQL. At one
+ * row per webhook that is nothing; add the columns when a repository's history
+ * stops fitting in `HISTORY_SCAN`.
+ */
+
+/** How many recent analyses the aggregates look at. Beyond this, the archive is the archive. */
+export const HISTORY_SCAN = 500;
+
+export interface AnalysisRow {
+  id: string;
+  repoFullName: string;
+  prNumber: number;
+  prTitle: string | null;
+  prBranch: string | null;
+  sessionIds: string[];
+  outcome: string;
+  signals: unknown;
+  createdAt: Date;
+}
+
+export interface SessionRow {
+  id: string;
+  agent: string | null;
+  startedAt: Date;
+  endedAt: Date;
+}
+
+export type PrStatus = "ready" | "pending" | "reanalyzing";
+
+export interface ActivePR {
+  id: string;
+  score: number | null;
+  status: PrStatus;
+  agent: UiAgent;
+  repo: string;
+  number: number;
+  branch: string;
+  title: string;
+  updatedAt: string;
+  counts: Partial<Record<UiSeverity, number>>;
+  href: string;
+}
+
+export interface LogbookRow {
+  id: string;
+  date: string;
+  repo: string;
+  number: number;
+  title: string;
+  score: number;
+  durationSec: number;
+  insightCount: number;
+  href: string;
+}
+
+export interface HotSpot {
+  path: string;
+  failures: number;
+  dominant: UiSeverity;
+}
+
+export function signalsOf(row: AnalysisRow): Signal[] {
+  return Array.isArray(row.signals) ? (row.signals as unknown as Signal[]) : [];
+}
+
+/** The report page is a front-end route; the server only ever hands out its path. */
+function href(row: AnalysisRow): string {
+  return `/pr/${row.id}`;
+}
+
+function titleOf(row: AnalysisRow): string {
+  return row.prTitle && row.prTitle.length > 0 ? row.prTitle : `#${row.prNumber}`;
+}
+
+/**
+ * The newest run per pull request. Rows arrive newest first, so the first one
+ * seen for a pull request wins — that is also FRONT-BACK D4's `max(createdAt)`.
+ *
+ * Errored runs computed nothing, so a pull request whose latest attempt failed
+ * shows the last verdict that actually has signals rather than an empty card.
+ */
+export function latestPerPr(rows: readonly AnalysisRow[]): AnalysisRow[] {
+  const seen = new Map<string, AnalysisRow>();
+  for (const row of rows) {
+    if (row.outcome === "error") continue;
+    const key = `${row.repoFullName}#${row.prNumber}`;
+    if (!seen.has(key)) seen.set(key, row);
+  }
+  return [...seen.values()];
+}
+
+export function severityCounts(signals: readonly Signal[]): Partial<Record<UiSeverity, number>> {
+  const counts: Partial<Record<UiSeverity, number>> = {};
+  for (const signal of signals) {
+    const severity = uiSeverity(signal.severity);
+    counts[severity] = (counts[severity] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/**
+ * FRONT-BACK D3: the status is not a column. A queued or running job for this
+ * pull request means work is in flight, and whether an earlier verdict exists
+ * is what separates a first analysis from a re-analysis.
+ */
+export function statusOf(row: AnalysisRow, queued: ReadonlySet<string>): PrStatus {
+  if (!queued.has(`${row.repoFullName}#${row.prNumber}`)) return "ready";
+  return row.outcome === "published" || row.outcome === "silent" ? "reanalyzing" : "pending";
+}
+
+export function prKey(repoFullName: string, prNumber: number): string {
+  return `${repoFullName}#${prNumber}`;
+}
+
+export function activePrs(
+  rows: readonly AnalysisRow[],
+  sessions: ReadonlyMap<string, SessionRow>,
+  queued: ReadonlySet<string>,
+): ActivePR[] {
+  return latestPerPr(rows)
+    .map((row) => {
+      const signals = signalsOf(row);
+      const agent = row.sessionIds
+        .map((id) => sessions.get(id)?.agent)
+        .find((value) => value != null);
+
+      return {
+        id: row.id,
+        // A run with no signals is not a missing score: it is a clean one.
+        score: frictionScore(signals.map((signal) => uiSeverity(signal.severity))),
+        status: statusOf(row, queued),
+        agent: uiAgent(agent),
+        repo: row.repoFullName,
+        number: row.prNumber,
+        branch: row.prBranch ?? "",
+        title: titleOf(row),
+        updatedAt: row.createdAt.toISOString(),
+        counts: severityCounts(signals),
+        href: href(row),
+      };
+    })
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/** Session wall-clock behind one analysis, summed (FRONT-BACK C5). */
+export function durationSecOf(
+  row: AnalysisRow,
+  sessions: ReadonlyMap<string, SessionRow>,
+): number {
+  return row.sessionIds.reduce((total, id) => {
+    const session = sessions.get(id);
+    if (!session) return total;
+    return total + Math.max(0, Math.round((session.endedAt.getTime() - session.startedAt.getTime()) / 1000));
+  }, 0);
+}
+
+export function logbookRows(
+  rows: readonly AnalysisRow[],
+  sessions: ReadonlyMap<string, SessionRow>,
+): LogbookRow[] {
+  return rows
+    .filter((row) => row.outcome !== "error")
+    .map((row) => {
+      const signals = signalsOf(row);
+      return {
+        id: row.id,
+        date: row.createdAt.toISOString().slice(0, 10),
+        repo: row.repoFullName,
+        number: row.prNumber,
+        title: titleOf(row),
+        score: frictionScore(signals.map((signal) => uiSeverity(signal.severity))),
+        durationSec: durationSecOf(row, sessions),
+        insightCount: signals.length,
+        href: href(row),
+      };
+    });
+}
+
+const HOT_SPOT_LIMIT = 6;
+const SEVERITY_RANK: Record<UiSeverity, number> = { critical: 3, friction: 2, assumption: 1 };
+
+/**
+ * Files that keep coming back. `dominant` is the severity that appears most on
+ * a file, and the worst one wins a tie: a file with one critical and one
+ * assumption reads critical, which is the way round that is safe to be wrong.
+ */
+export function hotSpots(rows: readonly AnalysisRow[]): { items: HotSpot[]; sessions: number } {
+  const byPath = new Map<string, Map<UiSeverity, number>>();
+  const sessions = new Set<string>();
+
+  for (const row of rows) {
+    for (const id of row.sessionIds) sessions.add(id);
+    for (const signal of signalsOf(row)) {
+      const severity = uiSeverity(signal.severity);
+      for (const path of signal.files ?? []) {
+        const counts = byPath.get(path) ?? new Map<UiSeverity, number>();
+        counts.set(severity, (counts.get(severity) ?? 0) + 1);
+        byPath.set(path, counts);
+      }
+    }
+  }
+
+  const items = [...byPath.entries()]
+    .map(([path, counts]) => {
+      let dominant: UiSeverity = "assumption";
+      let best = 0;
+      for (const [severity, count] of counts) {
+        if (count > best || (count === best && SEVERITY_RANK[severity] > SEVERITY_RANK[dominant])) {
+          dominant = severity;
+          best = count;
+        }
+      }
+      const failures = [...counts.values()].reduce((total, count) => total + count, 0);
+      return { path, failures, dominant };
+    })
+    .sort((a, b) => b.failures - a.failures || a.path.localeCompare(b.path))
+    .slice(0, HOT_SPOT_LIMIT);
+
+  return { items, sessions: sessions.size };
+}
+
+/** Repositories with how many pull requests are currently on the triage list. */
+export function repoList(
+  repoFullNames: readonly string[],
+  active: readonly ActivePR[],
+): { id: string; name: string; active: number }[] {
+  return repoFullNames
+    .map((name) => ({
+      id: name,
+      name,
+      active: active.filter((pr) => pr.repo === name).length,
+    }))
+    .sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
+}
+
+export function agentsSeen(sessions: readonly SessionRow[]): UiAgent[] {
+  const seen = new Set<UiAgent>();
+  for (const session of sessions) if (session.agent) seen.add(uiAgent(session.agent));
+  return [...seen];
+}

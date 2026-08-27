@@ -3,10 +3,9 @@
 import { useMemo, useState } from "react"
 import Link from "next/link"
 
-import type { Severity } from "@/lib/isy"
-import type { ActivePR, PRSummary } from "@/lib/mock"
+import type { ActivePR, HotSpot, LogbookRow, PRSummary } from "@/lib/isy"
 import { HotSpots } from "@/components/hot-spots"
-import { Logbook, type LogbookRowProps } from "@/components/logbook"
+import { Logbook } from "@/components/logbook"
 import { PageHeader } from "@/components/page-header"
 import { PRSwitcher } from "@/components/pr-switcher"
 import type { Repo } from "@/components/repo-select"
@@ -17,8 +16,10 @@ import { WidePRCard } from "@/components/wide-pr-card"
 export interface TriageViewProps {
   repos: Repo[]
   active: ActivePR[]
-  logbook: (LogbookRowProps & { id: string })[]
-  hotSpots: { path: string; failures: number; dominant: Severity }[]
+  logbook: LogbookRow[]
+  /** Rows the archive holds in total, which is more than the page loaded. */
+  logbookTotal: number
+  hotSpots: HotSpot[]
   hotSpotSessions: number
   system: SystemStatusProps
   switcherItems: PRSummary[]
@@ -31,6 +32,7 @@ export function TriageView({
   repos,
   active,
   logbook,
+  logbookTotal,
   hotSpots,
   hotSpotSessions,
   system,
@@ -86,10 +88,10 @@ export function TriageView({
             <section id="history" className="flex flex-col gap-3">
               <SectionLabel
                 label="History"
-                count={`${rows.length} closed`}
+                count={`${logbookTotal} closed`}
                 rule
               />
-              <Logbook rows={rows} total={rows.length} />
+              <Logbook rows={rows} total={logbookTotal} />
             </section>
           )}
         </div>

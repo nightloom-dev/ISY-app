@@ -4,8 +4,8 @@ import { useState } from "react"
 import { ChevronDown } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import type { PRSummary } from "@/lib/isy"
 import { PRSwitcher } from "@/components/pr-switcher"
-import type { PRSummary } from "@/lib/mock"
 
 export interface BreadcrumbsProps {
   repo: string

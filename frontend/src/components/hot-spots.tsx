@@ -86,7 +86,8 @@ export function HotSpots({ items, sessions }: HotSpotsProps) {
           </div>
 
           <p className="text-meta text-fg-faint">
-            Based on {sessions} sessions this week.
+            Based on {sessions} {sessions === 1 ? "session" : "sessions"} this
+            week.
           </p>
         </>
       )}

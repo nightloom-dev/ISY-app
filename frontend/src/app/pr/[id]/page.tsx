@@ -1,11 +1,34 @@
+import { notFound, redirect } from "next/navigation"
+
 import { ReportView } from "@/components/report-view"
-import { REPORT, REPORT_EMPTY, switcherPRs } from "@/lib/mock"
+import { SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import type { ActivePR, ReportViewData } from "@/lib/isy"
 import { requestNow } from "@/lib/now"
 
+/**
+ * The report, keyed by analysis id — the same id the sticky comment links to
+ * (§9). The page itself needs no session: access is by unguessable link, and
+ * the switcher is the only part that does, so a signed-out reader simply gets
+ * no switcher rather than a redirect.
+ */
 export default async function ReportPage({ params }: PageProps<"/pr/[id]">) {
   const { id } = await params
-  const report = id === "138" ? REPORT_EMPTY : REPORT
   const now = requestNow()
+
+  let report: ReportViewData
+  try {
+    report = await api<ReportViewData>(`/api/v1/reports/${encodeURIComponent(id)}`)
+  } catch (error) {
+    if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
+    notFound()
+  }
+
+  let switcherItems: ActivePR[] = []
+  try {
+    switcherItems = (await api<{ prs: ActivePR[] }>("/api/v1/prs")).prs
+  } catch {
+    // Signed out, or the list is down: the report is still readable without it.
+  }
 
   return (
     <ReportView
@@ -16,7 +39,7 @@ export default async function ReportPage({ params }: PageProps<"/pr/[id]">) {
       friction={report.friction}
       feed={report.feed}
       transcript={report.transcript}
-      switcherItems={switcherPRs(now)}
+      switcherItems={switcherItems}
       now={now}
     />
   )

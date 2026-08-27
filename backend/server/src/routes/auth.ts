@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import { authenticate, clearSessionCookie, setSessionCookie } from "../auth.js";
 import { prisma } from "../db.js";
 import { createExpiringSet, generateToken, hashToken } from "../tokens.js";
 
@@ -8,6 +9,12 @@ const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const USER_URL = "https://api.github.com/user";
 const USER_AGENT = "isy-server";
 const STATE_TTL_MS = 10 * 60 * 1000;
+/**
+ * The browser flow ends in a cookie and a redirect, the CLI flow in a page
+ * showing the token once. Which one is in play has to survive the round trip to
+ * GitHub, and `state` is the only thing that does — so it carries the flag.
+ */
+const WEB_STATE_PREFIX = "web:";
 
 const pendingStates = createExpiringSet(STATE_TTL_MS);
 
@@ -15,6 +22,13 @@ interface OauthConfig {
   clientId: string;
   clientSecret: string;
   redirectUri: string;
+}
+
+/** Where the dashboard lives. Same origin as the API unless it is deployed apart. */
+export function webBaseUrl(): string {
+  const url = process.env.PUBLIC_WEB_URL ?? process.env.PUBLIC_BASE_URL;
+  if (!url) throw new Error("PUBLIC_WEB_URL or PUBLIC_BASE_URL must be set");
+  return url.replace(/\/+$/, "");
 }
 
 function oauthConfig(): OauthConfig {
@@ -117,9 +131,9 @@ function successPage(login: string, token: string): string {
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/auth/github", async (_request, reply) => {
+  app.get<{ Querystring: { web?: string } }>("/auth/github", async (request, reply) => {
     const config = oauthConfig();
-    const state = randomUUID();
+    const state = (request.query.web !== undefined ? WEB_STATE_PREFIX : "") + randomUUID();
     pendingStates.issue(state);
 
     const url = new URL(AUTHORIZE_URL);
@@ -156,10 +170,27 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       const token = await issueToken(user.id);
       request.log.info({ userId: user.id, login: user.githubLogin }, "issued api token");
 
+      if (state.startsWith(WEB_STATE_PREFIX)) {
+        // Same token as the CLI gets, kept in an HttpOnly cookie so the browser
+        // never has to hold it in reachable storage.
+        setSessionCookie(reply, token, config.redirectUri.startsWith("https:"));
+        return reply.header("cache-control", "no-store").redirect(webBaseUrl(), 302);
+      }
+
       return reply
         .type("text/html; charset=utf-8")
         .header("cache-control", "no-store")
         .send(successPage(user.githubLogin, token));
     },
   );
+
+  // The dashboard's sign-out: revoke the token the cookie carries, then drop it.
+  app.post("/auth/logout", { onRequest: authenticate }, async (request, reply) => {
+    await prisma.apiToken.update({
+      where: { id: request.auth!.tokenId },
+      data: { revokedAt: new Date() },
+    });
+    clearSessionCookie(reply);
+    return reply.code(204).send();
+  });
 }
