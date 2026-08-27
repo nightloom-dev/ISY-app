@@ -60,7 +60,7 @@ WebSocket не поднимался и по макетам не требуетс
 | C4 | `TranscriptMessageData[]` | `report-view.ts:transcriptMessages` | `role: tool` разворачивает `tool_result` (`lines` = число строк вывода); `diff` — из аргументов Edit/Write. `thinking` в транскрипт не попадает вовсе |
 | C5 | `FrictionIndex` | `report-view.ts:frictionIndex` | `score` — из сигналов и только из них (см. ниже); `iterations` = `meta.editToolUses`, `durationSec` = Σ сессий, `tokens` = `tokensIn + tokensOut` |
 | C6 | `ActivePR`, `LogbookRow`, `HotSpot`, `PRSummary` | `dashboard.ts` | `PRSummary` для switcher'а — подмножество `ActivePR`, отдельного эндпоинта нет |
-| C7 | `UnifiedDiffData` | `report-view.ts:diffOfEdit` | Из `old_string` / `new_string` вызова, не из диффа PR. Обрезается на 40 строках |
+| C7 | `UnifiedDiffData` | `report-view.ts:diffOfEdit` | Из `old_string` / `new_string` вызова (у `MultiEdit` — из каждой пары в `edits`), не из диффа PR. Настоящие ханки с тремя строками контекста, заголовок `@@ -a,b +c,d @@`. Номера строк (`oldNum` / `newNum`) относительны фрагменту, а не файлу: где он стоял в файле, из транскрипта не узнать. Знак `+`/`-` в `text` не входит — его несёт `kind`. Обрезается на 80 строках, отброшенное считает `truncated`. Подсветку синтаксиса накладывает фронт (`lib/highlight.ts`), в API её нет |
 
 **Friction score** (`frictionScore`): худший сигнал выбирает полосу — CLEAN 1–4,
 FRICTION 5–7, CRITICAL 8–10 — количество двигает внутри полосы. Объём правок в скор

@@ -384,12 +384,16 @@ interface TranscriptMessageProps {
 Инлайн внутри `Drawer`, когда сообщение содержит правку файла.
 
 ```
-  src/auth/session.ts                          ← fg-muted, mono 11px
-  @@ -42,7 +42,6 @@                            ← diff-meta
-  41   const user = await db.users.find(id);   ← fg-muted
-  42 - if (!user) throw new AuthError();       ← diff-del + diff-del-bg
-  43 + // TODO                                 ← diff-add + diff-add-bg
-  44   return user.session;                    ← fg-muted
+  …/src/auth/session.ts                        ← каталог fg-muted, имя fg
+ ─────────────────────────────────────────────
+  @@ -42,7 +42,6 @@                            ← diff-meta, фон hover
+  41   const user = await db.users.find(id);   ← синтаксис
+  42 - if (!user) throw new AuthError();       ← синтаксис + diff-del-bg
+  43 + // TODO                                 ← синтаксис + diff-add-bg
+  44   return user.session;                    ← синтаксис
+       ↑  ↑
+       │  колонка знака
+       номер строки, 11px fg-faint
 ```
 
 | Элемент | Значение |
@@ -397,14 +401,26 @@ interface TranscriptMessageProps {
 | Формат | unified inline (side-by-side в 520px нечитаем) |
 | Шрифт | `text-code` mono, лигатуры выключены |
 | Номера строк | 11px `fg-faint`, `tabular-nums`, `user-select: none` |
-| `+` строка | текст `diff-add`, фон `diff-add-bg` на всю ширину |
-| `-` строка | текст `diff-del`, фон `diff-del-bg` на всю ширину |
-| Контекст | `fg-muted`, без фона |
-| Hunk header | `diff-meta`, фон `raised` |
+| Колонка знака | `+`/`-` отдельным столбцом, `diff-add` / `diff-del`, `user-select: none` |
+| `+` строка | фон `diff-add-bg` на всю ширину |
+| `-` строка | фон `diff-del-bg` на всю ширину |
+| Контекст | без фона |
+| Hunk header | `diff-meta`, фон `hover` |
 | Контейнер | фон `raised`, рамка 1px `border-subtle`, `--radius-sm` |
+| Шапка с путём | вне зоны горизонтального скролла; последние два каталога + имя файла, полный путь в `title` |
 | Перенос | горизонтальный скролл, без wrap |
 
-Подсветка синтаксиса в MVP отсутствует — только дифф-цвета. Языки первой очереди при внедрении: Python, TS/JS, Java.
+Подсветка синтаксиса есть — Shiki, тема `github-dark-default`, `frontend/src/lib/highlight.ts`.
+Токенизация идёт **на сервере**: страница отчёта — server component, грамматики в бандл
+браузера не попадают. Расширение, для которого грамматики нет, рендерится без токенов —
+тогда цвет строки задаёт её `kind`, как было до подсветки.
+
+Знак `+`/`-` живёт в своей колонке, а не в тексте: так скопированный дифф остаётся
+вставляемым, а цвет текста освобождается под синтаксис. Дифф на строке несут заливка
+и колонка знака.
+
+Колонка номеров одна, не две. Номера относительны фрагменту, с которым позвали `Edit`
+(`report-view.ts:diffOfEdit`), — вторая колонка тратила бы ширину на точность, которой нет.
 
 ---
 
