@@ -1,6 +1,9 @@
 import { App } from "@octokit/app";
 import { Octokit } from "@octokit/rest";
+import type { FastifyBaseLogger } from "fastify";
 import { stripLockfiles } from "./lockfiles.js";
+import { CONFIG_PATH, DEFAULT_CONFIG, parseRepoConfig } from "./repo-config.js";
+import type { RepoConfig } from "./repo-config.js";
 
 const PEM_PREFIX = "-----BEGIN";
 const COMMITS_PER_PAGE = 100;
@@ -123,4 +126,40 @@ export async function prDiff(
   // Before the budget, not after: one `npm install` can spend all of it on a
   // lock file and truncate away the code the review is actually about.
   return truncateDiff(stripLockfiles(typeof text === "string" ? text : ""), limit);
+}
+
+/**
+ * The repository's own settings, read from the branch under review (§10). A
+ * repository with no file is the common case, not an error, so a 404 is an
+ * empty answer; anything else is logged and also falls back to the defaults,
+ * because a pull request must not go unanalysed over its config.
+ */
+export async function fetchRepoConfig(
+  octokit: Octokit,
+  repoFullName: string,
+  ref: string,
+  log: FastifyBaseLogger,
+): Promise<RepoConfig> {
+  const [owner, repo] = splitRepo(repoFullName);
+
+  let text: string;
+  try {
+    const response = await octokit.rest.repos.getContent({
+      owner,
+      repo,
+      path: CONFIG_PATH,
+      ref,
+      mediaType: { format: "raw" },
+    });
+    // With the raw media type the body is the file, which the types do not model.
+    text = response.data as unknown as string;
+  } catch (cause) {
+    const status = (cause as { status?: unknown } | null)?.status;
+    if (status !== 404) {
+      log.warn({ err: cause, repo: repoFullName, ref }, "could not read .isy.yml, using defaults");
+    }
+    return DEFAULT_CONFIG;
+  }
+
+  return typeof text === "string" ? parseRepoConfig(text, log) : DEFAULT_CONFIG;
 }

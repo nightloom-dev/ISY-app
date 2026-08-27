@@ -11,6 +11,9 @@ model User {
   id           String    @id @default(cuid())
   githubId     Int       @unique
   githubLogin  String
+  /// What this developer wants to see: categories, thresholds, ignored paths.
+  /// Narrows the repository's `.isy.yml`, never widens it.
+  settings     Json?
   createdAt    DateTime  @default(now())
   tokens       ApiToken[]
   sessions     Session[]

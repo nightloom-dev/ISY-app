@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
+import { parseUserSettings, serializeUserSettings } from "../repo-config.js";
 import { deleteTranscript, storeTranscript } from "../storage.js";
 import { authenticate } from "../auth.js";
 import { createRateLimiter } from "../tokens.js";
@@ -109,6 +110,33 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
   app.get("/api/v1/me", { onRequest: authenticate }, async (request) => {
     const auth = request.auth!;
     return { id: auth.userId, githubId: auth.githubId, githubLogin: auth.githubLogin };
+  });
+
+  /**
+   * What this developer wants to hear about, in the vocabulary `.isy.yml` uses
+   * (§10). Read and written by `isy settings`; the analysis applies them on top
+   * of the repository's file, and only ever to narrow it.
+   */
+  app.get("/api/v1/settings", { onRequest: authenticate }, async (request) => {
+    const row = await prisma.user.findUnique({
+      where: { id: request.auth!.userId },
+      select: { settings: true },
+    });
+    return { settings: serializeUserSettings(parseUserSettings(row?.settings)) };
+  });
+
+  /**
+   * The whole object, not a patch: the client holds the current settings, so a
+   * partial update is its business, and a field the server does not recognise
+   * is dropped rather than stored — the response is what was actually kept.
+   */
+  app.put<{ Body: unknown }>("/api/v1/settings", { onRequest: authenticate }, async (request) => {
+    const settings = serializeUserSettings(parseUserSettings(request.body, app.log));
+    await prisma.user.update({
+      where: { id: request.auth!.userId },
+      data: { settings: settings as Prisma.InputJsonValue },
+    });
+    return { settings };
   });
 
   app.post<{ Body: SessionBody }>(

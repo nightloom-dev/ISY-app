@@ -21,6 +21,7 @@
 | A7 | `GET /api/v1/reports/:id` | Страница `/pr/[id]`, `ReportView` | `ReportViewData` | **Готов** (`report-view.ts`). Без авторизации — доступ по неугадываемой ссылке (§9) |
 | A8 | `GET /api/v1/me` | CLI (`client/src/api.ts:verifyToken`) | `{ id, githubId, githubLogin }` | **Готов** |
 | A10 | `GET /api/v1/notes?repo&branch&pr` | CLI (`isy notes`) | `{ repo, prNumber, branch, analysisId, notes[] }` | **Готов.** Сигналы последнего непровального `Analysis`, каждый с готовым промптом (`report.ts:agentPromptText`) |
+| A11 | `GET`/`PUT /api/v1/settings` | CLI (`isy settings`) | `{ settings }` | **Готов.** `User.settings`, ключи как в `.isy.yml`; PUT принимает объект целиком и отвечает тем, что реально сохранено |
 | A9 | `GET /api/v1/prs/:id/status` | — | — | **Не сделан и не нужен.** Обновление статуса покрыто рефетчем A2 (см. B) |
 
 Авторизация: `Authorization: Bearer` (CLI) либо кука `isy_token` (браузер) — одна и та же

@@ -4,7 +4,9 @@ import { CascadeError, prCandidateDigest, runCascade } from "./cascade.js";
 import type { CascadeResult, SessionDigest } from "./cascade.js";
 import { prisma } from "./db.js";
 import type { Prisma } from "./generated/prisma/client.js";
+import type { Candidate } from "isy/types";
 import {
+  fetchRepoConfig,
   installationOctokit,
   isDiffUnavailable,
   prChangedFiles,
@@ -15,6 +17,8 @@ import { deepseekProvider, loggingProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderNoSignals, renderReport, renderStarted } from "./report.js";
+import { candidateAllowed, combineUserSettings, narrow, parseUserSettings } from "./repo-config.js";
+import type { UserSettings } from "./repo-config.js";
 import type { Signal } from "./stage2.js";
 import { randomId } from "./tokens.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
@@ -325,6 +329,21 @@ async function storeDigests(digests: readonly SessionDigest[]): Promise<void> {
   }
 }
 
+/**
+ * The settings of everyone whose sessions feed this pull request, combined.
+ * The comment is shared, so the combination leans permissive: see
+ * `combineUserSettings`. One developer's branch is the common case and then
+ * this is simply their own settings.
+ */
+async function settingsOf(
+  sessions: readonly { userId: string }[],
+  log: FastifyBaseLogger,
+): Promise<UserSettings> {
+  const ids = [...new Set(sessions.map((session) => session.userId))];
+  const rows = await prisma.user.findMany({ where: { id: { in: ids } }, select: { settings: true } });
+  return combineUserSettings(rows.map((row) => parseUserSettings(row.settings, log)));
+}
+
 async function analyzePr(
   payload: AnalyzePrPayload,
   attempts: number,
@@ -367,6 +386,19 @@ async function analyzePr(
 
   log.info(context, "matched sessions to the pull request");
 
+  // Read from the branch under review, so a pull request changes the settings it
+  // is itself judged by (§10). `disabled` stops here: no cascade, no comment,
+  // and an existing one is left alone — deleting it would break the links in
+  // the timeline (§6.4).
+  const config = narrow(
+    await fetchRepoConfig(octokit, payload.repoFullName, payload.prHeadSha, log),
+    await settingsOf(sessions, log),
+  );
+  if (config.disabled) {
+    log.info(context, "ISY is switched off for this pull request by config");
+    return;
+  }
+
   // Recorded on whatever this run produces, so a later push can compare against
   // it. Only when every session has one: a partial digest would claim an
   // identity a later run could match by accident.
@@ -380,8 +412,15 @@ async function analyzePr(
 
   // Stage 0 already answered this when each session arrived, so a pull request
   // with nothing to reason about settles without reading a single transcript.
+  // Against the repository's settings, not the raw stage 0 output: a pull
+  // request whose only candidates are in a switched-off category has nothing to
+  // analyse, and must not spend a comment saying so.
   const noCandidates = sessions.every(
-    (session) => Array.isArray(session.candidates) && session.candidates.length === 0,
+    (session) =>
+      Array.isArray(session.candidates) &&
+      (session.candidates as unknown as Candidate[]).every(
+        (candidate) => !candidateAllowed(candidate, config),
+      ),
   );
   if (noCandidates) {
     const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
@@ -457,7 +496,7 @@ async function analyzePr(
       attempt: attempts,
       log,
     });
-    const result = await runCascade(sessions, provider, log, fetchDiff);
+    const result = await runCascade(sessions, provider, log, fetchDiff, config);
     await storeDigests(result.digests);
 
     await settle(

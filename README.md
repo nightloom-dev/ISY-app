@@ -41,6 +41,54 @@ npm run db:generate -w isy-server                # Prisma Client в src/generate
 
 Миграции уже есть в репозитории, создавать заново не нужно. Новая миграция после правки схемы — `npm run db:migrate -w isy-server -- --name <имя>`.
 
+## Настройки репозитория
+
+Файл `.isy.yml` в корне ветки PR. Все поля опциональны, отсутствующий файл — дефолты,
+битый YAML — лог и дефолты (PR не блокируется).
+
+```yaml
+disabled: false            # выключить ISY на репозитории целиком
+
+categories:                # какие категории публиковать; пустой список — молчать обо всём
+  - test_modified_to_pass
+  - unverified_fix
+  - destructive_command
+
+thresholds:
+  publish_confidence: 0.7  # ниже — комментарий не появляется
+  display_confidence: 0.5  # ниже — сигнал есть в отчёте, но не в комментарии
+  max_signals: 8
+
+ignore_paths:              # сигналы, где все файлы попали под маску, отбрасываются
+  - "vendor/**"
+  - "**/*.generated.*"
+```
+
+Категории и пути режутся до платных стадий: выключенная категория не оплачивает триаж
+и не поднимает вес до глубокого разбора.
+
+## Личные настройки
+
+Поверх `.isy.yml` лежит слой аккаунта: он умеет только сужать. Категорию, которую
+выключил репозиторий, личной настройкой не вернуть; порог можно поднять, но не опустить.
+
+```bash
+isy settings                                        # что сейчас стоит
+isy settings set categories test_modified_to_pass,unverified_fix
+isy settings set publish_confidence 0.85
+isy settings set ignore_paths "vendor/**,docs/**"
+isy settings set categories none                    # молчать обо всех категориях
+isy settings unset categories                       # вернуть всё
+```
+
+Ключи те же, что в `.isy.yml`: `disabled`, `categories`, `publish_confidence`,
+`display_confidence`, `max_signals`, `ignore_paths`. Хранятся на сервере
+(`User.settings`), влияют и на комментарий в PR, и на `isy notes`, и на страницу отчёта.
+
+Если сессии в PR от нескольких человек, слои складываются в сторону разговорчивости:
+категория скрыта, только если её скрыли все; порог действует, только если его подняли все.
+Иначе чужая тишина глушила бы находку тому, кто о ней не просил.
+
 ## Заметки в терминале
 
 ```bash

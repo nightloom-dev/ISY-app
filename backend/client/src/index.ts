@@ -8,6 +8,7 @@ import { runHealth } from "./commands/health.js";
 import { runInit } from "./commands/init.js";
 import { runLogout } from "./commands/logout.js";
 import { runNotes } from "./commands/notes.js";
+import { runSettings } from "./commands/settings.js";
 import { runStatus } from "./commands/status.js";
 import { formatUploadAlert, formatUploadReport, runUpload } from "./commands/upload.js";
 import { errorMessage, logError } from "./log.js";
@@ -22,6 +23,7 @@ const COMMANDS = new Set([
   "logout",
   "analyze",
   "notes",
+  "settings",
 ]);
 const USAGE =
   "Usage: isy <init|status|logout> [--silent] [--json] [--token <token>]\n" +
@@ -30,6 +32,7 @@ const USAGE =
   "       isy check [--ping] [--json] [--hook] [--agent <claude|kimi|codex>]\n" +
   "       isy health [--json] [--fix]\n" +
   "       isy notes [--pr <number>] [--json]\n" +
+  "       isy settings [set|unset <key> [value]] [--json]\n" +
   "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]\n" +
   "                   [--expect <dir>] [--update]";
 
@@ -95,6 +98,13 @@ async function run(
       if (pr !== undefined && !Number.isInteger(pr)) throw new Error("--pr takes a pull request number");
       return runNotes({ json: values.json, pr }, process.cwd());
     }
+    case "settings":
+      return runSettings({
+        json: values.json,
+        action: positionals[1],
+        key: positionals[2],
+        value: positionals[3],
+      });
     case "health":
       return runHealth({ json: values.json, fix: values.fix }, process.cwd());
     case "init":

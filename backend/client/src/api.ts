@@ -158,23 +158,20 @@ export interface NotesResponse {
 }
 
 /**
- * The findings for one branch, already written as tasks for a coding agent.
- * Errors come back as thrown messages rather than an outcome union: unlike an
- * upload there is nothing to queue and retry — the user is at the terminal and
- * wants the reason now.
+ * A call the user is waiting on. Errors are thrown rather than returned as an
+ * outcome union: unlike an upload there is nothing to queue and retry — someone
+ * is at the terminal and wants the reason now.
  */
-export async function fetchNotes(
-  options: ApiOptions & { repo: string; branch?: string; pr?: number },
-): Promise<NotesResponse> {
-  const url = new URL("/api/v1/notes", options.baseUrl);
-  url.searchParams.set("repo", options.repo);
-  if (options.pr !== undefined) url.searchParams.set("pr", String(options.pr));
-  else if (options.branch) url.searchParams.set("branch", options.branch);
-
+async function apiJson<T>(options: ApiOptions, path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url, {
-      headers: { Authorization: `Bearer ${options.token}` },
+    response = await fetch(new URL(path, options.baseUrl), {
+      method: body === undefined ? "GET" : "PUT",
+      headers: {
+        Authorization: `Bearer ${options.token}`,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(options.timeoutMs ?? UPLOAD_TIMEOUT_MS),
     });
   } catch (error) {
@@ -190,5 +187,32 @@ export async function fetchNotes(
     throw new Error(message);
   }
 
-  return parsed as NotesResponse;
+  return parsed as T;
+}
+
+/** The findings for one branch, already written as tasks for a coding agent. */
+export async function fetchNotes(
+  options: ApiOptions & { repo: string; branch?: string; pr?: number },
+): Promise<NotesResponse> {
+  const query = new URLSearchParams({ repo: options.repo });
+  if (options.pr !== undefined) query.set("pr", String(options.pr));
+  else if (options.branch) query.set("branch", options.branch);
+
+  return apiJson<NotesResponse>(options, `/api/v1/notes?${query}`);
+}
+
+/**
+ * What this account chose to see, in the same words `.isy.yml` uses. Unknown
+ * keys never come back: the server answers with what it actually stored.
+ */
+export type Settings = Record<string, unknown>;
+
+export async function fetchSettings(options: ApiOptions): Promise<Settings> {
+  const { settings } = await apiJson<{ settings: Settings }>(options, "/api/v1/settings");
+  return settings ?? {};
+}
+
+export async function putSettings(options: ApiOptions, settings: Settings): Promise<Settings> {
+  const stored = await apiJson<{ settings: Settings }>(options, "/api/v1/settings", settings);
+  return stored.settings ?? {};
 }

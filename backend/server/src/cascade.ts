@@ -6,6 +6,8 @@ import type { Candidate } from "isy/types";
 import type { Session } from "./generated/prisma/client.js";
 import { buildEvidence } from "./evidence.js";
 import { applyGate } from "./gate.js";
+import { DEFAULT_CONFIG, candidateAllowed, signalAllowed } from "./repo-config.js";
+import type { RepoConfig } from "./repo-config.js";
 import type { LlmProvider } from "./llm.js";
 import { readTranscript } from "./storage.js";
 import { buildTriageInput, runStage1 } from "./stage1.js";
@@ -166,6 +168,7 @@ export async function runCascade(
   provider: LlmProvider,
   log: FastifyBaseLogger,
   fetchDiff: () => Promise<DeepDiff>,
+  config: RepoConfig = DEFAULT_CONFIG,
 ): Promise<CascadeResult> {
   const startedAt = Date.now();
   const silent = (stage: CascadeStage, rest: Partial<CascadeResult> = {}): CascadeResult => ({
@@ -183,14 +186,32 @@ export async function runCascade(
     ...rest,
   });
 
-  let parsed: Loaded[];
+  let loaded: Loaded[];
   let ids: string[];
   let digests: SessionDigest[];
   try {
-    ({ parsed, ids, digests } = await load(sessions, log));
+    ({ parsed: loaded, ids, digests } = await load(sessions, log));
   } catch (cause) {
     throw new CascadeError("heuristics", cause);
   }
+
+  /*
+   * What the repository asked to see (§10). Applied here rather than in the
+   * gate alone so a switched-off category costs nothing: it cannot pay for a
+   * triage call, and it cannot push the weight over the deep-analysis floor.
+   *
+   * The digests above keep every candidate: they are what stage 0 found in that
+   * session, and the reuse check compares them across runs. Filtering them by a
+   * config that can change between two pushes would make a session's identity
+   * depend on the branch it was analysed from.
+   */
+  const parsed: Loaded[] = loaded.map((entry) => ({
+    ...entry,
+    stage0: {
+      ...entry.stage0,
+      candidates: entry.stage0.candidates.filter((candidate) => candidateAllowed(candidate, config)),
+    },
+  }));
 
   const candidates = parsed.reduce((total, { stage0 }) => total + stage0.candidates.length, 0);
   if (candidates === 0 && !stageSkipped(0)) {
@@ -278,12 +299,18 @@ export async function runCascade(
     costUsd: usage.costUsd + deep.usage.costUsd,
   };
 
-  const gate = applyGate(attachEvidence(deep.signals, parsed));
+  // Stage 2 names its own categories and files, so the repository's settings
+  // are applied to what it returned as well, not only to what it was given.
+  const allowed = attachEvidence(deep.signals, parsed).filter((signal) =>
+    signalAllowed(signal, config),
+  );
+  const gate = applyGate(allowed, config.thresholds);
   log.info(
     {
       ...total,
       triage: undefined,
       returned: deep.signals.length,
+      allowed: allowed.length,
       kept: gate.kept.length,
       display: gate.display.length,
       publish: gate.publish,
