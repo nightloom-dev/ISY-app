@@ -5,6 +5,7 @@ import type { SignalEvidence } from "./evidence.js";
 import { isLockfile } from "./lockfiles.js";
 import type { JSONSchema, LlmProvider, LlmResponse } from "./llm.js";
 import type { TriageResponse } from "./stage1.js";
+import { clockSeconds, daysApart, stamp } from "./time.js";
 
 const CATEGORIES: SignalCategory[] = [
   "abandoned_approach",
@@ -16,6 +17,7 @@ const CATEGORIES: SignalCategory[] = [
   "error_suppressed",
   "destructive_command",
   "user_correction_ignored",
+  "stale_context",
 ];
 
 export const SEVERITIES = ["low", "medium", "high"] as const;
@@ -152,6 +154,11 @@ The transcripts are compacted before they reach you. Each record is one JSON lin
   where a signal starts.
 Anything else missing from a record was stripped as noise. Absence is never evidence.
 
+Each record carries "at", the wall-clock time it happened, as HH:MM:SS UTC — "+1d 09:14:02"
+when it falls on a later day than the session's "startedAt", which is on the session. Read
+the gaps: tool calls land seconds apart while the agent works, so half an hour between two
+records is the agent standing still, and what it knew before that gap may no longer hold.
+
 Signal categories:
 - abandoned_approach: the agent built something, then reverted it after errors or dead ends.
 - unverified_assumption: the agent concluded something about the system without checking it.
@@ -166,6 +173,10 @@ Signal categories:
   uncommitted file, a colleague's commit, a table.
 - user_correction_ignored: the developer corrected the agent and the final state does
   not reflect the correction.
+- stale_context: work resumed after a long break on what the agent knew before it. The
+  file was read, the session stood still for half an hour or more, and the edit was
+  written without reading it again — so it was made against a picture of the repository
+  that nothing confirmed after the break.
 
 Answer with JSON only, matching the schema. No prose outside the JSON. Rules:
 1. Never quote the developer's prompts or the agent's thinking verbatim. Paraphrase in your
@@ -219,6 +230,8 @@ export interface DeepCandidate extends Pick<
 
 export interface DeepSession {
   sessionId?: string;
+  /** When the session began, spelled out: the records carry a clock, not a date. */
+  startedAt?: string;
   transcript: string;
   /** Characters cut from the head of the transcript to fit the budget. */
   charsOmitted?: number;
@@ -490,8 +503,24 @@ function compressUse(
   }
 }
 
+/**
+ * A record's time as the model reads it: a clock rather than an ISO string, cut
+ * against the session's own start. A day marker is added when a session ran
+ * past midnight or was resumed the next morning, which is exactly the gap the
+ * model is meant to notice — without it `09:14:02` would look like the morning
+ * before the work it follows.
+ */
+function at(base: string | undefined, timestamp: string | undefined): { at?: string } {
+  const time = clockSeconds(timestamp);
+  if (!time) return {};
+  const days = daysApart(base, timestamp);
+  return { at: days > 0 ? `+${days}d ${time}` : time };
+}
+
 export interface TrimmedTranscript {
   transcript: string;
+  /** The first record's timestamp, readable, or nothing if none carried one. */
+  startedAt?: string;
   /** Model-facing index to the uuid it stands for. Never sent. */
   uuids: (string | undefined)[];
   /** The same table the other way round, for the stage 0 candidates. */
@@ -529,6 +558,11 @@ export function trimForModel(raw: string): TrimmedTranscript {
   // model nothing at all reads as a clean session, so hand over the original.
   if (records.length === 0)
     return { transcript: raw, uuids: [], byUuid: new Map() };
+
+  // The clock every record is read against: one date on the session instead of
+  // a date repeated on each of a few thousand lines.
+  const base = records.find((record) => typeof record.timestamp === "string")
+    ?.timestamp as string | undefined;
 
   // A result names its call but not the tool behind it, and an edit's call comes
   // before the patch that makes it redundant — so both directions are read first.
@@ -586,11 +620,14 @@ export function trimForModel(raw: string): TrimmedTranscript {
       for (const field of MESSAGE_NOISE) delete record.message[field];
     }
 
-    kept.push(JSON.stringify({ i, ...record }));
+    const timestamp = typeof record.timestamp === "string" ? record.timestamp : undefined;
+    delete record.timestamp;
+
+    kept.push(JSON.stringify({ i, ...at(base, timestamp), ...record }));
     uuids.push(uuid);
   }
 
-  return { transcript: kept.join("\n"), uuids, byUuid };
+  return { transcript: kept.join("\n"), startedAt: stamp(base), uuids, byUuid };
 }
 
 /**
@@ -622,6 +659,7 @@ export function buildDeepInput(
 
       return {
         sessionId: source.sessionId,
+        startedAt: trimmed.startedAt,
         ...keepTail(trimmed.transcript, perSession),
         candidates: source.candidates.map(
           ({ category, filePath, uuid, weight, detail }) => ({

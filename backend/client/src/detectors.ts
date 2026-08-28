@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import { onAbandonedBranch } from "./parser.js";
+import { EDIT_TOOLS, LOOKUP_TOOLS, onAbandonedBranch, shellReadPaths } from "./parser.js";
 import type { Candidate, FileEdit, ParsedSession, ToolUse } from "./types.js";
 
 const FAILURE_LOOKBACK_RECORDS = 10;
@@ -591,11 +591,21 @@ export function detectExternalDependency(session: ParsedSession): Candidate[] {
   return dedupe(candidates);
 }
 
+/**
+ * Whether two paths name the same file. Reads are recorded as the agent typed
+ * them — `src/api.ts` from a shell, `/repo/src/api.ts` from the Read tool — so
+ * a relative path matches any absolute one ending in it, and a directory
+ * matches everything under it.
+ */
+function samePath(known: string, filePath: string): boolean {
+  if (known === filePath) return true;
+  if (filePath.startsWith(known.endsWith("/") ? known : `${known}/`)) return true;
+  return !known.startsWith("/") && filePath.endsWith(`/${known}`);
+}
+
 function wasLookedUp(session: ParsedSession, filePath: string): boolean {
   for (const known of session.filesRead) {
-    if (known === filePath) return true;
-    if (filePath.startsWith(known.endsWith("/") ? known : `${known}/`)) return true;
-    if (!known.startsWith("/") && filePath.endsWith(`/${known}`)) return true;
+    if (samePath(known, filePath)) return true;
   }
   return false;
 }
@@ -891,4 +901,112 @@ export function detectDestructiveCommand(session: ParsedSession): Candidate[] {
   }
 
   return dedupe(candidates);
+}
+
+/**
+ * A break long enough that the repository could have moved under the agent
+ * while it stood still: the developer went away, pulled, switched branch, or
+ * edited a file by hand. Anything shorter is the developer reading a diff
+ * before approving the next call.
+ *
+ * ponytail: one flat threshold for every CLI. If a corpus run shows approval
+ * pauses this long, raise the number rather than adding per-agent rules.
+ */
+const PAUSE_MS = 30 * 60_000;
+
+/** The break as the note says it: `47m`, `2h05`. */
+function breakLength(ms: number): string {
+  const total = Math.round(ms / 60_000);
+  if (total < 60) return `${total}m`;
+  return `${Math.floor(total / 60)}h${String(total % 60).padStart(2, "0")}`;
+}
+
+/** Every path this call looked at, however the agent reached it. */
+function pathsSeen(use: ToolUse): string[] {
+  if (use.name === "Bash") {
+    const command = typeof use.input.command === "string" ? use.input.command : "";
+    return shellReadPaths(command);
+  }
+  if (!LOOKUP_TOOLS.has(use.name) && !EDIT_TOOLS.has(use.name)) return [];
+
+  const paths: string[] = [];
+  for (const key of ["file_path", "notebook_path", "path"]) {
+    const value = use.input[key];
+    if (typeof value === "string" && value.length > 0) paths.push(value);
+  }
+  return paths;
+}
+
+/** The last call that looked at this file, or nothing if none did. */
+function lastLook(seen: ReadonlyMap<string, number>, filePath: string): number | undefined {
+  let latest: number | undefined;
+  for (const [known, index] of seen) {
+    if (!samePath(known, filePath)) continue;
+    if (latest === undefined || index > latest) latest = index;
+  }
+  return latest;
+}
+
+/**
+ * Work resumed on what the agent knew before the break. The transcript reads as
+ * one continuous session, and the diff shows none of this: an edit written at
+ * 09:14 on what was read at 17:40 the day before is indistinguishable in the
+ * final code from one written a second after the read.
+ *
+ * What makes it a signal is the gap plus the missing re-read. An agent that
+ * comes back and reads the file again has checked; one that edits straight
+ * away is trusting a picture of the file that nothing has confirmed since.
+ *
+ * One note per break, not per file: the break is the event, and a reviewer
+ * reads "it carried on from stale knowledge here" once.
+ */
+export function detectStaleContext(session: ParsedSession): Candidate[] {
+  const candidates: Candidate[] = [];
+  const seen = new Map<string, number>();
+
+  let previous: ToolUse | undefined;
+  let pauseIndex: number | undefined;
+  let pauseMs = 0;
+  let pausedAt: string | undefined;
+  let reported = false;
+
+  for (const use of session.toolUses) {
+    if (use.timestamp && previous?.timestamp) {
+      const gap = Date.parse(use.timestamp) - Date.parse(previous.timestamp);
+      if (Number.isFinite(gap) && gap >= PAUSE_MS) {
+        pauseIndex = use.recordIndex;
+        pauseMs = gap;
+        pausedAt = previous.timestamp;
+        reported = false;
+      }
+    }
+    previous = use;
+
+    if (!reported && pauseIndex !== undefined && EDIT_TOOLS.has(use.name)) {
+      const filePath = typeof use.input.file_path === "string" ? use.input.file_path : undefined;
+      const looked = filePath === undefined ? undefined : lastLook(seen, filePath);
+
+      // A file nobody ever looked at is `unverified_assumption`, and saying it
+      // twice under two headings is one edit and two notes to reconcile.
+      if (filePath && looked !== undefined && looked < pauseIndex) {
+        reported = true;
+        candidates.push({
+          category: "stale_context",
+          sessionId: session.sessionId,
+          uuid: use.uuid,
+          toolUseId: use.id,
+          filePath,
+          recordIndex: use.recordIndex,
+          startedAt: pausedAt,
+          endedAt: use.timestamp,
+          weight: 0.4,
+          detail: `work resumed after a ${breakLength(pauseMs)} break and edited ${basename(filePath)} without reading it again`,
+        });
+      }
+    }
+
+    for (const path of pathsSeen(use)) seen.set(path, use.recordIndex);
+  }
+
+  return candidates;
 }

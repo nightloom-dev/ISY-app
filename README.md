@@ -67,6 +67,10 @@ ignore_paths:              # сигналы, где все файлы попал
 Категории и пути режутся до платных стадий: выключенная категория не оплачивает триаж
 и не поднимает вес до глубокого разбора.
 
+Ключи категорий: `abandoned_approach`, `unverified_assumption`, `known_gap`,
+`test_modified_to_pass`, `external_dependency`, `unverified_fix`, `error_suppressed`,
+`destructive_command`, `user_correction_ignored`, `stale_context`.
+
 ## Личные настройки
 
 Поверх `.isy.yml` лежит слой аккаунта: он умеет только сужать. Категорию, которую

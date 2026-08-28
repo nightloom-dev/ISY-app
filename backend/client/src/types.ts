@@ -52,7 +52,8 @@ export type SignalCategory =
   | "unverified_fix"
   | "error_suppressed"
   | "destructive_command"
-  | "user_correction_ignored";
+  | "user_correction_ignored"
+  | "stale_context";
 
 export interface Candidate {
   category: SignalCategory;

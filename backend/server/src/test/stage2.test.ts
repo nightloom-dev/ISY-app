@@ -123,6 +123,25 @@ test("client state and per-record noise never reach the model", () => {
   });
 });
 
+test("records carry a clock rather than an ISO string, and a later day says so", () => {
+  const raw = [
+    '{"type":"user","uuid":"u1","parentUuid":null,"timestamp":"2026-08-18T22:41:07.412Z","message":{"role":"user","content":"fix it"}}',
+    '{"type":"assistant","uuid":"u2","parentUuid":"u1","timestamp":"2026-08-19T09:14:02.006Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}',
+  ].join("\n");
+
+  const trimmed = trimForModel(raw);
+  const [first, second] = trimmed.transcript
+    .split("\n")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+  assert.equal(trimmed.startedAt, "18 Aug 2026 22:41 UTC");
+  assert.equal(first?.at, "22:41:07");
+  // Resumed the next morning: without the day the second record would read as
+  // the morning before the work it follows.
+  assert.equal(second?.at, "+1d 09:14:02");
+  assert.ok(!("timestamp" in first!), "the ISO string is replaced, not repeated");
+});
+
 test("a transcript the filter does not understand is passed through whole", () => {
   // Better an unfiltered prompt than an empty one: nothing reads as a clean session.
   assert.equal(trimForModel("not jsonl at all").transcript, "not jsonl at all");

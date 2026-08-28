@@ -499,3 +499,52 @@ test("an edit that changed nothing has no diff at all", () => {
 test("a tool call without a path has no diff", () => {
   assert.equal(diffOfEdit(editUse({ old_string: "a", new_string: "b" })), undefined);
 });
+
+test("the feed opens at zero, however late the first node sits after the recorded start", () => {
+  const lines = [
+    // Bookkeeping ahead of the first act. The feed renders none of it, so its
+    // time must not become the origin the reader is shown.
+    JSON.stringify({ type: "file-history-snapshot", uuid: "h1", timestamp: at(0), snapshot: {} }),
+    user("u1", 288, "Add a rate limiter."),
+    // A record whose clock is missing: it keeps its place in transcript order
+    // rather than being thrown to the top of the feed.
+    JSON.stringify({
+      type: "assistant",
+      uuid: "a1",
+      message: { role: "assistant", content: [{ type: "text", text: "On it." }] },
+    }),
+    assistant("a2", 348, [use("t1", "Read", { file_path: "src/gateway.ts" })]),
+  ];
+
+  const report = buildReportView({
+    analysisId: "an3",
+    repoFullName: "acme/api",
+    prNumber: 42,
+    prTitle: null,
+    signals: [],
+    tokens: 0,
+    sessions: [
+      {
+        id: "s1",
+        startedAt: new Date(START),
+        endedAt: new Date(Date.parse(START) + 348_000),
+        parsed: parseLines(lines),
+      },
+    ],
+  });
+
+  const times = report.feed.flatMap((item) =>
+    item.type === "group" ? item.items.map((node) => node.t) : [item.t],
+  );
+
+  assert.deepEqual(times, [0, 60], "the feed opens on its own first node");
+  // The origin the page prints is that node, not the row's recorded start.
+  assert.equal(report.startedAt, at(288));
+
+  // Before the shift, the untimed record sits with the one above it rather than
+  // at the session's start.
+  assert.deepEqual(
+    feedNodes(parseLines(lines), Date.parse(START)).map((node) => node.t),
+    [288, 288, 348],
+  );
+});

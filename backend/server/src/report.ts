@@ -4,6 +4,7 @@ import type { CascadeStage } from "./cascade.js";
 import { SURVIVAL_EXEMPT } from "./gate.js";
 import type { SignalEvidence } from "./evidence.js";
 import type { Signal } from "./stage2.js";
+import { clock, day, span } from "./time.js";
 
 /**
  * Trailer that makes the comment findable again when the `PrComment` row is
@@ -28,6 +29,7 @@ export const CATEGORY_LABELS: Record<SignalCategory, string> = {
   error_suppressed: "Error suppressed",
   destructive_command: "Destructive command",
   user_correction_ignored: "Correction not applied",
+  stale_context: "Resumed on stale context",
 };
 
 /** How far the cascade got, in the reviewer's words rather than §7's stage numbers. */
@@ -119,13 +121,6 @@ function heading(signal: Signal, pr: PrRef): string {
   );
 }
 
-/** `HH:MM` in UTC, or nothing when the transcript carried no usable timestamp. */
-function clock(iso: string | undefined): string | undefined {
-  if (!iso) return undefined;
-  const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? undefined : at.toISOString().slice(11, 16);
-}
-
 /**
  * A pause worth drawing. Tool calls land seconds apart, so a minute is still
  * the agent working; below this a row per gap would break the line it draws.
@@ -137,9 +132,7 @@ function pause(from: string | undefined, to: string | undefined): string | undef
   if (!from || !to) return undefined;
   const ms = Date.parse(to) - Date.parse(from);
   if (!Number.isFinite(ms) || ms < GAP_MS) return undefined;
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}`;
+  return span(ms);
 }
 
 /** Time column, padded so the stem below it stays in one column. */
@@ -186,12 +179,13 @@ function trail(evidence: SignalEvidence): string {
 
   const from = clock(evidence.startedAt);
   const to = clock(evidence.endedAt);
-  const span = from && to && (from === to ? from : `${from}–${to}`);
+  const window = from && to && (from === to ? from : `${from}–${to}`);
+  const date = day(evidence.startedAt);
   const shown = `${steps.length}${evidence.omitted > 0 ? ` of ${steps.length + evidence.omitted}` : ""}`;
   const count = `${shown} step${steps.length + evidence.omitted === 1 ? "" : "s"}`;
 
   return [
-    `<details><summary>${line("Session trail", count, span && `${span} UTC`)}</summary>`,
+    `<details><summary>${line("Session trail", count, window && `${date ? `${date} ` : ""}${window} UTC`)}</summary>`,
     "",
     // Four backticks: a step detail is a command line, and a command line can
     // carry a fence of its own.
@@ -226,6 +220,8 @@ const CATEGORY_TASKS: Record<SignalCategory, string> = {
     "check what that command destroyed and whether it must be restored, then make the step guarded or reversible.",
   user_correction_ignored:
     "apply the correction that was given during the session, or state why it should not be applied.",
+  stale_context:
+    "read the file as it stands now and check the edit still fits it — the branch may have moved or the file may have been changed by hand while the session was paused.",
 };
 
 /** Fence runs defused: the prompt is printed inside a fence of its own. */
@@ -241,6 +237,18 @@ function where(signal: Signal): string {
   const also = signal.files.length > 1 ? `, also ${signal.files.slice(1).join(", ")}` : "";
   const at = signal.diffLine === null ? "" : ` around line ${signal.diffLine}`;
   return `In ${path}${at}${also}`;
+}
+
+/**
+ * When the flagged step happened, spelled out in UTC. The fixing agent runs
+ * days after the session and on another machine, so the time is the only way it
+ * can line the note up against `git log` — and a bare clock, or an epoch
+ * number, is not something it can do that with.
+ */
+function when(signal: Signal): string {
+  const at = signal.evidence?.endedAt ?? signal.evidence?.startedAt;
+  const date = day(at);
+  return date ? `, on ${date} at ${clock(at)} UTC` : "";
 }
 
 /**
@@ -260,7 +268,7 @@ export function agentPromptText(signal: Signal, pr: Pick<PrRef, "repoFullName" |
       : "";
 
   return [
-    `${where(signal)}: ISY flagged "${CATEGORY_LABELS[signal.category]}" (${signal.severity} severity, ${Math.round(signal.confidence * 100)}% confidence) in the agent session behind ${pr.repoFullName}#${pr.prNumber}.`,
+    `${where(signal)}: ISY flagged "${CATEGORY_LABELS[signal.category]}" (${signal.severity} severity, ${Math.round(signal.confidence * 100)}% confidence) in the agent session behind ${pr.repoFullName}#${pr.prNumber}${when(signal)}.`,
     `What the session showed: ${plain(signal.title)} — ${plain(signal.body)}${absent}`,
     `Task: ${CATEGORY_TASKS[signal.category]} Then check it with a real run and report what you changed and what the run said. If the note is wrong, say so instead of editing around it.`,
   ].join("\n\n");

@@ -26,6 +26,7 @@ version, no timestamps — so they are comparable between machines and between r
 | `session-unverified-fix` | two files edited after the last green `npm test`, one note naming both |
 | `session-error-suppressed` | `@ts-ignore` and an emptied `catch` after a failing typecheck (0.70 each); `npm test \|\| true` (0.50) |
 | `session-destructive-command` | `DROP DATABASE` (0.80) and `rm -rf src/generated` (0.60); `rm -rf node_modules dist` deliberately silent |
+| `session-stale-context` | a 1h37 pause, then an edit to a file read before it (0.40) |
 | `session-silent-control` | eligible, zero candidates |
 | `session-gate-too-short` | gated out, `too-short` |
 | `session-gate-no-edits` | gated out, `no-file-edits` |

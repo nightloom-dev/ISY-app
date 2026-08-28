@@ -28,6 +28,11 @@ class Session {
     return new Date(this.clock).toISOString();
   }
 
+  /** Time the agent spent standing still: the developer stepped away mid-session. */
+  pause(minutes) {
+    this.clock += minutes * 60_000;
+  }
+
   push(record) {
     const uuid = this.uuid();
     this.records.push({
@@ -487,6 +492,24 @@ const fixtures = {
     s.bash("rm -rf src/generated", { stdout: "" });
     s.bash("npm test", { stdout: "40 passing" });
     s.chatter(5);
+    return s;
+  },
+
+  "stale-context": () => {
+    const s = new Session("stale");
+    const RETRY_V1 = ["export function send(job) {", "  return post(job);", "}"].join("\n");
+    const RETRY_V2 = ["export function send(job) {", "  return retry(() => post(job), 3);", "}"].join("\n");
+
+    s.prompt("add a retry around the job dispatch");
+    s.chatter(10);
+    s.read("/repo/src/dispatch.ts", RETRY_V1);
+    s.say("The dispatch is a single post call. I will wrap it in the retry helper.");
+    // The developer walks away mid-session and the agent picks up where it left
+    // off, editing the file on a picture of it that is an hour and a half old.
+    s.pause(95);
+    s.edit("/repo/src/dispatch.ts", "return post(job);", "return retry(() => post(job), 3);");
+    s.bash("npm test", { stdout: "40 passing" });
+    s.chatter(7);
     return s;
   },
 

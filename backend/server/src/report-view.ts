@@ -256,10 +256,15 @@ function labelOfTool(use: ToolUse, cwd: string | undefined): string {
   return detail ? `${use.name} ${detail}` : use.name;
 }
 
-function secondsSince(base: number, timestamp: string | undefined): number {
-  if (!timestamp) return 0;
+/**
+ * Seconds from the origin the caller passes in, negative included: a block that
+ * sits before it is a fact about the origin being provisional, not about the
+ * block. Nothing when the record carried no usable time.
+ */
+function secondsSince(base: number, timestamp: string | undefined): number | undefined {
+  if (!timestamp) return undefined;
   const at = Date.parse(timestamp);
-  return Number.isNaN(at) ? 0 : Math.max(0, Math.round((at - base) / 1000));
+  return Number.isNaN(at) ? undefined : Math.round((at - base) / 1000);
 }
 
 /**
@@ -274,6 +279,9 @@ export function feedNodes(session: ParsedSession, base: number): FeedNodeData[] 
   const useById = new Map(session.toolUses.map((use) => [use.id, use]));
 
   const nodes: FeedNodeData[] = [];
+  // A record with no timestamp keeps the time of the one before it: the feed is
+  // in transcript order, and a missing clock must not throw the node to the top.
+  let last = 0;
   for (const [index, block] of session.blocks.entries()) {
     if (block.type !== "tool_use" && block.type !== "text" && block.type !== "thinking") continue;
 
@@ -291,7 +299,7 @@ export function feedNodes(session: ParsedSession, base: number): FeedNodeData[] 
       // The transcript message shares this id, which is what lets an insight
       // anchored on a uuid scroll the drawer to the right place (FRONT-BACK D6).
       id: block.uuid ? `${block.uuid}-${index}` : `b${index}`,
-      t: secondsSince(base, block.timestamp),
+      t: (last = secondsSince(base, block.timestamp) ?? last),
       kind: use ? kindOfTool(use.name) : block.type === "thinking" ? "thinking" : "message",
       label: block.isSidechain ? `Subagent · ${label}` : label,
       // Thinking is the one thing the drawer does not carry (§11.1), so there
@@ -613,12 +621,15 @@ export function buildReportView(source: ReportSource): ReportViewData {
   const base = sessions[0]?.startedAt.getTime() ?? Date.now();
 
   const allNodes = sessions.flatMap((session) => feedNodes(session.parsed, base));
-  // Zero on the scale is the first act of the agent, not the first record in the
-  // file: ahead of it sit hook injections and other bookkeeping the feed never
-  // shows, and a report that opens at +04:48 reads as if something were missing.
+  // Zero on the scale is the first node the feed shows, not the session's
+  // recorded start. Those are different moments: the upload's `startedAt` is the
+  // first record in the file, and ahead of the first act sit hook injections and
+  // other bookkeeping the feed never renders — a report that opens at +04:48
+  // reads as if something were missing. The base above is only provisional, and
+  // a node can sit either side of it, so the offset is re-measured here.
   const firstAct = allNodes.reduce((min, node) => Math.min(min, node.t), Infinity);
   const shift = Number.isFinite(firstAct) ? firstAct : 0;
-  if (shift) for (const node of allNodes) node.t -= shift;
+  for (const node of allNodes) node.t -= shift;
   const nodes = allNodes.slice(0, MAX_NODES);
   const transcript = sessions.flatMap((session) => transcriptMessages(session.parsed));
 

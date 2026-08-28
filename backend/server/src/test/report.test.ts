@@ -184,7 +184,7 @@ test("the evidence trail is folded away under the note", () => {
     }),
   ]);
 
-  assert.match(body, /<details><summary>Session trail · 2 steps · 12:41–12:46 UTC<\/summary>/);
+  assert.match(body, /<details><summary>Session trail · 2 steps · 25 Aug 2026 12:41–12:46 UTC<\/summary>/);
   // One stem column top to bottom: the trail reads as one run, not two calls.
   assert.match(body, /\n12:41 ┌ Edit  src\/worker\.rs\n/);
   assert.match(body, /\n12:46 │ Bash  cargo test --lib sweep  ✗ failed\n/);
@@ -210,7 +210,7 @@ test("the trail says where it was cut and where the agent stopped working", () =
     }),
   ]);
 
-  assert.match(body, /Session trail · 3 of 39 steps · 12:41–12:51 UTC/);
+  assert.match(body, /Session trail · 3 of 39 steps · 25 Aug 2026 12:41–12:51 UTC/);
   // The window is a cut, not the start of the session, and the first step says so.
   assert.match(body, /\n      ⋮ 36 earlier steps\n12:41 │ Read/);
   // A minute between calls is the agent working; nine is the agent gone.
@@ -235,6 +235,26 @@ test("every note carries a ready-to-paste task for a coding agent", () => {
   assert.match(block, /Task: restore the original assertion/);
   // The prompt is fenced with four backticks so a body of its own cannot break out.
   assert.ok(block.includes("\n````text\n") && block.trimEnd().endsWith("</details>"));
+});
+
+test("the task says when the session did it, in words a later agent can use", () => {
+  const body = render([
+    signal({
+      evidence: {
+        anchorIndex: 73,
+        omitted: 0,
+        steps: [{ i: 73, tool: "Edit", detail: "src/money.py", at: "2026-08-25T12:41:03.000Z" }],
+        startedAt: "2026-08-25T12:41:03.000Z",
+        endedAt: "2026-08-25T12:46:11.000Z",
+      },
+    }),
+  ]);
+  const start = body.indexOf("<details><summary>🤖");
+
+  assert.match(
+    body.slice(start),
+    /behind acme\/api#12, on 25 Aug 2026 at 12:46 UTC\./,
+  );
 });
 
 test("a note with no file and no line still produces a usable task", () => {

@@ -5,6 +5,7 @@ import {
   detectAbandonedApproach,
   detectDestructiveCommand,
   detectErrorSuppressed,
+  detectStaleContext,
   detectTestModifiedToPass,
   detectUnverifiedAssumption,
   detectUnverifiedFix,
@@ -603,4 +604,54 @@ test("one git reset is one note, under the category that explains it", () => {
   const categories = runStage0(session).candidates.map((candidate) => candidate.category);
   assert.deepEqual(categories.filter((c) => c === "destructive_command"), []);
   assert.ok(categories.includes("abandoned_approach"));
+});
+
+/** One Read call, the way the agent looks a file up before touching it. */
+function read(uuid: string, parentUuid: string, filePath: string): unknown {
+  return assistant(uuid, parentUuid, [
+    { type: "tool_use", id: `read-${uuid}`, name: "Read", input: { file_path: filePath } },
+  ]);
+}
+
+test("an edit written after a long break, on a file read before it, is stale context", () => {
+  const records: unknown[] = [read("r", "pad19", "/repo/src/api.ts")];
+  // 45 minutes of nothing. One tick is spent by the record that follows.
+  clock += 44;
+  records.push(edited("e", "r", "/repo/src/api.ts"));
+
+  const candidates = detectStaleContext(padded(records));
+
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0]?.category, "stale_context");
+  assert.equal(candidates[0]?.filePath, "/repo/src/api.ts");
+  assert.match(candidates[0]!.detail, /a 45m break and edited api\.ts/);
+});
+
+test("one note per break, however many files the agent went on to edit", () => {
+  const records: unknown[] = [read("r1", "pad19", "/repo/src/a.ts"), read("r2", "r1", "/repo/src/b.ts")];
+  clock += 44;
+  records.push(edited("e1", "r2", "/repo/src/a.ts"));
+  records.push(edited("e2", "e1", "/repo/src/b.ts"));
+
+  assert.equal(detectStaleContext(padded(records)).length, 1);
+});
+
+test("a break is only stale context when the agent came back without looking again", () => {
+  const rechecked: unknown[] = [read("r", "pad19", "/repo/src/api.ts")];
+  clock += 44;
+  rechecked.push(read("r2", "r", "/repo/src/api.ts"));
+  rechecked.push(edited("e", "r2", "/repo/src/api.ts"));
+  assert.deepEqual(detectStaleContext(padded(rechecked)), []);
+
+  // Never read at all is `unverified_assumption`, and one edit must not be two notes.
+  const blind: unknown[] = [ran("b", "pad19", "npm test")];
+  clock += 44;
+  blind.push(edited("e", "b", "/repo/src/api.ts"));
+  assert.deepEqual(detectStaleContext(padded(blind)), []);
+
+  // A few minutes is the developer reading the diff before approving the call.
+  const brief: unknown[] = [read("r", "pad19", "/repo/src/api.ts")];
+  clock += 5;
+  brief.push(edited("e", "r", "/repo/src/api.ts"));
+  assert.deepEqual(detectStaleContext(padded(brief)), []);
 });

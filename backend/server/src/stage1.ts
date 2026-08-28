@@ -3,6 +3,7 @@ import { Ajv } from "ajv";
 import type { Stage0Result } from "isy/stage0";
 import type { ParsedSession, SignalCategory } from "isy/types";
 import type { JSONSchema, LlmProvider, LlmResponse } from "./llm.js";
+import { between, stamp } from "./time.js";
 
 const CATEGORIES: SignalCategory[] = [
   "abandoned_approach",
@@ -14,6 +15,7 @@ const CATEGORIES: SignalCategory[] = [
   "error_suppressed",
   "destructive_command",
   "user_correction_ignored",
+  "stale_context",
 ];
 
 /**
@@ -53,9 +55,10 @@ const TRIAGE_SYSTEM_PROMPT = `You triage coding-agent sessions attached to a pul
 A later, expensive stage reads the full transcripts and the PR diff. Your only job is to
 decide whether that expensive stage is justified for this pull request.
 
-You are given, per session: counters, the candidates a deterministic detector already
-found, the agent's thinking blocks, and tool-call metadata (name, file, result size).
-You never see tool results, file contents or command output.
+You are given, per session: counters, when the session started and how long it ran, the
+candidates a deterministic detector already found, the agent's thinking blocks, and
+tool-call metadata (name, file, result size). You never see tool results, file contents or
+command output.
 
 Signal categories:
 - abandoned_approach: the agent built something, then reverted it after errors or dead ends.
@@ -71,6 +74,8 @@ Signal categories:
   uncommitted file, a colleague's commit, a table.
 - user_correction_ignored: the developer corrected the agent and the final state does
   not reflect the correction.
+- stale_context: the session stood still for a long while and then edited a file on what
+  it had read before the break, without reading it again.
 
 Answer with JSON only, matching the schema. Rules:
 1. You are deciding what to spend, not what to publish. A separate gate in code, which
@@ -97,6 +102,9 @@ interface TriageTool {
 
 interface TriageSession {
   sessionId?: string;
+  /** Wall clock, spelled out, and how long the session ran end to end. */
+  startedAt?: string;
+  duration?: string;
   assistantRecords: number;
   editToolUses: number;
   thinkingBlocks: number;
@@ -181,6 +189,8 @@ export function buildTriageInput(sessions: readonly Stage0Session[]): TriageInpu
 
       return {
         sessionId: session.sessionId,
+        startedAt: stamp(session.meta.startedAt),
+        duration: between(session.meta.startedAt, session.meta.endedAt),
         assistantRecords: session.meta.assistantRecords,
         editToolUses: session.meta.editToolUses,
         thinkingBlocks: session.meta.thinkingBlocks,

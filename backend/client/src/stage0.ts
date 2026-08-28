@@ -3,6 +3,7 @@ import {
   detectDestructiveCommand,
   detectErrorSuppressed,
   detectExternalDependency,
+  detectStaleContext,
   detectTestModifiedToPass,
   detectUnverifiedAssumption,
   detectUnverifiedFix,
@@ -62,6 +63,7 @@ export function runStage0(session: ParsedSession): Stage0Result {
     ...detectUnverifiedAssumption(session),
     ...detectUnverifiedFix(session),
     ...detectErrorSuppressed(session),
+    ...detectStaleContext(session),
     ...detectDestructiveCommand(session).filter((c) => !alreadyReported.has(c.toolUseId)),
   ].sort(order);
 
