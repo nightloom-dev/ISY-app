@@ -158,6 +158,8 @@ async function settle(
   hadPriorFindings: boolean,
   log: FastifyBaseLogger,
   context: Record<string, unknown>,
+  /** Sessions the pull request matched, analysed or not: wording only. */
+  matched = 0,
 ): Promise<void> {
   const publish = result.publish === true;
 
@@ -202,6 +204,20 @@ async function settle(
       payload.prNumber,
       existing,
       renderNoSignals({ ...summary, hadSignals: hadPriorFindings }),
+      true,
+    );
+  } else if (matched > 0 && existing !== undefined) {
+    // Sessions matched but none reached the analysis: they edited no file, or
+    // their transcripts could not be read. The in-progress body posted before
+    // the cascade has to be replaced, and `clearSticky` would skip that write —
+    // the started body is already marked emptied. Counted as matched, because
+    // "no matching sessions" is the one thing that did not happen here.
+    commentId = await upsertSticky(
+      octokit,
+      payload.repoFullName,
+      payload.prNumber,
+      existing,
+      renderNoSignals({ ...summary, sessionCount: matched, hadSignals: hadPriorFindings }),
       true,
     );
   } else if (existing !== undefined) {
@@ -324,6 +340,7 @@ async function storeDigests(digests: readonly SessionDigest[]): Promise<void> {
       data: {
         candidateHash: digest.candidateHash,
         candidates: digest.candidates as unknown as Prisma.InputJsonValue,
+        hasFileEdits: digest.hasFileEdits,
       },
     });
   }
@@ -507,6 +524,7 @@ async function analyzePr(
       hadPriorFindings,
       log,
       context,
+      sessions.length,
     );
   } catch (cause) {
     // Only the last attempt is worth a row: earlier ones are still going to run.

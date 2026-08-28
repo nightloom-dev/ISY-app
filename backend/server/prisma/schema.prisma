@@ -45,6 +45,9 @@ model Session {
   candidates      Json?
   /// Digest of that output. Null means stage 0 has not run for this version yet.
   candidateHash   String?
+  /// Did the session touch a file? Sessions that touched none are not analysed
+  /// (§6.3). Null means no transcript has been parsed for this version yet.
+  hasFileEdits    Boolean?
   /// Which CLI recorded the session (§4.5). Optional: uploads from older clients have none.
   agent           String?
   startedAt       DateTime

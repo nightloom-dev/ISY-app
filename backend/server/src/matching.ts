@@ -34,6 +34,13 @@ export function pickMatch(byShas: Session[], byBranch: Session[]): Match {
  * ponytail: `recentShas` is matched with an array overlap and has no GIN index —
  * fine while a repository holds thousands of sessions, not millions.
  */
+/**
+ * A session that edited nothing has nothing to say about a pull request, so it
+ * never joins one (§6.3). `null` is "not parsed yet" and stays in: the answer
+ * comes from the first cascade that reads the transcript, which writes it back.
+ */
+const TOUCHED_FILES = { OR: [{ hasFileEdits: null }, { hasFileEdits: true }] };
+
 export async function matchSessions(input: MatchInput): Promise<Match> {
   const byShas =
     input.commitShas.length === 0
@@ -41,9 +48,14 @@ export async function matchSessions(input: MatchInput): Promise<Match> {
       : await prisma.session.findMany({
           where: {
             repoFullName: input.repoFullName,
-            OR: [
-              { headSha: { in: input.commitShas } },
-              { recentShas: { hasSome: input.commitShas } },
+            AND: [
+              {
+                OR: [
+                  { headSha: { in: input.commitShas } },
+                  { recentShas: { hasSome: input.commitShas } },
+                ],
+              },
+              TOUCHED_FILES,
             ],
           },
           orderBy: { endedAt: "asc" },
@@ -58,6 +70,7 @@ export async function matchSessions(input: MatchInput): Promise<Match> {
             repoFullName: input.repoFullName,
             branch: input.branch,
             endedAt: { gte: fallbackWindowStart(input.prCreatedAt) },
+            ...TOUCHED_FILES,
           },
           orderBy: { endedAt: "asc" },
         });

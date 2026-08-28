@@ -54,6 +54,11 @@ export interface SessionDigest {
   contentHash: string;
   candidateHash: string;
   candidates: Candidate[];
+  /**
+   * Whether the session touched a file at all. Stored so `matchSessions` can
+   * leave it out of every later run without opening the transcript again.
+   */
+  hasFileEdits: boolean;
 }
 
 export interface CascadeResult {
@@ -141,13 +146,27 @@ async function load(
     }
     const session = parseLines(text.split("\n"));
     const stage0 = runStage0(session);
-    parsed.push({ session, stage0, raw: text });
-    ids.push(row.id);
+    const hasFileEdits = session.meta.editToolUses > 0;
+
+    // A session that edited nothing is not part of this pull request's story:
+    // the agent read, searched or answered a question, and the code under
+    // review came from somewhere else. Keeping it would count a session the
+    // report cannot say anything about, and put its records on the timeline.
+    // The digest is still recorded — that is how the next push knows to skip it
+    // before reading anything.
+    if (hasFileEdits) {
+      parsed.push({ session, stage0, raw: text });
+      ids.push(row.id);
+    } else {
+      log.info({ sessionId: row.id }, "session edited no files, left out of the analysis");
+    }
+
     digests.push({
       id: row.id,
       contentHash: row.contentHash,
       candidateHash: candidateDigest(stage0.candidates),
       candidates: stage0.candidates,
+      hasFileEdits,
     });
   }
 

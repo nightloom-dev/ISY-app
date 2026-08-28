@@ -82,4 +82,28 @@ test("matchSessions falls back to the branch only when no SHA matches", {
     commitShas: [],
   });
   assert.deepEqual(nothing, { sessions: [], matchedBy: "none" });
+
+  // A session a previous run parsed and found no file edit in never joins
+  // another pull request; one nobody has parsed yet still does (§6.3).
+  const readOnly = await seed("read-only", { headSha: sha("e"), hasFileEdits: false });
+  const withEdits = await seed("with-edits", { headSha: sha("e"), hasFileEdits: true });
+
+  const filtered = await matchSessions({
+    repoFullName: REPO,
+    branch: BRANCH,
+    prCreatedAt: PR_CREATED_AT,
+    commitShas: [sha("e")],
+  });
+  assert.deepEqual(filtered.sessions.map((session) => session.id), [withEdits.id]);
+  assert.ok(!filtered.sessions.some((session) => session.id === readOnly.id));
+
+  // The branch fallback answers the same way.
+  const fallback = await matchSessions({
+    repoFullName: REPO,
+    branch: BRANCH,
+    prCreatedAt: PR_CREATED_AT,
+    commitShas: [sha("f")],
+  });
+  assert.ok(!fallback.sessions.some((session) => session.id === readOnly.id));
+  assert.ok(fallback.sessions.some((session) => session.id === withEdits.id));
 });

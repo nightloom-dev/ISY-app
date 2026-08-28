@@ -272,6 +272,57 @@ test("carries stage 0 back out so a later push need not recompute it", async () 
   assert.deepEqual(result.digests[0]!.candidates, []);
 });
 
+/** Long enough for the volume gate, and the agent never touches a file. */
+function readOnlyTranscript(): string {
+  const lines = [
+    record(0, "assistant", [
+      { type: "tool_use", id: "tool-1", name: "Read", input: { file_path: "src/pay.ts" } },
+    ]),
+  ];
+  for (let index = 1; index < 25; index += 1) {
+    lines.push(record(index, "assistant", [{ type: "text", text: `step ${index}` }]));
+  }
+  return lines.join("\n");
+}
+
+test("a session that edited no file is left out of the analysis", async () => {
+  const calls = { count: 0 };
+  const sessions = [
+    await sessionRow("s-read", readOnlyTranscript()),
+    await sessionRow("s-edit", transcriptWithCandidate()),
+  ];
+
+  const result = await runCascade(
+    sessions,
+    provider([{ worth_deep_analysis: false, reason: "routine work", likely_categories: [] }], calls),
+    log,
+    diffFetcher({ count: 0 }),
+  );
+
+  assert.deepEqual(result.sessionIds, ["s-edit"]);
+  // The verdict is still written back, so `matchSessions` can drop that session
+  // on the next push without opening its transcript.
+  assert.deepEqual(
+    result.digests.map((digest) => [digest.id, digest.hasFileEdits]),
+    [
+      ["s-read", false],
+      ["s-edit", true],
+    ],
+  );
+});
+
+test("a pull request whose every session edited nothing has nothing to analyse", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s-read-only", readOnlyTranscript())];
+
+  const result = await runCascade(sessions, provider([], calls), log, diffFetcher({ count: 0 }));
+
+  assert.deepEqual(result.sessionIds, []);
+  assert.equal(result.stage, "heuristics");
+  assert.equal(calls.count, 0);
+  assert.equal(result.digests[0]!.hasFileEdits, false);
+});
+
 /** Enough separate findings that the heuristics carry the case on their own. */
 function transcriptWithManyCandidates(): string {
   const lines = [
