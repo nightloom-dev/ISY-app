@@ -1,7 +1,7 @@
 import { App } from "@octokit/app";
 import { Octokit } from "@octokit/rest";
 import type { FastifyBaseLogger } from "fastify";
-import { stripLockfiles } from "./lockfiles.js";
+import { prepareDiff } from "./noise.js";
 import { CONFIG_PATH, DEFAULT_CONFIG, parseRepoConfig } from "./repo-config.js";
 import type { RepoConfig } from "./repo-config.js";
 
@@ -91,9 +91,26 @@ export function splitRepo(repoFullName: string): [string, string] {
  * The truncation flag reaches the model, so a missing hunk is never read as
  * proof that an edit did not survive into the pull request (§7.4).
  */
+/**
+ * Cuts an oversized diff on a file boundary rather than mid-hunk: half a hunk
+ * with no header tells the model a file changed in a way it cannot check, and
+ * `survivedToDiff` then reads as false for edits that are right there. A single
+ * file larger than the whole budget still gets the blunt cut — there is no
+ * boundary left to use.
+ */
 export function truncateDiff(text: string, limit: number): { text: string; truncated: boolean } {
   if (text.length <= limit) return { text, truncated: false };
-  return { text: `${text.slice(0, limit)}\n…[diff truncated]`, truncated: true };
+
+  let kept = "";
+  for (const section of text.split(/^(?=diff --git )/m)) {
+    if (kept.length + section.length > limit) break;
+    kept += section;
+  }
+
+  return {
+    text: `${(kept || text.slice(0, limit)).trimEnd()}\n…[diff truncated]`,
+    truncated: true,
+  };
 }
 
 /** Whether a failed diff request is worth degrading over instead of retrying. */
@@ -123,9 +140,9 @@ export async function prDiff(
   // With the diff media type the body is the raw patch, which the types do not model.
   const text = response.data as unknown as string;
   const limit = Number(process.env.ISY_DEEP_MAX_DIFF_CHARS ?? DEFAULT_MAX_DIFF_CHARS);
-  // Before the budget, not after: one `npm install` can spend all of it on a
-  // lock file and truncate away the code the review is actually about.
-  return truncateDiff(stripLockfiles(typeof text === "string" ? text : ""), limit);
+  // Before the budget, not after: one `npm install` or one screenshot can spend
+  // all of it and truncate away the code the review is actually about.
+  return truncateDiff(prepareDiff(typeof text === "string" ? text : ""), limit);
 }
 
 /**

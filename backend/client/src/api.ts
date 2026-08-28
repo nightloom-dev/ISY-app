@@ -31,7 +31,7 @@ export interface UploadPayload {
 }
 
 export type UploadOutcome =
-  | { status: "ok"; sessionId?: string; deduplicated?: boolean }
+  | { status: "ok"; sessionId?: string; deduplicated?: boolean; clientVersion?: string }
   | { status: "retry"; error: string }
   | { status: "permanent"; error: string };
 
@@ -59,12 +59,15 @@ function accepted(body: string): UploadOutcome {
   }
 
   if (typeof parsed !== "object" || parsed === null) return { status: "ok" };
-  const record = parsed as { id?: unknown; deduplicated?: unknown };
+  const record = parsed as { id?: unknown; deduplicated?: unknown; clientVersion?: unknown };
 
   return {
     status: "ok",
     sessionId: typeof record.id === "string" ? record.id : undefined,
     deduplicated: record.deduplicated === true,
+    // The upload is the one call every hook makes: the version the server
+    // expects rides back on it rather than costing a request of its own.
+    ...(typeof record.clientVersion === "string" ? { clientVersion: record.clientVersion } : {}),
   };
 }
 

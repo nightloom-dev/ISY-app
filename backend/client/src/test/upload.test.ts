@@ -286,6 +286,12 @@ test("passes the server's deduplicated flag back to the caller", async () => {
   assert.deepEqual(outcome, { status: "ok", sessionId: "ses_1", deduplicated: true });
 });
 
+test("an upload learns which client the server expects", async () => {
+  nextBody = JSON.stringify({ id: "ses_1", deduplicated: false, clientVersion: "0.9.0" });
+  const outcome = await uploadSession(samplePayload(), { baseUrl, token: "t" });
+  assert.deepEqual(outcome, { status: "ok", sessionId: "ses_1", deduplicated: false, clientVersion: "0.9.0" });
+});
+
 test("accepts an upload whose response body is not JSON", async () => {
   nextBody = "created";
   assert.deepEqual(await uploadSession(samplePayload(), { baseUrl, token: "t" }), { status: "ok" });
@@ -319,6 +325,26 @@ test("stays quiet when there is nothing worth interrupting the session for", () 
       skipped: "no token configured",
     }),
     undefined,
+  );
+});
+
+test("an out-of-date client hears about it as the session ends", () => {
+  const report = {
+    agent: "claude" as const,
+    sent: 1,
+    fresh: 1,
+    queued: 0,
+    abandoned: 0,
+    drained: 0,
+    deduplicated: false,
+    updateNotice: "isy 0.9.0 is available (you have 0.1.0) — update: npm install -g isy@latest",
+  };
+
+  assert.match(formatUploadAlert(report) ?? "", / · isy 0\.9\.0 is available /);
+  // Worth the line even when the run had nothing else to say.
+  assert.equal(
+    formatUploadAlert({ ...report, sent: 0, fresh: 0, skipped: "nothing new to upload" }),
+    `ISY: ${report.updateNotice}`,
   );
 });
 

@@ -414,6 +414,17 @@ test("a destructive command may name no file, because it changed none", () => {
   assert.deepEqual(parsed.signals[0]?.files, []);
 });
 
+test("an oversized diff is cut between files, not through one", () => {
+  const file = (name: string) =>
+    `diff --git a/${name} b/${name}\n@@ -1 +1 @@\n-old line here\n+new line here\n`;
+  const diff = file("src/a.ts") + file("src/b.ts") + file("src/c.ts");
+
+  const cut = truncateDiff(diff, diff.length - 10);
+  assert.equal(cut.truncated, true);
+  assert.ok(cut.text.includes(file("src/b.ts").trimEnd()), "whole files survive");
+  assert.ok(!cut.text.includes("src/c.ts"), "the file that did not fit is gone entirely");
+});
+
 test("an oversized diff is cut and flagged", () => {
   const short = truncateDiff("diff --git a/x b/x", 100);
   const long = truncateDiff("d".repeat(200), 100);
@@ -422,6 +433,44 @@ test("an oversized diff is cut and flagged", () => {
   assert.equal(long.truncated, true);
   assert.ok(long.text.startsWith("d".repeat(100)));
   assert.ok(long.text.endsWith("[diff truncated]"));
+});
+
+test("a pasted screenshot reaches the model as a word, not as base64", () => {
+  const raw = [
+    JSON.stringify({
+      type: "user",
+      uuid: "u1",
+      message: {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(50_000) } },
+          { type: "text", text: "the button is misaligned here" },
+        ],
+      },
+    }),
+  ].join("\n");
+
+  const trimmed = trimForModel(raw).transcript;
+  assert.ok(!trimmed.includes("AAAA"), "the bytes are gone");
+  assert.ok(trimmed.includes("the button is misaligned here"), "what the user said stays");
+  assert.match(trimmed, /"source":\{"omitted":"image\/png"\}/);
+});
+
+test("an image read from disk comes back named rather than decoded", () => {
+  const raw = call(
+    "t20",
+    "Read",
+    { file_path: "/repo/docs/hero.png" },
+    {
+      content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "B".repeat(20_000) } }],
+      toolUseResult: { type: "image", file: { filePath: "/repo/docs/hero.png" } },
+    },
+  ).join("\n");
+
+  const trimmed = trimForModel(raw).transcript;
+  assert.ok(!trimmed.includes("BBBB"));
+  const [, result] = blocks(raw);
+  assert.deepEqual(result?.content, { tool: "Read", file: "/repo/docs/hero.png", omitted: "asset" });
 });
 
 test("a lock file's body reaches the model from neither the call nor the result", () => {

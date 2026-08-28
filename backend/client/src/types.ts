@@ -138,4 +138,6 @@ export interface IsyConfig {
   apiBaseUrl?: string;
   extraRedactPatterns?: string[];
   lastUploadAt?: string;
+  /** The client version the server last said it expects (§4.2). */
+  latestVersion?: string;
 }

@@ -6,6 +6,7 @@ import { gitHookInstalled, gitHooksDir } from "../githook.js";
 import { unresolvedErrors } from "../log.js";
 import { packageVersion } from "../paths.js";
 import { countQueue } from "../queue.js";
+import { updateNotice } from "../update.js";
 
 export const PING_TIMEOUT_MS = 3_000;
 
@@ -38,6 +39,8 @@ export interface CheckReport {
    */
   journalErrors: number;
   lastUploadAt?: string;
+  /** Set when the last upload heard the server expects a newer client. */
+  update?: string;
   api?: string;
   action?: string;
 }
@@ -63,6 +66,8 @@ export async function collectCheck(
     countQueue(),
     presentAgents(),
   ]);
+
+  const update = updateNotice(config.latestVersion, version);
 
   const apiBaseUrl = config.apiBaseUrl ?? DEFAULT_API_BASE_URL;
 
@@ -103,6 +108,7 @@ export async function collectCheck(
     queue,
     journalErrors: unresolvedErrors(config.lastUploadAt).length,
     lastUploadAt: config.lastUploadAt,
+    ...(update ? { update } : {}),
   };
 
   if (!token) {
@@ -171,6 +177,7 @@ export function formatCheck(report: CheckReport, now: number): string {
     const n = report.journalErrors;
     parts.push(`${n} background failure${n === 1 ? "" : "s"} since the last upload`);
   }
+  if (report.update) parts.push(report.update);
   if (report.action) parts.push(report.action);
 
   return parts.join(" · ");

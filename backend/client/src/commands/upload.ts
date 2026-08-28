@@ -11,6 +11,7 @@ import { logError, logLine } from "../log.js";
 import { parseLines } from "../parser.js";
 import { packageVersion } from "../paths.js";
 import { MAX_ATTEMPTS, abandon, drop, enqueue, isAbandoned, listPending, recordFailure } from "../queue.js";
+import { updateNotice } from "../update.js";
 import { looksUnchanged, readState, updateSession } from "../state.js";
 import type { ClientState, CommitMark } from "../state.js";
 
@@ -28,6 +29,8 @@ export interface UploadReport {
   drained: number;
   deduplicated: boolean;
   skipped?: string;
+  /** Set when the server expects a newer client than the one that ran. */
+  updateNotice?: string;
 }
 
 export async function readHookInput(
@@ -85,12 +88,25 @@ export async function buildPayload(
   };
 }
 
+/** The server's answer says which client it expects; remember it either way. */
+async function noteClientVersion(
+  version: string | undefined,
+  current: string,
+  report: UploadReport,
+): Promise<void> {
+  if (!version) return;
+  report.updateNotice = updateNotice(version, current);
+  // Kept so `isy status` and `isy check` can say it too, without a call.
+  await updateConfig({ latestVersion: version });
+}
+
 async function drainQueue(api: ApiOptions, deadline: number, report: UploadReport): Promise<void> {
   for (const item of await listPending()) {
     if (Date.now() >= deadline) return;
 
     const outcome = await uploadSession(item.entry.payload, api);
     if (outcome.status === "ok") {
+      await noteClientVersion(outcome.clientVersion, item.entry.payload.isyVersion, report);
       await drop(item);
       report.drained += 1;
       continue;
@@ -179,6 +195,7 @@ async function sendOne(
   const outcome = await uploadSession(payload, api);
   if (outcome.status === "ok") {
     report.sent += 1;
+    await noteClientVersion(outcome.clientVersion, payload.isyVersion, report);
     if (outcome.deduplicated !== true) report.fresh += 1;
     // Recorded only once the server has it: a failed send must stay "changed"
     // so the next commit tries again rather than skipping it forever.
@@ -284,7 +301,10 @@ export async function runUpload(
 }
 
 export function formatUploadReport(report: UploadReport): string {
-  if (report.skipped) return `isy: nothing uploaded (${report.skipped})`;
+  if (report.skipped) {
+    const nothing = `isy: nothing uploaded (${report.skipped})`;
+    return report.updateNotice ? `${nothing}\nisy: ${report.updateNotice}` : nothing;
+  }
 
   const parts: string[] = [];
   if (report.sent > 0) parts.push("session uploaded");
@@ -292,14 +312,17 @@ export function formatUploadReport(report: UploadReport): string {
   if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
   if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
 
-  return parts.length > 0 ? `isy: ${parts.join(", ")}` : "isy: nothing to upload";
+  const line = parts.length > 0 ? `isy: ${parts.join(", ")}` : "isy: nothing to upload";
+  return report.updateNotice ? `${line}\nisy: ${report.updateNotice}` : line;
 }
 
 // The client never sees the analysis itself: a job is created when a pull request
 // webhook matches this session by commit SHA (§6.3), which can be minutes later or
 // never. The alert says what actually happened, not what we hope happens next.
 export function formatUploadAlert(report: UploadReport): string | undefined {
-  if (report.skipped) return undefined;
+  // An update notice is worth the line even when there was nothing to upload:
+  // the end of a session is the moment the developer is not mid-thought.
+  if (report.skipped) return report.updateNotice ? `ISY: ${report.updateNotice}` : undefined;
 
   const parts: string[] = [];
   if (report.sent > 0) {
@@ -312,6 +335,7 @@ export function formatUploadAlert(report: UploadReport): string | undefined {
   if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
   if (report.queued > 0) parts.push("upload failed, queued for retry");
   if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
+  if (report.updateNotice) parts.push(report.updateNotice);
 
   return parts.length > 0 ? `ISY: ${parts.join(" · ")}` : undefined;
 }

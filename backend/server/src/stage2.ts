@@ -2,7 +2,7 @@
 import { Ajv } from "ajv";
 import type { Candidate, SignalCategory } from "isy/types";
 import type { SignalEvidence } from "./evidence.js";
-import { isLockfile } from "./lockfiles.js";
+import { omitReason } from "./noise.js";
 import type { JSONSchema, LlmProvider, LlmResponse } from "./llm.js";
 import type { TriageResponse } from "./stage1.js";
 import { clockSeconds, daysApart, stamp } from "./time.js";
@@ -411,14 +411,16 @@ function compressResult(
     return { tool, isError: true, output: text || fallback };
   }
 
-  // A lock file's body says nothing the manifest edit next to it does not. The
-  // file and the fact that it moved are kept; the rewritten hashes are not.
+  // A lock file's body says nothing the manifest edit next to it does not, and
+  // a screenshot or a bundle says nothing at all in text. The file and the fact
+  // that it was touched are kept; the megabyte underneath is not.
   const file = isObject(detail?.file) ? detail.file : undefined;
   const path = file?.filePath ?? detail?.filePath;
-  if (typeof path === "string" && isLockfile(path)) {
-    // No line count: on a regenerated file it measures nothing a reviewer wants,
-    // and the diff already carries how far the lock moved.
-    return { tool, file: path, omitted: "lockfile" };
+  const omitted = typeof path === "string" ? omitReason(path) : undefined;
+  if (omitted) {
+    // No line count: on a generated file it measures nothing a reviewer wants,
+    // and the diff already carries how far the file moved.
+    return { tool, file: path, omitted };
   }
 
   switch (tool) {
@@ -484,9 +486,9 @@ function compressUse(
   const input = isObject(block.input) ? block.input : undefined;
   if (!input) return;
 
-  // The result side drops a lock file's body, so the call side has to as well —
+  // The result side drops a noise file's body, so the call side has to as well —
   // a `Write` otherwise carries the whole regenerated file as `content`.
-  if (typeof input.file_path === "string" && isLockfile(input.file_path)) {
+  if (typeof input.file_path === "string" && omitReason(input.file_path)) {
     for (const field of ["content", "old_string", "new_string", "edits"])
       delete input[field];
     return;
@@ -501,6 +503,17 @@ function compressUse(
   if (block.name === "Write" && typeof input.content === "string") {
     input.content = clip(input.content, CLIP_PATCH);
   }
+}
+
+/**
+ * A pasted screenshot or a read image arrives as base64 and can be larger than
+ * the rest of the session put together. What it was is worth a word; the bytes
+ * are worth nothing to a model reading a transcript as text.
+ */
+function compressImage(block: Record<string, unknown>): void {
+  const source = isObject(block.source) ? block.source : undefined;
+  const type = typeof source?.media_type === "string" ? source.media_type : "image";
+  block.source = { omitted: type };
 }
 
 /**
@@ -602,6 +615,7 @@ export function trimForModel(raw: string): TrimmedTranscript {
 
     for (const block of blocksOf(record)) {
       if (block.type === "tool_use") compressUse(block, patched);
+      if (block.type === "image") compressImage(block);
       if (block.type === "thinking") delete block.signature;
       if (block.type === "tool_result") {
         const tool =

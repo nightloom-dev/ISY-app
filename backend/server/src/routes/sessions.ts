@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -12,6 +13,25 @@ const RATE_LIMIT_PER_HOUR = 60;
 const GZIP_MAGIC = 0x1f8b;
 
 const uploadLimiter = createRateLimiter(RATE_LIMIT_PER_HOUR, 60 * 60 * 1000);
+
+/**
+ * Which client this server expects, answered on every upload so the CLI learns
+ * it without a call of its own. Taken from the workspace package the server
+ * already shares its parser with, so a deploy carries the number automatically;
+ * ISY_CLIENT_VERSION overrides it when the published CLI moves independently.
+ */
+function expectedClientVersion(): string | undefined {
+  const pinned = process.env.ISY_CLIENT_VERSION?.trim();
+  if (pinned) return pinned;
+  try {
+    const version = createRequire(import.meta.url)("isy/package.json").version;
+    return typeof version === "string" ? version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const CLIENT_VERSION = expectedClientVersion();
 
 async function rateLimit(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const auth = request.auth;
@@ -169,7 +189,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
 
       // Byte-identical to what is stored: nothing to write, nothing to analyse.
       if (existing?.contentHash === body.contentHash) {
-        return reply.code(200).send({ id: existing.id, deduplicated: true });
+        return reply.code(200).send({ id: existing.id, deduplicated: true, clientVersion: CLIENT_VERSION });
       }
 
       const incoming = { endedAt, sizeBytes: raw.length };
@@ -178,7 +198,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
           { sessionId: existing.id, storedBytes: existing.sizeBytes, incomingBytes: raw.length },
           "ignored an upload older than the version already stored",
         );
-        return reply.code(200).send({ id: existing.id, deduplicated: true });
+        return reply.code(200).send({ id: existing.id, deduplicated: true, clientVersion: CLIENT_VERSION });
       }
 
       const digest = body.contentHash.slice("sha256:".length);
@@ -219,7 +239,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
 
       return reply
         .code(existing ? 200 : 201)
-        .send({ id: session.id, deduplicated: false });
+        .send({ id: session.id, deduplicated: false, clientVersion: CLIENT_VERSION });
     },
   );
 }

@@ -6,6 +6,7 @@ import { readConfig } from "../config.js";
 import { gitHookInstalled, gitHooksDir } from "../githook.js";
 import { packageVersion, projectSlug } from "../paths.js";
 import { countQueue } from "../queue.js";
+import { updateNotice } from "../update.js";
 
 interface QueueCounts {
   pending: number;
@@ -42,6 +43,8 @@ export interface StatusReport {
   githubLogin?: string;
   apiBaseUrl: string;
   lastUploadAt?: string;
+  /** Set when the last upload heard the server expects a newer client. */
+  update?: string;
   queue: QueueCounts;
   project: {
     cwd: string;
@@ -97,6 +100,8 @@ export async function collectStatus(cwd: string): Promise<StatusReport> {
     agents.push(entry);
   }
 
+  const update = updateNotice(config.latestVersion, version);
+
   const gitHook: StatusReport["project"]["gitHook"] =
     (await gitHooksDir(cwd)) === undefined
       ? "not-a-repository"
@@ -115,6 +120,7 @@ export async function collectStatus(cwd: string): Promise<StatusReport> {
     githubLogin: config.githubLogin,
     apiBaseUrl: config.apiBaseUrl ?? DEFAULT_API_BASE_URL,
     lastUploadAt: config.lastUploadAt,
+    ...(update ? { update } : {}),
     queue,
     project: {
       cwd,
@@ -139,6 +145,7 @@ function row(label: string, value: string): string {
 
 export function formatStatus(report: StatusReport): string {
   const lines: string[] = [`isy ${report.version}`, ""];
+  if (report.update) lines.push(`  ${report.update}`, "");
 
   lines.push(
     row(
