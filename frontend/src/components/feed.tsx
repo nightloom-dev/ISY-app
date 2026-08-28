@@ -14,8 +14,8 @@ export interface FeedProps {
 }
 
 /**
- * DESIGN_SYSTEM §4 — [56px time][24px rail][1fr content]. The rail runs
- * unbroken down the feed and is interrupted only by an InsightCard.
+ * DESIGN_SYSTEM §4 — [56px time][24px rail][1fr content]. Every row draws its
+ * own share of the rail, so it runs unbroken down the whole feed.
  */
 export function Feed({
   items,
@@ -64,18 +64,14 @@ export function Feed({
         if (!activeFilters.has(item.severity)) return null
 
         return (
-          <div
+          <InsightCard
             key={item.id}
-            className="py-3 pl-[calc(var(--layout-gutter-time)+var(--layout-gutter-rail))]"
-          >
-            <InsightCard
-              t={item.t}
-              severity={item.severity}
-              body={item.body}
-              selected={selectedId === item.id}
-              onOpenTrace={() => onOpenInsight(item.id)}
-            />
-          </div>
+            t={item.t}
+            severity={item.severity}
+            body={item.body}
+            selected={selectedId === item.id}
+            onOpenTrace={() => onOpenInsight(item.id)}
+          />
         )
       })}
     </div>
