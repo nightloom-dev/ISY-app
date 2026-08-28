@@ -206,6 +206,21 @@ export type UnifiedDiffData = {
   truncated?: number
 }
 
+/** One line of a file the agent read. No `kind`: nothing here changed. */
+export type CodeLine = {
+  num: number
+  text: string
+  /** Present once the page has run the file through Shiki. */
+  tokens?: CodeToken[]
+}
+
+export type CodeBlockData = {
+  file: string
+  lines: CodeLine[]
+  /** Lines the server cut, so the view can say how many. */
+  truncated?: number
+}
+
 export type TranscriptRole = "user" | "assistant" | "tool"
 
 export type TranscriptMessageData = {
@@ -215,6 +230,12 @@ export type TranscriptMessageData = {
   lines?: number
   toolName?: string
   diff?: UnifiedDiffData
+  /** What a `Bash` call was asked to run, kept apart from what it printed. */
+  command?: string
+  /** The call ended in an error. Only ever set on tool messages. */
+  failed?: boolean
+  /** What a `Read` returned, as code rather than as output text. */
+  code?: CodeBlockData
   defaultOpen?: boolean
 }
 

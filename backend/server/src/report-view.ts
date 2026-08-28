@@ -67,6 +67,18 @@ export interface UnifiedDiffData {
   truncated?: number;
 }
 
+/** One line of a file the agent read. No `kind`: nothing here changed. */
+export interface CodeLine {
+  num: number;
+  text: string;
+}
+export interface CodeBlockData {
+  file: string;
+  lines: CodeLine[];
+  /** Lines cut past `MAX_CODE_LINES`, so the view can say how many. */
+  truncated?: number;
+}
+
 export interface TranscriptMessageData {
   id: string;
   role: "user" | "assistant" | "tool";
@@ -74,6 +86,12 @@ export interface TranscriptMessageData {
   lines?: number;
   toolName?: string;
   diff?: UnifiedDiffData;
+  /** What a `Bash` call was asked to run, kept apart from what it printed. */
+  command?: string;
+  /** The call ended in an error. Only ever set on tool messages. */
+  failed?: boolean;
+  /** What a `Read` returned, as code rather than as output text. */
+  code?: CodeBlockData;
 }
 
 export interface FrictionIndex {
@@ -183,6 +201,12 @@ const MAX_CONTENT = 4000;
 const DIFF_CONTEXT = 3;
 /** Unchanged runs are folded away, so this buys a lot more of an edit than it used to. */
 const MAX_DIFF_LINES = 80;
+/**
+ * A read has no hunks to fold, so the whole head of the file lands in the
+ * drawer. Higher than `MAX_DIFF_LINES` because there is nothing to skip to:
+ * the reader is looking at what the agent looked at, from the top.
+ */
+const MAX_CODE_LINES = 200;
 
 function shorten(text: string, limit: number): string {
   const flat = text.trim();
@@ -510,6 +534,56 @@ export function diffOfEdit(use: ToolUse): UnifiedDiffData | undefined {
 }
 
 /**
+ * A `Read` result carries the agent's own gutter — `cat -n` style on Claude
+ * Code, `123→` on the others — which would print twice under a view that has a
+ * gutter of its own, and which the highlighter would tokenize as part of the
+ * code. Stripped only when most lines carry it: one stray `12→` inside a file
+ * is a line of that file, not a gutter.
+ */
+const NUMBERED = /^\s*(\d+)[\t→]/;
+
+function codeLines(text: string): CodeLine[] {
+  const raw = text.split("\n");
+  // A file read to its end leaves a trailing empty line that is an artefact of
+  // the split, not a line of the file.
+  if (raw.length > 1 && raw[raw.length - 1] === "") raw.pop();
+
+  const hits = raw.map((line) => NUMBERED.exec(line));
+  if (hits.filter(Boolean).length <= raw.length / 2) {
+    return raw.map((text, i) => ({ num: i + 1, text }));
+  }
+
+  let last = 0;
+  return raw.map((line) => {
+    const hit = NUMBERED.exec(line);
+    // A line without the gutter — a wrapped one, or a notice the tool appended
+    // — follows the one above it rather than restarting the count.
+    last = hit ? Number(hit[1]) : last + 1;
+    return { num: last, text: hit ? line.slice(hit[0].length) : line };
+  });
+}
+
+/**
+ * What a `Read` returned, as code.
+ *
+ * `fileContent` is preferred over the result text: the parser only sets it for
+ * a whole-file read, and it is the content without the tool's own framing.
+ */
+export function codeOfRead(use: ToolUse): CodeBlockData | undefined {
+  const file = typeof use.input.file_path === "string" ? use.input.file_path : undefined;
+  if (!file) return undefined;
+
+  const text = use.result?.fileContent ?? use.result?.text ?? "";
+  if (text.trim().length === 0) return undefined;
+
+  const lines = codeLines(text);
+  const dropped = lines.length - MAX_CODE_LINES;
+  return dropped > 0
+    ? { file, lines: lines.slice(0, MAX_CODE_LINES), truncated: dropped }
+    : { file, lines };
+}
+
+/**
  * The drawer's contents: what a person said, what the agent answered, and what
  * every tool call returned. `thinking` is left out on purpose — it is the most
  * sensitive part of a transcript and the design has no role for it.
@@ -537,13 +611,26 @@ export function transcriptMessages(session: ParsedSession): TranscriptMessageDat
     if (!use) continue;
 
     const output = use.result?.text ?? "";
+    const failed = use.result?.isError === true;
+    const command =
+      use.name === "Bash" && typeof use.input.command === "string" ? use.input.command : undefined;
+    // A failed read has an error message where the file would be, and that
+    // belongs in the output rather than in a block pretending to be code.
+    const code = use.name === "Read" && !failed ? codeOfRead(use) : undefined;
+
     messages.push({
       id,
       role: "tool",
       toolName: use.name,
-      content: shorten(output || detailOf(use), MAX_CONTENT),
+      // `command` and `code` now carry the call's own input, so the `detailOf`
+      // fallback is left only to the tools that have neither and printed
+      // nothing — otherwise a silent `Bash` would show its command twice.
+      content: code ? "" : shorten(output || (command ? "" : detailOf(use)), MAX_CONTENT),
       lines: output ? output.split("\n").length : undefined,
       ...(EDIT_TOOLS.has(use.name) ? { diff: diffOfEdit(use) } : {}),
+      ...(command ? { command: shorten(command, MAX_CONTENT) } : {}),
+      ...(code ? { code } : {}),
+      ...(failed ? { failed } : {}),
     });
   }
 

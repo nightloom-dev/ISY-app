@@ -3,7 +3,13 @@
 import { ChevronRight } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { SEVERITY_CLASS, type Severity, type UnifiedDiffData } from "@/lib/isy"
+import {
+  SEVERITY_CLASS,
+  type CodeBlockData,
+  type Severity,
+  type UnifiedDiffData,
+} from "@/lib/isy"
+import { CodeBlock } from "@/components/code-block"
 import { UnifiedDiff } from "@/components/unified-diff"
 import {
   Collapsible,
@@ -21,6 +27,12 @@ export interface TranscriptMessageProps {
   /** Severity of the insight the reader arrived from — colours the anchor bar. */
   anchorSeverity?: Severity
   diff?: UnifiedDiffData
+  /** What a `Bash` call was asked to run, shown above what it printed. */
+  command?: string
+  /** The call ended in an error. */
+  failed?: boolean
+  /** What a `Read` returned. Rendered as code, not as output text. */
+  code?: CodeBlockData
 }
 
 const ROLE_BORDER = {
@@ -28,6 +40,56 @@ const ROLE_BORDER = {
   assistant: "border-assumption",
   tool: "border-border-subtle",
 } as const
+
+/**
+ * The error text itself, and nothing around it: the chip, the command and the
+ * panel stay as they are, so the red marks what failed rather than the fact
+ * that something did. Dimmed off `--color-critical`, which at full strength is
+ * the severity badge's colour and would put a stack trace on the same footing
+ * as a critical finding.
+ */
+const FAILED_TEXT = "text-critical/70"
+
+/**
+ * One `Bash` call: what it was asked to run, then what came back.
+ *
+ * The two are one panel split by a rule rather than two, because the pairing is
+ * the point — an output with no command above it is the thing this view existed
+ * to fix. The `$` is unselectable so a copied command stays runnable.
+ */
+function BashCall({
+  command,
+  output,
+  failed,
+}: {
+  command: string
+  output: string
+  failed?: boolean
+}) {
+  return (
+    <div className="overflow-hidden rounded-sm border border-border-subtle bg-raised">
+      <div className="flex gap-1.5 px-2 py-1">
+        <span aria-hidden className="select-none font-mono text-code text-fg-faint">
+          $
+        </span>
+        <pre className="min-w-0 flex-1 whitespace-pre-wrap font-mono text-code text-fg">
+          {command}
+        </pre>
+      </div>
+
+      {output ? (
+        <pre
+          className={cn(
+            "whitespace-pre-wrap border-t border-border-subtle px-2 py-1 font-mono text-code",
+            failed ? FAILED_TEXT : "text-fg-muted"
+          )}
+        >
+          {output}
+        </pre>
+      ) : null}
+    </div>
+  )
+}
 
 /** COMPONENTS §H — mono is raw tool output, sans is what a person said. */
 export function TranscriptMessage({
@@ -39,6 +101,9 @@ export function TranscriptMessage({
   defaultOpen = false,
   anchorSeverity,
   diff,
+  command,
+  failed,
+  code,
 }: TranscriptMessageProps) {
   const border =
     isAnchor && anchorSeverity
@@ -68,9 +133,20 @@ export function TranscriptMessage({
             </span>
           </CollapsibleTrigger>
           <CollapsibleContent className="h-[var(--collapsible-panel-height)] overflow-hidden transition-[height] duration-base ease-isy data-ending-style:h-0 data-starting-style:h-0">
-            <pre className="whitespace-pre-wrap font-mono text-code text-fg-muted">
-              {content}
-            </pre>
+            {command !== undefined ? (
+              <BashCall command={command} output={content} failed={failed} />
+            ) : code ? (
+              <CodeBlock {...code} />
+            ) : content ? (
+              <pre
+                className={cn(
+                  "whitespace-pre-wrap font-mono text-code",
+                  failed ? FAILED_TEXT : "text-fg-muted"
+                )}
+              >
+                {content}
+              </pre>
+            ) : null}
             {diff && (
               <div className="pt-2">
                 <UnifiedDiff {...diff} />

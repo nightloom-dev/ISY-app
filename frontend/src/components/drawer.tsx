@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useRef } from "react"
-import { X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { ChevronUp, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import type { Severity, TranscriptMessageData } from "@/lib/isy"
@@ -19,6 +19,14 @@ export interface DrawerProps {
 }
 
 /**
+ * How much of the session sits around an anchored message. Counted in messages,
+ * not in tool calls: assistant prose sits between the calls, so these are worth
+ * retuning against real sessions rather than reading as "six steps".
+ */
+const BEFORE = 6
+const AFTER = 3
+
+/**
  * COMPONENTS §G — the evidence. Push, never overlay: it widens the layout and
  * the SummaryPanel collapses in the same --duration-base beat.
  */
@@ -31,6 +39,18 @@ export function Drawer({
   anchorSeverity,
 }: DrawerProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
+  /** The anchor whose window the reader opened up. Moving on re-clips by itself. */
+  const [expanded, setExpanded] = useState<string | null>(null)
+
+  // Opened from an insight, the drawer answers one question, and the whole
+  // session behind it buries the answer. Opened from a feed node there is no
+  // question yet, so the transcript stays whole.
+  const at = anchorId ? messages.findIndex((m) => m.id === anchorId) : -1
+  const clip = at !== -1 && expanded !== anchorId
+  const shown = clip
+    ? messages.slice(Math.max(0, at - BEFORE), at + AFTER + 1)
+    : messages
+  const omitted = messages.length - shown.length
 
   useEffect(() => {
     if (!open) return
@@ -78,7 +98,21 @@ export function Drawer({
 
         <ScrollArea className="min-h-0 flex-1">
           <div ref={bodyRef} className="p-3">
-            {messages.map((m) => (
+            {/* Same words as the PR comment's trail (`report.ts:trail`): the
+                clipped head is one idea and it should read the same in both. */}
+            {clip && omitted > 0 && (
+              <button
+                type="button"
+                onClick={() => setExpanded(anchorId)}
+                className="mb-3 flex w-fit cursor-pointer items-center gap-1.5 rounded-sm bg-raised px-2 py-1 transition-[background-color] duration-fast ease-isy hover:bg-hover"
+              >
+                <ChevronUp aria-hidden className="size-2.75 shrink-0 text-fg-muted" />
+                <span className="tabular font-mono text-meta text-fg-muted">
+                  {omitted} earlier {omitted === 1 ? "step" : "steps"}
+                </span>
+              </button>
+            )}
+            {shown.map((m) => (
               <div key={m.id} data-message-id={m.id}>
                 <TranscriptMessage
                   role={m.role}
@@ -86,6 +120,9 @@ export function Drawer({
                   lines={m.lines}
                   toolName={m.toolName}
                   diff={m.diff}
+                  command={m.command}
+                  failed={m.failed}
+                  code={m.code}
                   defaultOpen={m.defaultOpen}
                   isAnchor={m.id === anchorId}
                   anchorSeverity={anchorSeverity}

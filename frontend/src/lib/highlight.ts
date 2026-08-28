@@ -1,7 +1,12 @@
 import { bundledLanguages, getSingletonHighlighter } from "shiki"
 import type { BundledLanguage, Highlighter } from "shiki"
 
-import type { CodeToken, TranscriptMessageData, UnifiedDiffData } from "@/lib/isy"
+import type {
+  CodeBlockData,
+  CodeToken,
+  TranscriptMessageData,
+  UnifiedDiffData,
+} from "@/lib/isy"
 
 /**
  * Syntax highlighting for the diffs in the drawer, done on the server.
@@ -138,23 +143,30 @@ function sides(diff: UnifiedDiffData): {
   return { old, next, at }
 }
 
-async function highlightDiff(diff: UnifiedDiffData): Promise<UnifiedDiffData> {
-  const lang = langOf(diff.file)
-  if (!lang) return diff
+/**
+ * A tokenizer bound to one file's grammar, or nothing when the page has none.
+ *
+ * Takes whole blocks rather than single lines: a grammar carries state across
+ * lines, and a docstring or a block comment tokenized alone reads as neither.
+ */
+async function tokenizerFor(
+  file: string
+): Promise<((lines: string[]) => CodeToken[][]) | undefined> {
+  const lang = langOf(file)
+  if (!lang) return undefined
 
   let highlighter: Highlighter
   try {
     highlighter = await highlighterFor(lang)
   } catch {
-    // A grammar that fails to load costs the colour, not the diff.
-    return diff
+    // A grammar that fails to load costs the colour, not the code.
+    return undefined
   }
 
-  const { old, next, at } = sides(diff)
   // Shiki spells the theme's own foreground in a different case than it spells
   // the tokens', so the two only match once both are folded.
   const fg = highlighter.getTheme(THEME).fg.toLowerCase()
-  const tokenize = (lines: string[]): CodeToken[][] =>
+  return (lines) =>
     lines.length === 0
       ? []
       : highlighter
@@ -168,7 +180,13 @@ async function highlightDiff(diff: UnifiedDiffData): Promise<UnifiedDiffData> {
                 : { text: token.content }
             )
           )
+}
 
+async function highlightDiff(diff: UnifiedDiffData): Promise<UnifiedDiffData> {
+  const tokenize = await tokenizerFor(diff.file)
+  if (!tokenize) return diff
+
+  const { old, next, at } = sides(diff)
   const rows = { old: tokenize(old), next: tokenize(next) }
 
   return {
@@ -181,13 +199,31 @@ async function highlightDiff(diff: UnifiedDiffData): Promise<UnifiedDiffData> {
   }
 }
 
-/** Every diff in the transcript, tokenized. Everything else is passed through. */
+async function highlightCode(code: CodeBlockData): Promise<CodeBlockData> {
+  const tokenize = await tokenizerFor(code.file)
+  if (!tokenize) return code
+
+  const rows = tokenize(code.lines.map((line) => line.text))
+  return {
+    ...code,
+    lines: code.lines.map((line, i) => (rows[i] ? { ...line, tokens: rows[i] } : line)),
+  }
+}
+
+/**
+ * Every diff and every read in the transcript, tokenized. Everything else is
+ * passed through: the rest of a transcript is prose and tool output, not code.
+ */
 export async function highlightTranscript(
   messages: TranscriptMessageData[]
 ): Promise<TranscriptMessageData[]> {
   const out: TranscriptMessageData[] = []
   for (const message of messages) {
-    out.push(message.diff ? { ...message, diff: await highlightDiff(message.diff) } : message)
+    out.push({
+      ...message,
+      ...(message.diff ? { diff: await highlightDiff(message.diff) } : {}),
+      ...(message.code ? { code: await highlightCode(message.code) } : {}),
+    })
   }
   return out
 }

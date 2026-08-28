@@ -4,10 +4,12 @@ import { parseLines } from "isy/parser";
 import type { ToolUse } from "isy/types";
 import {
   buildReportView,
+  codeOfRead,
   diffOfEdit,
   feedNodes,
   frictionIndex,
   groupNodes,
+  transcriptMessages,
 } from "../report-view.js";
 import type { FeedNodeData } from "../report-view.js";
 import type { Signal } from "../stage2.js";
@@ -36,16 +38,28 @@ function assistant(uuid: string, seconds: number, content: unknown[]): string {
   });
 }
 
-function toolResult(uuid: string, seconds: number, id: string, text: string): string {
+function toolResult(
+  uuid: string,
+  seconds: number,
+  id: string,
+  text: string,
+): string {
   return JSON.stringify({
     type: "user",
     uuid,
     timestamp: at(seconds),
-    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text }] },
+    message: {
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: id, content: text }],
+    },
   });
 }
 
-function use(id: string, name: string, input: Record<string, unknown>): unknown {
+function use(
+  id: string,
+  name: string,
+  input: Record<string, unknown>,
+): unknown {
   return { type: "tool_use", id, name, input };
 }
 
@@ -71,7 +85,11 @@ const LINES = [
 
 test("an absolute path is shown relative to where the agent worked", () => {
   const cwd = "/home/main/Documents/Code/Team/isy-test";
-  const line = (uuid: string, seconds: number, input: Record<string, unknown>): string =>
+  const line = (
+    uuid: string,
+    seconds: number,
+    input: Record<string, unknown>,
+  ): string =>
     JSON.stringify({
       type: "assistant",
       uuid,
@@ -83,7 +101,9 @@ test("an absolute path is shown relative to where the agent worked", () => {
   const session = parseLines([
     line("p1", 1, { file_path: `${cwd}/click/src/click/core.py` }),
     line("p2", 2, { file_path: "/etc/hosts" }),
-    line("p3", 3, { file_path: "/usr/lib/python3/site-packages/click/core.py" }),
+    line("p3", 3, {
+      file_path: "/usr/lib/python3/site-packages/click/core.py",
+    }),
     line("p4", 4, { file_path: "src/relative.ts" }),
   ]);
   const nodes = feedNodes(session, Date.parse(START));
@@ -117,9 +137,15 @@ test("the feed says what the agent did without quoting what anyone said", () => 
   const nodes = feedNodes(session, Date.parse(START));
 
   const labels = nodes.map((node) => node.label);
-  assert.deepEqual(labels.slice(0, 3), ["User message", "Thinking", "Assistant message"]);
+  assert.deepEqual(labels.slice(0, 3), [
+    "User message",
+    "Thinking",
+    "Assistant message",
+  ]);
   // §11.1: neither the prompt nor the thinking text reaches a label.
-  assert.ok(!labels.some((label) => /rate limiter|secret reasoning/.test(label)));
+  assert.ok(
+    !labels.some((label) => /rate limiter|secret reasoning/.test(label)),
+  );
   // A tool call is what the agent did, so its argument is fair game.
   assert.ok(labels.includes("Reading src/gateway.ts"));
   assert.ok(labels.includes("Editing src/auth.ts"));
@@ -141,7 +167,11 @@ const node = (
 ): FeedNodeData => ({ id, t, kind, label: id, hasTrace: true, ...extra });
 
 test("three consecutive nodes of one kind collapse into a group, two do not", () => {
-  const two = groupNodes([node("a", "read", 1), node("b", "read", 2), node("c", "exec", 4)]);
+  const two = groupNodes([
+    node("a", "read", 1),
+    node("b", "read", 2),
+    node("c", "exec", 4),
+  ]);
   assert.deepEqual(
     two.map((item) => item.type),
     ["node", "node", "node"],
@@ -185,7 +215,9 @@ test("a run is one object, not one tool: reads and edits on a file are one group
   // Two reads of one file are one act, and neither the thinking nor the prose
   // between them is a row of its own.
   assert.deepEqual(
-    group.type === "group" ? group.items.map((item) => [item.label, item.repeat ?? 1]) : [],
+    group.type === "group"
+      ? group.items.map((item) => [item.label, item.repeat ?? 1])
+      : [],
     [
       ["Reading src/core.py", 2],
       ["Editing src/core.py", 1],
@@ -307,7 +339,9 @@ test("an insight lands on the transcript message its anchor points at", () => {
   assert.equal(insight.severity, "critical");
   assert.ok(insight.anchorId.startsWith("a7-"));
   // FRONT-BACK D6: the anchor has to name a message the drawer actually renders.
-  assert.ok(report.transcript.some((message) => message.id === insight.anchorId));
+  assert.ok(
+    report.transcript.some((message) => message.id === insight.anchorId),
+  );
   assert.equal(insight.t, 30);
 
   const edit = report.transcript.find((message) => message.toolName === "Edit");
@@ -359,14 +393,17 @@ test("an anchor on a tool_result lands on the call that asked for it", () => {
   assert.ok(insight && insight.type === "insight");
   // `r2` answers `t6`, the Bash call in record `a8`.
   assert.ok(insight.anchorId.startsWith("a8-"));
-  assert.ok(report.transcript.some((message) => message.id === insight.anchorId));
+  assert.ok(
+    report.transcript.some((message) => message.id === insight.anchorId),
+  );
   // Not 0: an insight at t=0 sorts above the first node, which is a lie about
   // when it happened.
   assert.equal(insight.t, 40);
 });
 
 test("the worst signal picks the band, the count moves inside it", () => {
-  const signal = (severity: string): Signal => ({ severity }) as unknown as Signal;
+  const signal = (severity: string): Signal =>
+    ({ severity }) as unknown as Signal;
   const score = (...severities: string[]): number =>
     frictionIndex({
       signals: severities.map(signal),
@@ -399,25 +436,31 @@ test("a one-line change shows the change and its context, not both whole sides",
   const before = BODY;
   const after = BODY.replace("  line 15", "  line fifteen");
 
-  const diff = diffOfEdit(editUse({ file_path: "src/a.ts", old_string: before, new_string: after }));
+  const diff = diffOfEdit(
+    editUse({ file_path: "src/a.ts", old_string: before, new_string: after }),
+  );
 
   assert.ok(diff);
   // One hunk header, three lines of context either side, one `-` and one `+`.
   assert.equal(diff.lines.length, 9);
   assert.deepEqual(
     diff.lines.filter((l) => l.kind === "del").map((l) => l.text),
-    ["  line 15"]
+    ["  line 15"],
   );
   assert.deepEqual(
     diff.lines.filter((l) => l.kind === "add").map((l) => l.text),
-    ["  line fifteen"]
+    ["  line fifteen"],
   );
   assert.equal(diff.truncated, undefined);
 });
 
 test("the hunk header carries real ranges and the lines carry both numbers", () => {
   const diff = diffOfEdit(
-    editUse({ file_path: "src/a.ts", old_string: "a\nb\nc", new_string: "a\nB\nc" })
+    editUse({
+      file_path: "src/a.ts",
+      old_string: "a\nb\nc",
+      new_string: "a\nB\nc",
+    }),
   );
 
   assert.ok(diff);
@@ -438,22 +481,29 @@ test("the hunk header carries real ranges and the lines carry both numbers", () 
 });
 
 test("no marker is baked into the text", () => {
-  const diff = diffOfEdit(editUse({ file_path: "src/a.ts", old_string: "x", new_string: "y" }));
+  const diff = diffOfEdit(
+    editUse({ file_path: "src/a.ts", old_string: "x", new_string: "y" }),
+  );
   assert.ok(diff);
   for (const line of diff.lines) {
     if (line.kind === "meta") continue;
-    assert.ok(!line.text.startsWith("+") && !line.text.startsWith("-"), line.text);
+    assert.ok(
+      !line.text.startsWith("+") && !line.text.startsWith("-"),
+      line.text,
+    );
   }
 });
 
 test("a Write is one addition, since there is nothing it replaced", () => {
-  const diff = diffOfEdit(editUse({ file_path: "src/a.ts", content: "one\ntwo" }, "Write"));
+  const diff = diffOfEdit(
+    editUse({ file_path: "src/a.ts", content: "one\ntwo" }, "Write"),
+  );
 
   assert.ok(diff);
   assert.equal(diff.lines.filter((l) => l.kind === "del").length, 0);
   assert.deepEqual(
     diff.lines.filter((l) => l.kind === "add").map((l) => l.text),
-    ["one", "two"]
+    ["one", "two"],
   );
 });
 
@@ -467,14 +517,14 @@ test("a MultiEdit renders every pair it carried", () => {
           { old_string: "beta", new_string: "BETA" },
         ],
       },
-      "MultiEdit"
-    )
+      "MultiEdit",
+    ),
   );
 
   assert.ok(diff);
   assert.deepEqual(
     diff.lines.filter((l) => l.kind === "add").map((l) => l.text),
-    ["ALPHA", "BETA"]
+    ["ALPHA", "BETA"],
   );
   assert.equal(diff.lines.filter((l) => l.kind === "meta").length, 2);
 });
@@ -482,7 +532,9 @@ test("a MultiEdit renders every pair it carried", () => {
 test("a long diff is cut and says how much it cut", () => {
   const after = Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n");
 
-  const diff = diffOfEdit(editUse({ file_path: "src/a.ts", content: after }, "Write"));
+  const diff = diffOfEdit(
+    editUse({ file_path: "src/a.ts", content: after }, "Write"),
+  );
 
   assert.ok(diff);
   assert.equal(diff.lines.length, 80);
@@ -491,27 +543,44 @@ test("a long diff is cut and says how much it cut", () => {
 
 test("an edit that changed nothing has no diff at all", () => {
   assert.equal(
-    diffOfEdit(editUse({ file_path: "src/a.ts", old_string: "same", new_string: "same" })),
-    undefined
+    diffOfEdit(
+      editUse({
+        file_path: "src/a.ts",
+        old_string: "same",
+        new_string: "same",
+      }),
+    ),
+    undefined,
   );
 });
 
 test("a tool call without a path has no diff", () => {
-  assert.equal(diffOfEdit(editUse({ old_string: "a", new_string: "b" })), undefined);
+  assert.equal(
+    diffOfEdit(editUse({ old_string: "a", new_string: "b" })),
+    undefined,
+  );
 });
 
 test("the feed opens at zero, however late the first node sits after the recorded start", () => {
   const lines = [
     // Bookkeeping ahead of the first act. The feed renders none of it, so its
     // time must not become the origin the reader is shown.
-    JSON.stringify({ type: "file-history-snapshot", uuid: "h1", timestamp: at(0), snapshot: {} }),
+    JSON.stringify({
+      type: "file-history-snapshot",
+      uuid: "h1",
+      timestamp: at(0),
+      snapshot: {},
+    }),
     user("u1", 288, "Add a rate limiter."),
     // A record whose clock is missing: it keeps its place in transcript order
     // rather than being thrown to the top of the feed.
     JSON.stringify({
       type: "assistant",
       uuid: "a1",
-      message: { role: "assistant", content: [{ type: "text", text: "On it." }] },
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "On it." }],
+      },
     }),
     assistant("a2", 348, [use("t1", "Read", { file_path: "src/gateway.ts" })]),
   ];
@@ -547,4 +616,118 @@ test("the feed opens at zero, however late the first node sits after the recorde
     feedNodes(parseLines(lines), Date.parse(START)).map((node) => node.t),
     [288, 288, 348],
   );
+});
+
+function readUse(
+  result: Partial<ToolUse["result"]> & { text: string },
+): ToolUse {
+  return {
+    id: "t1",
+    name: "Read",
+    input: { file_path: "src/a.ts" },
+    recordIndex: 0,
+    isSidechain: false,
+    result: { recordIndex: 1, isError: false, interrupted: false, ...result },
+  };
+}
+
+test("a read keeps the file's own line numbers and drops the agent's gutter", () => {
+  const code = codeOfRead(
+    readUse({ text: "   10\tdef total():\n   11\t    return 1\n" }),
+  );
+
+  assert.ok(code);
+  assert.deepEqual(code.lines, [
+    { num: 10, text: "def total():" },
+    { num: 11, text: "    return 1" },
+  ]);
+});
+
+test("a file whose own lines start with digits is not mistaken for a gutter", () => {
+  const code = codeOfRead(readUse({ text: "alpha\n2\tbeta\ngamma" }));
+
+  assert.ok(code);
+  assert.deepEqual(
+    code.lines.map((l) => l.text),
+    ["alpha", "2\tbeta", "gamma"],
+  );
+});
+
+test("a long read is cut and says how much it cut", () => {
+  const text = Array.from({ length: 250 }, (_, i) => `line ${i}`).join("\n");
+
+  const code = codeOfRead(readUse({ text }));
+
+  assert.ok(code);
+  assert.equal(code.lines.length, 200);
+  assert.equal(code.truncated, 50);
+});
+
+test("a bash call carries its command apart from its output, and says it failed", () => {
+  const session = parseLines([
+    assistant("a1", 0, [use("t1", "Bash", { command: "npm test" })]),
+    JSON.stringify({
+      type: "user",
+      uuid: "r1",
+      timestamp: at(1),
+      message: {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            is_error: true,
+            content: "FAILED test_rounding",
+          },
+        ],
+      },
+    }),
+  ]);
+
+  const [message] = transcriptMessages(session);
+
+  assert.equal(message?.command, "npm test");
+  assert.equal(message?.content, "FAILED test_rounding");
+  assert.equal(message?.failed, true);
+  assert.equal(message?.code, undefined);
+});
+
+test("a read becomes a code block instead of output text", () => {
+  const session = parseLines([
+    assistant("a1", 0, [use("t1", "Read", { file_path: "src/a.ts" })]),
+    toolResult("r1", 1, "t1", "const a = 1"),
+  ]);
+
+  const [message] = transcriptMessages(session);
+
+  assert.equal(message?.content, "");
+  assert.deepEqual(message?.code?.lines, [{ num: 1, text: "const a = 1" }]);
+});
+
+test("a read that failed shows its error rather than pretending to be code", () => {
+  const session = parseLines([
+    assistant("a1", 0, [use("t1", "Read", { file_path: "src/a.ts" })]),
+    JSON.stringify({
+      type: "user",
+      uuid: "r1",
+      timestamp: at(1),
+      message: {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            is_error: true,
+            content: "ENOENT: no such file",
+          },
+        ],
+      },
+    }),
+  ]);
+
+  const [message] = transcriptMessages(session);
+
+  assert.equal(message?.code, undefined);
+  assert.equal(message?.failed, true);
+  assert.equal(message?.content, "ENOENT: no such file");
 });
