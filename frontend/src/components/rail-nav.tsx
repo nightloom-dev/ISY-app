@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { History, SquareDot } from "lucide-react"
+import { History, SlidersHorizontal, SquareDot } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -43,6 +43,7 @@ export function RailNav({
   }, [])
 
   const historyActive = pathname === "/" && hash === "#history"
+  const settingsActive = pathname === "/settings"
 
   return (
     <nav
@@ -91,6 +92,37 @@ export function RailNav({
       </Tooltip>
 
       <div className="flex-1" />
+
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              aria-current={settingsActive ? "true" : undefined}
+              className="relative flex h-12 w-full items-center justify-center"
+            />
+          }
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "absolute inset-y-0 left-0 w-0.5 bg-fg-strong",
+              settingsActive ? "block" : "hidden"
+            )}
+          />
+          <span
+            className={cn(
+              "flex size-8 items-center justify-center rounded-sm transition-[background-color,color] duration-fast ease-isy",
+              "hover:bg-hover active:bg-active",
+              settingsActive ? "text-fg-strong" : "text-fg-muted hover:text-fg-strong"
+            )}
+          >
+            <SlidersHorizontal className="size-4.5" aria-hidden />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="right">Settings</TooltipContent>
+      </Tooltip>
 
       <Tooltip>
         <TooltipTrigger

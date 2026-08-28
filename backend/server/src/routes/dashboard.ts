@@ -13,6 +13,15 @@ import {
 } from "../dashboard.js";
 import type { AnalysisRow, PrStates, SessionRow } from "../dashboard.js";
 import { prisma } from "../db.js";
+import { fetchRepoConfigFile, installationOctokit } from "../github.js";
+import {
+  CATEGORIES,
+  DEFAULT_CONFIG,
+  narrow,
+  parseUserSettings,
+  serializeRepoConfig,
+} from "../repo-config.js";
+import type { RepoConfig } from "../repo-config.js";
 import type { PrState } from "../webhooks.js";
 import { webhookHealth } from "./webhooks.js";
 
@@ -104,6 +113,24 @@ function webhookStatus(lastAt: Date | undefined): "live" | "degraded" | "down" {
 }
 
 /**
+ * The installation that last analysed this repository.
+ *
+ * ponytail: there is no `Installation` table yet, so the id is recovered from
+ * the job that carried it — the same lookup `scripts/backfill-pr-state.ts` does.
+ * A repository whose jobs have been pruned reads as "unavailable" rather than
+ * wrong. Goes away with the installation table `userRepos` is also waiting on.
+ */
+async function installationFor(repoFullName: string): Promise<number | undefined> {
+  const job = await prisma.job.findFirst({
+    where: { kind: "analyze_pr", payload: { path: ["repoFullName"], equals: repoFullName } },
+    orderBy: { createdAt: "desc" },
+    select: { payload: true },
+  });
+  const payload = job?.payload as { installationId?: number } | null | undefined;
+  return typeof payload?.installationId === "number" ? payload.installationId : undefined;
+}
+
+/**
  * Everything the dashboard reads. Scoped by `userRepos`: a repository this user
  * never uploaded a session for is not theirs to look at.
  */
@@ -173,6 +200,68 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         branch: row.prBranch,
         analysisId: row.id,
         notes: terminalNotes(row),
+      };
+    },
+  );
+
+  /**
+   * The repository's `.isy.yml` beside the account's own settings, and what the
+   * two come to together (§10). Only the web has room to show this, and it is
+   * the one place the narrowing rule explains itself: a personal setting that
+   * is looser than the file changes nothing, and the effective column says so.
+   *
+   * The account layer is applied here rather than in the browser, so `narrow`
+   * stays the single description of how the two combine.
+   */
+  app.get<{ Querystring: { repo: string } }>(
+    "/api/v1/repo-config",
+    {
+      onRequest: authenticate,
+      schema: {
+        querystring: {
+          type: "object",
+          required: ["repo"],
+          properties: { repo: { type: "string" } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { repo } = request.query;
+      const repos = await userRepos(request.auth!.userId);
+      if (!repos.includes(repo)) return reply.code(404).send({ error: `no sessions for ${repo}` });
+
+      const [installationId, row] = await Promise.all([
+        installationFor(repo),
+        prisma.user.findUnique({
+          where: { id: request.auth!.userId },
+          select: { settings: true },
+        }),
+      ]);
+
+      let file: { raw: string | null; config: RepoConfig } | undefined;
+      if (installationId !== undefined) {
+        try {
+          const octokit = await installationOctokit(installationId);
+          // No ref: the default branch. A pull request is judged by the file on
+          // its own branch (§10), but the branch to show a person is the trunk.
+          file = await fetchRepoConfigFile(octokit, repo, undefined, app.log);
+        } catch (cause) {
+          // A revoked installation, or no GitHub App configured on this host.
+          // The account's own settings are still worth showing.
+          app.log.warn({ err: cause, repo }, "could not read .isy.yml for the settings screen");
+        }
+      }
+
+      const config = file?.config ?? DEFAULT_CONFIG;
+      return {
+        repo,
+        // `defaults` is a repository with no file; `unavailable` is one we could
+        // not ask about, which is not the same claim.
+        source: file === undefined ? "unavailable" : file.raw === null ? "defaults" : "file",
+        raw: file?.raw ?? null,
+        config: serializeRepoConfig(config),
+        effective: serializeRepoConfig(narrow(config, parseUserSettings(row?.settings, app.log))),
+        categories: CATEGORIES,
       };
     },
   );

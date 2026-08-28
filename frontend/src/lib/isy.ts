@@ -303,3 +303,40 @@ export type ReportViewData = {
   feed: FeedItem[]
   transcript: TranscriptMessageData[]
 }
+
+/**
+ * Analysis settings, in the vocabulary `.isy.yml` uses — the same object
+ * `isy settings` prints. Every key is optional: an absent one is not a default
+ * value, it is this account asking for nothing at all.
+ */
+export type UserSettings = {
+  disabled?: boolean
+  categories?: string[]
+  publish_confidence?: number
+  display_confidence?: number
+  max_signals?: number
+  ignore_paths?: string[]
+}
+
+export type RepoConfigData = {
+  disabled: boolean
+  /** `null` is a file that said nothing, which leaves every category enabled. */
+  categories: string[] | null
+  thresholds: {
+    publish_confidence: number
+    display_confidence: number
+    max_signals: number
+  }
+  ignore_paths: string[]
+}
+
+export type RepoConfigResponse = {
+  repo: string
+  /** `defaults`: no file. `unavailable`: we could not ask GitHub. */
+  source: "file" | "defaults" | "unavailable"
+  raw: string | null
+  config: RepoConfigData
+  /** The repository's rules narrowed by this account's — computed server-side. */
+  effective: RepoConfigData
+  categories: string[]
+}

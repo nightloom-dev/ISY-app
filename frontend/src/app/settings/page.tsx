@@ -1,0 +1,58 @@
+import { redirect } from "next/navigation"
+
+import type { Repo } from "@/components/repo-select"
+import { SettingsView } from "@/components/settings-view"
+import { SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import type { RepoConfigResponse, UserSettings } from "@/lib/isy"
+
+/**
+ * The account's analysis settings — the object `isy settings` prints — with the
+ * repository's own `.isy.yml` beside it.
+ *
+ * The pair is the reason this screen exists: a personal setting only ever
+ * narrows what the repository allows (§10), and a form that shows both makes
+ * that rule visible instead of documented.
+ *
+ * The repository is in the query string rather than in component state, because
+ * its config is read here, on the server: picking another one is a navigation.
+ */
+export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
+  let data: [{ settings: UserSettings }, { repos: Repo[] }]
+  try {
+    data = await Promise.all([
+      api<{ settings: UserSettings }>("/api/v1/settings"),
+      api<{ repos: Repo[] }>("/api/v1/repos"),
+    ])
+  } catch (error) {
+    if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
+    throw error
+  }
+
+  const [{ settings }, { repos }] = data
+  const asked = (await searchParams).repo
+  const selected =
+    typeof asked === "string" && repos.some((repo) => repo.id === asked)
+      ? asked
+      : (repos[0]?.id ?? null)
+
+  let config: RepoConfigResponse | null = null
+  if (selected) {
+    try {
+      config = await api<RepoConfigResponse>(
+        `/api/v1/repo-config?repo=${encodeURIComponent(selected)}`
+      )
+    } catch {
+      // A repository whose config we cannot read still leaves the form usable:
+      // these settings are the account's, not the repository's.
+    }
+  }
+
+  return (
+    <SettingsView
+      repos={repos}
+      activeRepo={selected}
+      settings={settings}
+      config={config}
+    />
+  )
+}
