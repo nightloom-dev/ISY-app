@@ -86,6 +86,29 @@ test("the footer counts sessions and links the report when a base URL is set", (
   assert.match(one, /1 session analysed · /);
 });
 
+test("a high-severity note raises the link out of the footer", () => {
+  const body = render([signal(), signal({ severity: "low" })], 2, "https://isy.dev");
+  const callout = body.slice(0, body.indexOf("**Test weakened"));
+
+  assert.match(callout, /> \[!CAUTION\]\n> 1 of these 2 notes is high severity\./);
+  assert.match(callout, /\[Open the full report\]\(https:\/\/isy\.dev\/r\/clxyz123\)/);
+  // The footer keeps its own link: every comment ISY posts ends the same way.
+  assert.match(body, /2 sessions analysed · \[full report\]/);
+});
+
+test("a pile of ordinary notes raises the link too, in the milder colour", () => {
+  const many = [1, 2, 3].map(() => signal({ severity: "medium" }));
+  assert.match(render(many, 2, "https://isy.dev"), /> \[!WARNING\]\n> 3 notes on this pull request\./);
+
+  // Two mild notes are a comment the reviewer reads where it stands.
+  const few = [1, 2].map(() => signal({ severity: "medium" }));
+  assert.ok(!render(few, 2, "https://isy.dev").includes("[!"));
+});
+
+test("without a base URL there is no callout to raise", () => {
+  assert.ok(!render([signal()]).includes("[!CAUTION]"));
+});
+
 test("without a base URL the footer drops the link instead of breaking it", () => {
   const body = render([signal()]);
 

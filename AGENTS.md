@@ -68,7 +68,9 @@ ISY молчит: ни комментария, ни заглушки.
 - **Хранилище сырья — локальный диск**, `ISY_DATA_DIR` (`storage.ts`), не S3.
   Переменные `S3_*` в `.env.example` — пустые заглушки на будущее.
 - **`/r/:analysisId` — редирект, а не страница.** `report.ts:reportLink` публикует
-  `<PUBLIC_BASE_URL>/r/<analysisId>`; сервер отвечает 302 на `<PUBLIC_WEB_URL>/pr/<analysisId>`,
+  `<PUBLIC_BASE_URL>/r/<analysisId>` в подвале комментария, а на тяжёлом прогоне —
+  хотя бы один сигнал `high` или три и больше сигналов — ещё и в алерте под заголовком
+  (`report.ts:callout`, `PROMOTE_AT`); без `PUBLIC_BASE_URL` алерта нет вовсе; сервер отвечает 302 на `<PUBLIC_WEB_URL>/pr/<analysisId>`,
   саму страницу рендерит Next. Отдельного серверного HTML-рендера отчёта нет и не будет.
 - **`.isy.yml` уже читается**, хотя ТЗ отложило его «на дефолты». Файл берётся с ветки PR
   через Contents API (`github.ts:fetchRepoConfig`), разбирается в `repo-config.ts`:

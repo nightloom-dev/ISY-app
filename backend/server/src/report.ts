@@ -64,10 +64,10 @@ export interface ReportInput extends PrRef {
  * The report page is a separate day's work and the first thing on the cut list
  * (§15), so an unset base URL drops the link instead of printing a broken one.
  */
-function reportLink(analysisId: string): string {
+function reportLink(analysisId: string, label = "full report"): string {
   const baseUrl = process.env.PUBLIC_BASE_URL;
   if (!baseUrl) return "";
-  return `[full report](${baseUrl.replace(/\/+$/, "")}/r/${analysisId})`;
+  return `[${label}](${baseUrl.replace(/\/+$/, "")}/r/${analysisId})`;
 }
 
 function sessionsPhrase(count: number): string {
@@ -305,13 +305,50 @@ export function renderStarted(sessionCount: number): string {
   return [HEADING, `Analysis in progress — ${n} matched.`, footer()].join("\n\n");
 }
 
+/**
+ * How many notes make a pull request worth opening the timeline for, on their
+ * own. Below this the comment is short enough to read where it stands.
+ */
+const PROMOTE_AT = 3;
+
+/**
+ * The report link, raised out of the footer. A high-severity note or a stack of
+ * them is exactly the case where the comment stops being the whole story — the
+ * reviewer wants the session behind it — and the footer is the least-read line
+ * in a GitHub comment. Rendered as an alert so it survives being scrolled past.
+ *
+ * Nothing when the run found little, and nothing when there is no page to link:
+ * a callout whose whole payload is a missing URL is worse than no callout.
+ */
+function callout(signals: readonly Signal[], analysisId: string): string | undefined {
+  const link = reportLink(analysisId, "Open the full report");
+  if (!link) return undefined;
+
+  const high = signals.filter((signal) => signal.severity === "high").length;
+  if (high === 0 && signals.length < PROMOTE_AT) return undefined;
+
+  const what =
+    high > 0
+      ? `${high} of these ${signals.length} notes ${high === 1 ? "is" : "are"} high severity`
+      : `${signals.length} notes on this pull request`;
+
+  return [
+    // CAUTION renders red, WARNING amber: the same gap the severities describe.
+    `> [!${high > 0 ? "CAUTION" : "WARNING"}]`,
+    `> ${what}. The session behind them is on the timeline. ${link}`,
+  ].join("\n");
+}
+
 /** The comment body for a pull request the gate cleared for publication (§8). */
 export function renderReport({ signals, sessionCount, analysisId, ...pr }: ReportInput): string {
   return [
     HEADING,
+    callout(signals, analysisId),
     signals.map((signal) => section(signal, pr)).join("\n\n"),
     footer(line(sessionsPhrase(sessionCount), reportLink(analysisId))),
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /**
