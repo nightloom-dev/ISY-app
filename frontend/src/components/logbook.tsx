@@ -44,8 +44,13 @@ export function LogbookRow({
       <span className="tabular w-23 shrink-0 font-mono text-code text-fg-faint transition-[color] duration-fast ease-isy group-hover/row:text-fg-muted">
         {date}
       </span>
-      <span className="clamp-1 w-30 shrink-0 font-mono text-code text-fg-muted transition-[color] duration-fast ease-isy group-hover/row:text-fg">
-        {repo}
+      {/* Owner is dropped: every row in one account repeats it, and the name
+          is what tells the rows apart. Full `owner/name` stays in the tooltip. */}
+      <span
+        title={repo}
+        className="clamp-1 w-24 shrink-0 font-mono text-code text-fg-muted transition-[color] duration-fast ease-isy group-hover/row:text-fg"
+      >
+        {repo.slice(repo.indexOf("/") + 1)}
       </span>
       <span className="tabular w-14 shrink-0 font-mono text-code text-fg-faint transition-[color] duration-fast ease-isy group-hover/row:text-fg-muted">
         #{number}
@@ -55,7 +60,9 @@ export function LogbookRow({
       <span className="flex w-3.5 shrink-0 justify-center">
         <PRStateMark state={state} />
       </span>
-      <span className="clamp-1 min-w-0 flex-1 font-mono text-code text-fg-muted transition-[color] duration-fast ease-isy group-hover/row:text-fg">
+      {/* Fixed, not `flex-1`: a stretching title column parks the three metrics
+          at the far edge and opens a dead gap on every short title. */}
+      <span className="clamp-1 w-130 min-w-0 font-mono text-code text-fg-muted transition-[color] duration-fast ease-isy group-hover/row:text-fg">
         {title}
       </span>
       <span

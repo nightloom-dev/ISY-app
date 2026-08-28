@@ -37,6 +37,7 @@ export function Feed({
               kind={item.kind}
               label={item.label}
               hasTrace={item.hasTrace}
+              path={item.path}
               repeat={item.repeat}
               absorbed={item.absorbed}
               selected={selectedId === item.id}

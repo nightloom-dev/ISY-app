@@ -69,6 +69,49 @@ const LINES = [
   toolResult("r2", 44, "t6", "ok"),
 ];
 
+test("an absolute path is shown relative to where the agent worked", () => {
+  const cwd = "/home/main/Documents/Code/Team/isy-test";
+  const line = (uuid: string, seconds: number, input: Record<string, unknown>): string =>
+    JSON.stringify({
+      type: "assistant",
+      uuid,
+      cwd,
+      timestamp: at(seconds),
+      message: { role: "assistant", content: [use(uuid, "Read", input)] },
+    });
+
+  const session = parseLines([
+    line("p1", 1, { file_path: `${cwd}/click/src/click/core.py` }),
+    line("p2", 2, { file_path: "/etc/hosts" }),
+    line("p3", 3, { file_path: "/usr/lib/python3/site-packages/click/core.py" }),
+    line("p4", 4, { file_path: "src/relative.ts" }),
+  ]);
+  const nodes = feedNodes(session, Date.parse(START));
+
+  assert.deepEqual(
+    nodes.map((node) => node.label),
+    [
+      "Reading click/src/click/core.py",
+      // Two segments is already the whole path, so nothing is elided.
+      "Reading /etc/hosts",
+      // Outside the working directory the tail is kept and the cut is marked.
+      "Reading …/click/core.py",
+      // A relative path is already how the reader would say it.
+      "Reading src/relative.ts",
+    ],
+  );
+  // What the label cut is kept for the hover; a whole path carries nothing more.
+  assert.deepEqual(
+    nodes.map((node) => node.path),
+    [
+      `${cwd}/click/src/click/core.py`,
+      undefined,
+      "/usr/lib/python3/site-packages/click/core.py",
+      undefined,
+    ],
+  );
+});
+
 test("the feed says what the agent did without quoting what anyone said", () => {
   const session = parseLines(LINES);
   const nodes = feedNodes(session, Date.parse(START));
@@ -97,32 +140,25 @@ const node = (
   extra: Partial<FeedNodeData> = {},
 ): FeedNodeData => ({ id, t, kind, label: id, hasTrace: true, ...extra });
 
-test("four consecutive nodes of one kind collapse into a group, three do not", () => {
+test("three consecutive nodes of one kind collapse into a group, two do not", () => {
+  const two = groupNodes([node("a", "read", 1), node("b", "read", 2), node("c", "exec", 4)]);
+  assert.deepEqual(
+    two.map((item) => item.type),
+    ["node", "node", "node"],
+  );
 
   const three = groupNodes([
     node("a", "read", 1),
-    node("b", "read", 2),
-    node("c", "read", 3),
-    node("d", "exec", 4),
+    node("b", "read", 5),
+    node("c", "read", 9),
+    node("d", "exec", 10),
   ]);
   assert.deepEqual(
     three.map((item) => item.type),
-    ["node", "node", "node", "node"],
-  );
-
-  const four = groupNodes([
-    node("a", "read", 1),
-    node("b", "read", 2),
-    node("c", "read", 5),
-    node("d", "read", 9),
-    node("e", "exec", 10),
-  ]);
-  assert.deepEqual(
-    four.map((item) => item.type),
     ["group", "node"],
   );
-  const group = four[0]!;
-  assert.equal(group.type === "group" && group.items.length, 4);
+  const group = three[0]!;
+  assert.equal(group.type === "group" && group.items.length, 3);
   // No group marker exists in a transcript: the span is first node to last.
   assert.equal(group.type === "group" && group.durationSec, 8);
 });
@@ -195,10 +231,11 @@ test("a pause and a user turn each end a run", () => {
     node("d", "read", 200, { target: "core.py" }),
     node("e", "read", 210, { target: "core.py" }),
   ]);
-  // Same file either side of the gap, so only the gap can have split them.
+  // Same file either side of the gap, so only the gap can have split them: the
+  // three before it are a group, the two after are too few to be one.
   assert.deepEqual(
     paused.map((item) => item.type),
-    ["node", "node", "node", "node", "node"],
+    ["group", "node", "node"],
   );
 
   const turn = groupNodes([

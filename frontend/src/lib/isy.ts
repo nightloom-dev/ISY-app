@@ -30,6 +30,8 @@ export type FeedNodeData = {
   hasTrace: boolean
   /** What the call was about — a file basename. Runs are cut on it. */
   target?: string
+  /** The path the label shortened. Absent when the label already shows it whole. */
+  path?: string
   /** Reasoning and assistant prose: a run swallows these instead of listing them. */
   quiet?: boolean
   /** Identical calls folded into this one. Absent when nothing folded. */

@@ -25,6 +25,8 @@ export interface FeedNodeData {
   hasTrace: boolean;
   /** What the call was about — a file basename. Runs are cut on it. */
   target?: string;
+  /** The path the label shortened. Absent when the label already shows it whole. */
+  path?: string;
   /** Reasoning and assistant prose: a run swallows these instead of listing them. */
   quiet?: boolean;
   /** Identical calls folded into this one. Absent when nothing folded. */
@@ -126,8 +128,8 @@ function toolUseOf(
   return typeof block.raw.id === "string" ? useById.get(block.raw.id) : undefined;
 }
 
-/** COMPONENTS §B — a group is four or more consecutive nodes of one run. */
-const GROUP_MIN = 4;
+/** COMPONENTS §B — a group is three or more consecutive nodes of one run. */
+const GROUP_MIN = 3;
 /**
  * A pause this long ends a run. Without it two unrelated passes over one file,
  * an hour apart, read as a single "edited core.py (63 minutes)".
@@ -212,8 +214,37 @@ const VERB: Record<string, string> = {
   WebFetch: "Fetching",
 };
 
-function labelOfTool(use: ToolUse): string {
-  const detail = detailOf(use);
+/**
+ * A path as the reader would say it: relative to where the agent was working.
+ *
+ * `/home/main/Documents/Code/Team/isy-test/click/src/click/core.py` is four
+ * words of machine and one of information. Outside the working directory —
+ * `/etc`, another checkout — the last two segments keep enough to tell two
+ * `core.py` apart, with the cut marked so nobody reads it as a real path.
+ */
+function shortPath(value: string, cwd: string | undefined): string {
+  if (!/^([/\\]|[a-zA-Z]:)/.test(value)) return value;
+  const parts = value.split(/[/\\]/).filter(Boolean);
+  const root = (cwd ?? "").split(/[/\\]/).filter(Boolean);
+  if (root.length > 0 && parts.length > root.length && root.every((seg, i) => parts[i] === seg)) {
+    return parts.slice(root.length).join("/");
+  }
+  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : `/${parts.join("/")}`;
+}
+
+/** The path argument, when the call has one and is not a shell command. */
+function pathOf(use: ToolUse): string | undefined {
+  if (typeof use.input.command === "string") return undefined;
+  for (const key of TARGET_KEYS) {
+    const value = use.input[key];
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+function labelOfTool(use: ToolUse, cwd: string | undefined): string {
+  const path = pathOf(use);
+  const detail = path ? shortPath(path, cwd) : detailOf(use);
   const kind = kindOfTool(use.name);
   const verb = VERB[use.name];
   if (verb) return detail ? `${verb} ${detail}` : use.name;
@@ -252,7 +283,10 @@ export function feedNodes(session: ParsedSession, base: number): FeedNodeData[] 
     // An empty text block is a record artefact, not something the agent did.
     if (block.type === "text" && !block.text?.trim()) continue;
 
-    const label = use ? labelOfTool(use) : labelOfBlock(block, record);
+    const label = use ? labelOfTool(use, session.meta.cwd) : labelOfBlock(block, record);
+    // The label trades the machine's path for the reader's. The whole one is
+    // still worth a hover, so it rides along whenever the label cut something.
+    const path = use ? pathOf(use) : undefined;
     nodes.push({
       // The transcript message shares this id, which is what lets an insight
       // anchored on a uuid scroll the drawer to the right place (FRONT-BACK D6).
@@ -264,6 +298,7 @@ export function feedNodes(session: ParsedSession, base: number): FeedNodeData[] 
       // is nothing behind the node to open.
       hasTrace: block.type !== "thinking",
       target: use ? targetOf(use) : undefined,
+      path: path && !label.includes(path) ? path : undefined,
       // Neither reasoning nor assistant prose is ever quoted (§11.1), so a row
       // for one carries no information a run header cannot carry as a count.
       // A user turn is the opposite: it is where the work changed direction.
@@ -288,7 +323,7 @@ function collapseRepeats(nodes: readonly FeedNodeData[]): FeedNodeData[] {
 }
 
 /**
- * Runs of four or more nodes collapse; everything else stays a node.
+ * Runs of three or more nodes collapse; everything else stays a node.
  *
  * A run is what the agent was busy with, not what tool it happened to reach
  * for: reading a file and then editing it is one act on one object, while
@@ -578,6 +613,12 @@ export function buildReportView(source: ReportSource): ReportViewData {
   const base = sessions[0]?.startedAt.getTime() ?? Date.now();
 
   const allNodes = sessions.flatMap((session) => feedNodes(session.parsed, base));
+  // Zero on the scale is the first act of the agent, not the first record in the
+  // file: ahead of it sit hook injections and other bookkeeping the feed never
+  // shows, and a report that opens at +04:48 reads as if something were missing.
+  const firstAct = allNodes.reduce((min, node) => Math.min(min, node.t), Infinity);
+  const shift = Number.isFinite(firstAct) ? firstAct : 0;
+  if (shift) for (const node of allNodes) node.t -= shift;
   const nodes = allNodes.slice(0, MAX_NODES);
   const transcript = sessions.flatMap((session) => transcriptMessages(session.parsed));
 
@@ -640,7 +681,7 @@ export function buildReportView(source: ReportSource): ReportViewData {
   return {
     analysisId: source.analysisId,
     sessionId: sessions[0]?.parsed.sessionId ?? sessions[0]?.id ?? source.analysisId,
-    startedAt: new Date(base).toISOString(),
+    startedAt: new Date(base + shift * 1000).toISOString(),
     pr: {
       title: source.prTitle ?? `#${source.prNumber}`,
       repo: source.repoFullName,

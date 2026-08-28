@@ -13,6 +13,8 @@ export interface FeedNodeProps {
   kind: NodeKind
   label: string
   hasTrace: boolean
+  /** The path the label shortened, shown on hover beside the absolute time. */
+  path?: string
   /** Identical calls folded into this row. Shown as `×N`. */
   repeat?: number
   /** Thinking and prose folded into this row. */
@@ -27,6 +29,7 @@ export function FeedNode({
   kind,
   label,
   hasTrace,
+  path,
   repeat,
   absorbed,
   selected,
@@ -92,10 +95,10 @@ export function FeedNode({
     <div />
   )
 
-  // Relative time is the only thing shown; the absolute stamp lives in the
-  // tooltip (DESIGN_SYSTEM §5), anchored to the row so no interactive element
-  // ends up nested inside another.
-  if (!absolute) {
+  // Relative time is the only thing shown; the absolute stamp and the path the
+  // label shortened live in the tooltip (DESIGN_SYSTEM §5), anchored to the row
+  // so no interactive element ends up nested inside another.
+  if (!absolute && !path) {
     return hasTrace ? (
       <button
         type="button"
@@ -117,6 +120,9 @@ export function FeedNode({
       </TooltipTrigger>
       <TooltipContent side="top" align="start">
         {absolute}
+        {path ? (
+          <span className="block font-mono text-meta text-fg-muted">{path}</span>
+        ) : null}
       </TooltipContent>
     </Tooltip>
   )
