@@ -494,3 +494,60 @@ test("a signal the model could not anchor still reaches the gate", async () => {
   assert.equal(result.signalsAll.length, 1);
   assert.equal(result.signalsAll[0]?.evidence, undefined);
 });
+
+test("a note whose only proof is the agent talking about itself is dropped", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s12", transcriptWithCandidate())];
+
+  const result = await runCascade(
+    sessions,
+    provider(
+      [
+        APPROVING_TRIAGE,
+        // Record 5 is an assistant message with no tool call: the agent saying
+        // it got something wrong, which is not evidence of anything.
+        {
+          signals: [
+            signal({
+              category: "unverified_fix",
+              anchor: { sessionId: "session-1", i: 5, kind: "message" },
+            }),
+          ],
+        },
+      ],
+      calls,
+    ),
+    log,
+    diffFetcher({ count: 0 }),
+  );
+
+  assert.equal(result.publish, false);
+  assert.deepEqual(result.signalsAll, []);
+});
+
+test("an assumption may rest on a message, because it lives nowhere else", async () => {
+  const calls = { count: 0 };
+  const sessions = [await sessionRow("s13", transcriptWithCandidate())];
+
+  const result = await runCascade(
+    sessions,
+    provider(
+      [
+        APPROVING_TRIAGE,
+        {
+          signals: [
+            signal({
+              category: "unverified_assumption",
+              anchor: { sessionId: "session-1", i: 5, kind: "message" },
+            }),
+          ],
+        },
+      ],
+      calls,
+    ),
+    log,
+    diffFetcher({ count: 0 }),
+  );
+
+  assert.equal(result.signalsAll.length, 1);
+});

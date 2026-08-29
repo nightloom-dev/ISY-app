@@ -106,6 +106,35 @@ interface Loaded extends Stage0Session {
 }
 
 /**
+ * Categories a message may prove on its own. An assumption and a gap exist
+ * nowhere but in what the agent said — there is no call to point at. Every
+ * other category describes something the agent *did*, so a note about one has
+ * to point at the doing.
+ */
+const PROSE_ANCHORED: ReadonlySet<string> = new Set(["unverified_assumption", "known_gap"]);
+
+/**
+ * Whether the only thing under this signal is the agent talking about its own
+ * work: an assistant record that made no tool call.
+ *
+ * An agent that writes "that was wrong, fixing it" has already told the
+ * reviewer everything such a note carries, and by the next call it has usually
+ * fixed it. Repeating it back costs a read and says nothing the transcript did
+ * not say out loud — so it is dropped here rather than published (§8).
+ */
+function selfReported(signal: Signal, sessions: readonly Loaded[]): boolean {
+  const anchor = signal.anchor;
+  if (!anchor || PROSE_ANCHORED.has(signal.category)) return false;
+
+  const session = sessions.find(({ session }) => session.sessionId === anchor.sessionId)?.session;
+  const record = session?.byUuid.get(anchor.uuid);
+  if (!session || !record) return false;
+
+  const role = record.message?.role ?? record.type;
+  return role === "assistant" && !session.toolUses.some((use) => use.uuid === anchor.uuid);
+}
+
+/**
  * Hangs the transcript trail on every signal the model returned, while the
  * parsed sessions are still in memory: the comment is rendered long after this
  * function returns, and re-reading the transcripts there would be a second
@@ -320,7 +349,8 @@ export async function runCascade(
 
   // Stage 2 names its own categories and files, so the repository's settings
   // are applied to what it returned as well, not only to what it was given.
-  const allowed = attachEvidence(deep.signals, parsed).filter((signal) =>
+  const grounded = deep.signals.filter((signal) => !selfReported(signal, parsed));
+  const allowed = attachEvidence(grounded, parsed).filter((signal) =>
     signalAllowed(signal, config),
   );
   const gate = applyGate(allowed, config.thresholds);
@@ -329,6 +359,7 @@ export async function runCascade(
       ...total,
       triage: undefined,
       returned: deep.signals.length,
+      selfReported: deep.signals.length - grounded.length,
       allowed: allowed.length,
       kept: gate.kept.length,
       display: gate.display.length,

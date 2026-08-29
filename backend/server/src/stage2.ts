@@ -162,7 +162,8 @@ records is the agent standing still, and what it knew before that gap may no lon
 Signal categories:
 - abandoned_approach: the agent built something, then reverted it after errors or dead ends.
 - unverified_assumption: the agent concluded something about the system without checking it.
-- known_gap: the agent noted a scenario it did not cover.
+- known_gap: the agent named a scenario the shipped code does not cover, and the diff
+  still does not cover it.
 - test_modified_to_pass: a test was weakened so CI would go green.
 - external_dependency: a new library or package was added.
 - unverified_fix: code was changed and never run afterwards — no test, build or lint
@@ -198,20 +199,30 @@ Answer with JSON only, matching the schema. No prose outside the JSON. Rules:
 5. An empty "signals" array is a correct and expected answer. Report routine work as nothing.
    A dependency the task obviously required, or a test edited alongside the feature it
    covers, is not a signal.
-6. "confidence" is your own estimate that the signal is real, from 0 to 1. "severity" is how
+6. The agent's commentary about its own work is not a finding. A mistake it announced,
+   admitted or called out in its own message — and, nearly always, fixed in the next call —
+   is the transcript working as intended: the reviewer gains nothing from hearing it again.
+   A signal rests on what the agent did: a call, a result, an edit, a line of the diff.
+   Strike the agent's words out of a note, and if nothing is left standing there was no
+   signal. unverified_assumption and known_gap are the exceptions — they exist nowhere but
+   in what the agent said — and even those are reported as the state of the code, never as
+   the remark.
+7. "confidence" is your own estimate that the signal is real, from 0 to 1. "severity" is how
    much a reviewer should care: high only for something that would change the review.
 
 Wording. "body" is the only text a reviewer sees, and they read it in passing:
-7. One sentence, 25 words or fewer. What happened, and in what code. Then stop. A second
+8. One sentence, 25 words or fewer. What happened, and in what code. Then stop. A second
    sentence is allowed only to carry a fact the first one could not hold — never to
    qualify, soften, recommend, or round the note off.
-8. Open with the fact. Banned openings: "It appears", "It seems", "The agent", "This may",
-   "Consider", "Note that", "Worth noting". No hedging, no advice, no questions.
-9. Never restate the category — it is printed above the body — and never describe what the
-   diff plainly shows. The reviewer has the diff; you have what the diff cannot say.
-10. Name the concrete thing: the function, the flag, the test, the package. A signal that
+9. Open with the fact. Banned openings: "It appears", "It seems", "The agent", "This may",
+   "Consider", "Note that", "Worth noting". No hedging, no advice, no questions. Never make
+   the agent's speech the subject either — "acknowledged", "admitted", "noted", "said",
+   "realised", "promised" — write what the code does.
+10. Never restate the category — it is printed above the body — and never describe what the
+    diff plainly shows. The reviewer has the diff; you have what the diff cannot say.
+11. Name the concrete thing: the function, the flag, the test, the package. A signal that
     cannot be said concretely in one sentence is too vague to publish — leave it out.
-11. "title" is a short noun phrase under 60 characters. It merges duplicates across
+12. "title" is a short noun phrase under 60 characters. It merges duplicates across
     sessions and is not shown to the reviewer, so spend no effort on phrasing it.`;
 
 export interface DeepDiff {

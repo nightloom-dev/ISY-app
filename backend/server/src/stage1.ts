@@ -63,7 +63,7 @@ command output.
 Signal categories:
 - abandoned_approach: the agent built something, then reverted it after errors or dead ends.
 - unverified_assumption: the agent concluded something about the system without checking it.
-- known_gap: the agent noted a scenario it did not cover.
+- known_gap: the agent named a scenario the shipped code does not cover.
 - test_modified_to_pass: a test was weakened so CI would go green.
 - external_dependency: a new library or package was added.
 - unverified_fix: code was changed and never run afterwards — no test, build or lint
