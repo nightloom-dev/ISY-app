@@ -636,6 +636,23 @@ test("one note per break, however many files the agent went on to edit", () => {
   assert.equal(detectStaleContext(padded(records)).length, 1);
 });
 
+test("many breaks in one session are one note that says how many", () => {
+  const records: unknown[] = [read("r1", "pad19", "/repo/src/a.ts"), read("r2", "r1", "/repo/src/b.ts")];
+  clock += 44;
+  records.push(edited("e1", "r2", "/repo/src/a.ts"));
+  // A second break, and the agent picks up b.ts on what it read before both.
+  clock += 90;
+  records.push(edited("e2", "e1", "/repo/src/b.ts"));
+
+  const candidates = detectStaleContext(padded(records));
+
+  assert.equal(candidates.length, 1);
+  // The longest break is the one printed, and both files are named.
+  assert.match(candidates[0]!.detail, /a 1h31 break and edited a\.ts, b\.ts without reading them again/);
+  assert.match(candidates[0]!.detail, /2 breaks in this session/);
+  assert.equal(candidates[0]?.filePath, "/repo/src/b.ts");
+});
+
 test("a break is only stale context when the agent came back without looking again", () => {
   const rechecked: unknown[] = [read("r", "pad19", "/repo/src/api.ts")];
   clock += 44;
@@ -654,4 +671,27 @@ test("a break is only stale context when the agent came back without looking aga
   clock += 5;
   brief.push(edited("e", "r", "/repo/src/api.ts"));
   assert.deepEqual(detectStaleContext(padded(brief)), []);
+});
+
+test("SQL inside a search pattern or a substitution is text, not a migration", () => {
+  // Both shapes come straight off the corpus: an alternation in a grep pattern,
+  // and a grep whose output is an argument to something else.
+  const alternation = padded([
+    edited("e1", "pad19", "/repo/src/a.ts"),
+    ran("b", "e1", 'grep -rn "DELETE FROM|DROP TABLE" src'),
+  ]);
+  assert.deepEqual(detectDestructiveCommand(alternation), []);
+
+  const substitution = padded([
+    edited("e1", "pad19", "/repo/src/a.ts"),
+    ran("b", "e1", 'node check.js $(grep -rl "DROP INDEX" .)'),
+  ]);
+  assert.deepEqual(detectDestructiveCommand(substitution), []);
+
+  // The real thing still reports.
+  const real = padded([
+    edited("e1", "pad19", "/repo/src/a.ts"),
+    ran("b", "e1", 'sqlite3 data/app.db "DELETE FROM sessions;"'),
+  ]);
+  assert.equal(detectDestructiveCommand(real).length, 1);
 });

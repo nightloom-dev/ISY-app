@@ -4,7 +4,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { readdir } from "node:fs/promises";
 import { test } from "node:test";
-import { onMainPath, parseLines, parseTranscriptFile, shellReadPaths } from "../parser.js";
+import {
+  commandSegments,
+  onMainPath,
+  parseLines,
+  parseTranscriptFile,
+  shellReadPaths,
+  withoutHeredocs,
+} from "../parser.js";
 
 function jsonl(records: unknown[]): string[] {
   return records.map((record) => JSON.stringify(record));
@@ -282,4 +289,31 @@ test("stops at a redirection so a heredoc write is not read as a lookup", () => 
   assert.deepEqual(shellReadPaths("cat > src/new.ts <<EOF"), []);
   assert.deepEqual(shellReadPaths("cat src/a.ts > /tmp/out.txt"), ["src/a.ts"]);
   assert.deepEqual(shellReadPaths("cat src/a.ts 2>/dev/null"), ["src/a.ts"]);
+});
+
+test("a heredoc body is not part of the command that carries it", () => {
+  const command = [
+    "python3 - <<'PY'",
+    "old = 'npm install decimal.js'",
+    "run('cat src/app.ts')",
+    "PY",
+    "npm run build",
+  ].join("\n");
+
+  assert.equal(withoutHeredocs(command), "python3 - <<'PY'\nnpm run build");
+  // The file named inside the body was never read: the agent wrote it as text.
+  assert.deepEqual(shellReadPaths(command), []);
+});
+
+test("a command splits the way a shell would, not the way a regex does", () => {
+  // The `|` lives inside a search pattern, so this is one command, not two.
+  assert.deepEqual(commandSegments('grep -E "DELETE FROM|DROP TABLE" src'), [
+    'grep -E "DELETE FROM|DROP TABLE" src',
+  ]);
+  assert.deepEqual(commandSegments("npm ci && npm test"), ["npm ci ", " npm test"]);
+  // A substitution runs a command of its own and is judged as one.
+  assert.deepEqual(commandSegments('node run.js $(grep -rl "DROP TABLE" .)'), [
+    "node run.js  ",
+    'grep -rl "DROP TABLE" .',
+  ]);
 });

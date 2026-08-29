@@ -399,3 +399,23 @@ test("fails the run when a snapshot does not match", async () => {
     /do not match/,
   );
 });
+
+test("an install quoted inside a heredoc is text, not an install", () => {
+  const script = [
+    "python3 - <<'PY'",
+    "doc = 'npm install decimal.js'",
+    "PY",
+  ].join("\n");
+  assert.equal(installedPackages(script), undefined);
+});
+
+test("what stands where a package name should be has to look like one", () => {
+  // A line continuation and a shell expansion: neither is a name anyone can
+  // look up, and both were reported as packages on the real corpus.
+  assert.equal(installedPackages("npm install \\"), undefined);
+  assert.equal(installedPackages("npm install ${pkg}"), undefined);
+  assert.deepEqual(installedPackages("npm install left-pad, }"), {
+    manager: "npm",
+    packages: ["left-pad"],
+  });
+});

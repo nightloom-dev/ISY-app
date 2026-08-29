@@ -147,23 +147,133 @@ function pushLookup(state: ParseState, use: ToolUse): void {
   if (target) state.filesRead.add(target);
 }
 
+/**
+ * A heredoc opener: `<<EOF`, `<<-EOF`, `<<'PY'`. The delimiter is what ends the
+ * body, and quoting it changes nothing about where the body stops.
+ */
+const HEREDOC = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/;
+
+/**
+ * The command with every heredoc body cut out.
+ *
+ * `python3 - <<'PY' … PY` carries a whole file inside one command: a document
+ * quoting `npm install`, a fixture holding `DROP DATABASE`, a test asserting on
+ * `rm -rf`. Everything that reads a command reads it segment by segment, and a
+ * body's lines are segments, so without this the detectors report a dozen
+ * commands the agent never ran (§13). The opening line stays — that one really
+ * did run.
+ */
+export function withoutHeredocs(command: string): string {
+  if (!command.includes("<<")) return command;
+
+  const kept: string[] = [];
+  let terminator: string | undefined;
+
+  for (const line of command.split("\n")) {
+    if (terminator !== undefined) {
+      if (line.trim() === terminator) terminator = undefined;
+      continue;
+    }
+    kept.push(line);
+    terminator = HEREDOC.exec(line)?.[2];
+  }
+
+  return kept.join("\n");
+}
+
+/**
+ * A command split into the pieces a shell would run on its own, with quoting
+ * honoured: `grep -E "DELETE FROM|DROP TABLE" file` is one reader, not a reader
+ * followed by a DROP. The corpus trips over exactly that — an alternation
+ * inside a search pattern is the commonest way a `|` shows up in a command that
+ * runs nothing at all.
+ *
+ * ponytail: quotes nest as a single state, and a backslash escape only counts
+ * inside double quotes, which is what a shell does anyway. Real parsing is a
+ * dependency, and this is here to stop three regexes from lying.
+ */
+export function commandSegments(command: string): string[] {
+  const segments: string[] = [];
+  let current = "";
+  let quote: string | undefined;
+
+  // A command substitution runs its own command: `node x $(grep -rl "DROP TABLE" .)`
+  // greps, it does not drop. Lifted out first so it is judged on its own, and
+  // so the text it carries stops belonging to the command around it.
+  const substituted: string[] = [];
+  const flat = command.replace(/\$\(([^()]*)\)/g, (_match, body: string) => {
+    substituted.push(body);
+    return " ";
+  });
+
+  for (let i = 0; i < flat.length; i += 1) {
+    const char = flat[i]!;
+
+    if (quote !== undefined) {
+      current += char;
+      if (char === quote && (quote === "'" || flat[i - 1] !== "\\")) quote = undefined;
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+      current += char;
+      continue;
+    }
+    if (char === "\n" || char === ";") {
+      segments.push(current);
+      current = "";
+      continue;
+    }
+    if (char === "|" || char === "&") {
+      // `&&` and `||` split in the same place their single-character forms do.
+      if (flat[i + 1] === char) i += 1;
+      segments.push(current);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+
+  segments.push(current);
+  // The bodies hold no substitutions of their own — the pattern above stops at
+  // the first parenthesis — so this recursion is one level deep.
+  return [...segments, ...substituted.flatMap((body) => commandSegments(body))];
+}
+
 const SHELL_READERS =
   /^\s*(?:sudo\s+)?(cat|head|tail|less|more|bat|nl|wc|sed|awk|rg|grep|egrep|fgrep|jq|yq|xxd|od|file|stat|diff|git\s+show|git\s+diff|git\s+log|git\s+blame)\b/;
+
+/** `sed -i` rewrites the file; whatever else it is, it is not a look at it. */
+const IN_PLACE = /(?:^|\s)(?:-i(?:\.\S+)?|--in-place)(?:\s|$)/;
+
+/** Tools whose first non-flag argument is a program, not a path. */
+const SCRIPTED = /^\s*(?:sudo\s+)?(?:sed|awk)\b/;
 
 export function shellReadPaths(command: string): string[] {
   const paths: string[] = [];
 
-  for (const segment of command.split(/\n|;|&&|\|\||\||&/)) {
+  for (const segment of commandSegments(withoutHeredocs(command))) {
     if (!SHELL_READERS.test(segment)) continue;
+    if (IN_PLACE.test(segment)) continue;
+
+    // `sed 's/^/UNPUSHED: /'` has slashes in it and is not a path: read as one
+    // it yields "/", which then matches every absolute path there is.
+    let script = SCRIPTED.test(segment);
 
     for (const raw of segment.trim().split(/\s+/).slice(1)) {
       if (/^\d*[<>]|^&/.test(raw)) break;
 
       const token = raw.replace(/["'`]/g, "");
       if (token.startsWith("-") || token.startsWith("$")) continue;
+      if (script) {
+        script = false;
+        continue;
+      }
 
       const path = token.includes(":") ? token.slice(token.lastIndexOf(":") + 1) : token;
       if (path.includes("*") || path.includes("?")) continue;
+      // "/" and "." name no file, and "/" matches every path there is.
+      if (/^[./]+$/.test(path)) continue;
       if (!/\.[A-Za-z0-9]+$/.test(path) && !path.includes("/")) continue;
 
       paths.push(path.replace(/^\.\//, ""));

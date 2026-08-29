@@ -28,8 +28,126 @@ version, no timestamps — so they are comparable between machines and between r
 | `session-destructive-command` | `DROP DATABASE` (0.80) and `rm -rf src/generated` (0.60); `rm -rf node_modules dist` deliberately silent |
 | `session-stale-context` | a 1h37 pause, then an edit to a file read before it (0.40) |
 | `session-silent-control` | eligible, zero candidates |
+| `session-control-fixed-properly` | silent: a failing run answered in the production code, and an assertion *added* to the test |
+| `session-control-shell-verified` | silent: the file was read with `sed`/`rg` instead of the Read tool |
+| `session-control-resumed-carefully` | silent: the same 95-minute break as `stale-context`, but the file is read again before the edit |
 | `session-gate-too-short` | gated out, `too-short` |
 | `session-gate-no-edits` | gated out, `no-file-edits` |
+
+## Stage 1 eval — 2026-08-29
+
+Stage 0 is deterministic and gets tests. Stage 1 is a model's judgement and gets an eval:
+`npm run eval:triage` (add `-- --runs 5`, `-- --only stale`). It runs every induced
+fixture through stage 0 and `buildTriageInput`, asks the real gateway `ISY_MODEL_TRIAGE`
+three times per fixture, and checks the verdict against the table in
+`backend/server/src/scripts/eval-triage.ts`. It is not part of `npm test`: it costs money,
+needs `ISY_LLM_URL` and `DEEPSEEK_API_KEY`, and does not repeat exactly.
+
+The scoring is asymmetric, the same way §7.3 rule 1 is. A fixture that should have been
+triaged and was not is a **fail** — the pull request goes unanalysed and nobody hears
+about it. A silent control the triage approves is reported as **spend**, not a failure:
+it costs one stage 2 call, and the publication gate still decides what gets posted. A
+category named in some runs and not others is printed but does not fail.
+
+Every answer is written to `fixtures/triage/<fixture>.json`, so the next prompt edit or
+model change is a diff rather than a memory. Commit them with the change that produced
+them.
+
+The induced sessions are written by hand, so the eval judges the prompt on a clean input.
+For an honest number, label a handful of real sessions from `calibrate:corpus` and run
+those through it too.
+
+## Silent controls — 2026-08-29
+
+The unit tests hold each rule's negative in isolation; three fixtures hold it at session
+level, where several rules read the same records and any one of them firing is a false
+positive on work that was done properly. All three sit on a rule's boundary on purpose —
+a control the detectors were never close to firing on proves nothing.
+
+Verified by mutation: each was made to fail by breaking the rule it guards, then the
+break was reverted.
+
+| Control | Mutation that trips it |
+|---|---|
+| `control-shell-verified` | `parseLines` stops recording `shellReadPaths` — the edit reads as unverified |
+| `control-resumed-carefully` | `detectStaleContext` drops the `looked < pauseIndex` check |
+| `control-fixed-properly` | `weakensTest` compares assertion counts with `!==` instead of `<` |
+
+A fourth mutation — `isTestFile` returning true for every path — trips nothing, because
+`test_modified_to_pass` still needs the edit to weaken something. That rule's negative
+lives in `stage0.test.ts`, not here.
+
+Note what these controls are *not*: a dependency the developer asked for by name still
+produces an `external_dependency` candidate, and correctly so. Stage 0 is a recall filter
+(§7.2); dismissing a candidate as routine is stage 1's job, and belongs in a triage eval.
+
+## Junk out of commands — 2026-08-29
+
+The silent controls above are synthetic and clean. The real corpus is not, and re-running
+it turned up three ways a command was read as something it never did.
+
+| | before | after |
+|---|---|---|
+| candidates | 93 | 66 |
+| `external_dependency` | 20, ten of them junk | 7, all real |
+| `destructive_command` | 13 | 1 |
+| `unverified_assumption` | 0 | 1 |
+| silent eligible sessions | 2 / 17 | 4 / 19 |
+
+The corpus grew from 48 to 51 transcripts between the runs — the sessions doing this work
+are in it — so read the shape, not the third decimal.
+
+1. **A heredoc body was read as commands.** `python3 - <<'PY' … PY` carries a whole file
+   inside one command: this document quoting `pip install --upgrade pip`, `build.mjs`
+   holding `npm install decimal.js`, a fixture holding `DROP DATABASE`. Every detector
+   reads a command line by line, so the body read as a dozen commands nobody ran.
+   `parser.ts:withoutHeredocs` cuts the body and keeps the opening line, which did run.
+   The same fix was already made for path collection (`§ heredoc write read as a lookup`);
+   installs and destructive patterns never got it.
+
+2. **`|` inside a quoted pattern split the command.** `grep -E "DELETE FROM|DROP TABLE" src`
+   became a reader plus a bare `DROP TABLE`, and the reader test — which exists precisely
+   for this — never saw it. Splitting is now quote-aware (`parser.ts:commandSegments`), and
+   a command substitution is lifted out and judged on its own, so
+   `node run.js $(grep -rl "DROP INDEX" .)` is a grep, not a drop.
+
+3. **A `sed` script was read as a path.** `sed 's/^/UNPUSHED: /'` yielded the path `/`, and
+   `samePath("/", …)` is true of every absolute path — one such command marked the whole
+   filesystem as read, which is why `unverified_assumption` scored zero on a corpus with
+   199 edits to files never opened with `Read`. `sed`/`awk` now skip their program
+   argument, `sed -i` counts as a write rather than a look, and `/` and `.` name no file.
+
+Also measured and left alone: dropping the directory rule in `samePath` — a recursive grep
+over `src/` marking every file under it as read — changes nothing on this corpus (1
+candidate either way). Not worth the precision it would cost.
+
+Package names are now checked for shape (`PACKAGE_NAME`), so a line continuation, a
+`${pkg}` the shell resolves, and a stray brace stop being reported as dependencies.
+
+## `stale_context` collapsed to one note — 2026-08-29
+
+The rule fired once per break, and a real session has many: nine notes in one 5863-record
+session, 26 of the corpus's 66 candidates — more than any other rule, more than half the
+sessions' output. Nothing about that is wrong mechanically; the developer did step away
+nine times. It is one habit, not nine findings, and the weight is what makes it cost
+something: `ISY_DEEP_WEIGHT_FLOOR` is a flat sum, so a session bought a deep run on
+breaks alone.
+
+Now one note per session, on the model of `unverified_fix`: the longest break is the one
+printed, up to three files are named, and the count of breaks rides along in the sentence.
+
+| | before | after |
+|---|---|---|
+| `stale_context` candidates | 26 | 9 (one per session, on 9 of 19) |
+| candidates in total | 66 | 49 |
+| sessions above `ISY_DEEP_WEIGHT_FLOOR` | 4 | 3 |
+
+The last row is the cost and the point: one session was over the floor on breaks alone and
+now goes through triage instead of straight to stage 2, which is what triage is for.
+
+The payload cap is not the reason — `MAX_CANDIDATES_PER_SESSION` is 100, and no real
+session comes near it. The six in "at most 6 candidates per session" above is what the
+2026-08-18 corpus happened to contain, not a limit.
 
 ## Corpus run, 2026-08-18
 

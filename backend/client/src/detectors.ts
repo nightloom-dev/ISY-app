@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import { EDIT_TOOLS, LOOKUP_TOOLS, onAbandonedBranch, shellReadPaths } from "./parser.js";
+import {
+  EDIT_TOOLS,
+  LOOKUP_TOOLS,
+  commandSegments,
+  onAbandonedBranch,
+  shellReadPaths,
+  withoutHeredocs,
+} from "./parser.js";
 import type { Candidate, FileEdit, ParsedSession, ToolUse } from "./types.js";
 
 const FAILURE_LOOKBACK_RECORDS = 10;
@@ -496,6 +503,12 @@ export function addedDependencies(
   return [...extract(newString)].filter((name) => !before.has(name)).sort();
 }
 
+/**
+ * What a package can be called anywhere ISY looks — npm, pip, go, cargo, gem —
+ * version specifier included: `openai>=1.0`, `left-pad@^1.0.0`.
+ */
+const PACKAGE_NAME = /^[@A-Za-z0-9][A-Za-z0-9@._/+~^<>=!*-]*$/;
+
 function packagesInSegment(segment: string, afterIndex: number): string[] | undefined {
   const packages: string[] = [];
   let skipNext = false;
@@ -518,7 +531,12 @@ function packagesInSegment(segment: string, afterIndex: number): string[] | unde
 
     const cleaned = token.replace(/["']/g, "");
     const trimmed = cleaned.replace(/[.,;:]+$/, "");
-    if (trimmed.length > 0 && !NOT_A_DEPENDENCY.has(packageName(trimmed))) packages.push(trimmed);
+    // A registry name, not whatever else stood in that position: a line
+    // continuation, a shell expansion whose value only the shell knows, a
+    // stray brace from prose the command happened to carry.
+    if (PACKAGE_NAME.test(trimmed) && !NOT_A_DEPENDENCY.has(packageName(trimmed))) {
+      packages.push(trimmed);
+    }
     if (trimmed !== cleaned) break;
   }
 
@@ -526,7 +544,7 @@ function packagesInSegment(segment: string, afterIndex: number): string[] | unde
 }
 
 export function installedPackages(command: string): { manager: string; packages: string[] } | undefined {
-  for (const segment of command.split(/\n|;|&&|\|\||\||&/)) {
+  for (const segment of commandSegments(withoutHeredocs(command))) {
     for (const { pattern, manager } of INSTALL_COMMANDS) {
       const match = pattern.exec(segment);
       if (!match) continue;
@@ -855,6 +873,9 @@ function removedPaths(session: ParsedSession, segment: string): string[] {
 
 const DESTRUCTIVE_FILES_LISTED = 3;
 
+/** As many files as a reviewer reads off one line before it stops being one. */
+const STALE_FILES_LISTED = 3;
+
 export function detectDestructiveCommand(session: ParsedSession): Candidate[] {
   const candidates: Candidate[] = [];
 
@@ -865,7 +886,7 @@ export function detectDestructiveCommand(session: ParsedSession): Candidate[] {
 
     const found: { weight: number; detail: string }[] = [];
 
-    for (const segment of command.split(/\n|;|&&|\|\||\||&/)) {
+    for (const segment of commandSegments(withoutHeredocs(command))) {
       if (READER.test(segment)) continue;
 
       const removed = removedPaths(session, segment);
@@ -957,11 +978,15 @@ function lastLook(seen: ReadonlyMap<string, number>, filePath: string): number |
  * comes back and reads the file again has checked; one that edits straight
  * away is trusting a picture of the file that nothing has confirmed since.
  *
- * One note per break, not per file: the break is the event, and a reviewer
- * reads "it carried on from stale knowledge here" once.
+ * One note per session, not per break and not per file. A developer who steps
+ * away five times has one habit, not five findings, and on the real corpus this
+ * rule alone produced more candidates than every other rule together — nine in
+ * one session, 26 of 66. Weight is a flat sum against `ISY_DEEP_WEIGHT_FLOOR`,
+ * so a session bought a deep run on breaks alone. The longest break is the one
+ * printed: it is where the picture had the most time to move.
  */
 export function detectStaleContext(session: ParsedSession): Candidate[] {
-  const candidates: Candidate[] = [];
+  const breaks: { use: ToolUse; filePath: string; pauseMs: number; pausedAt?: string }[] = [];
   const seen = new Map<string, number>();
 
   let previous: ToolUse | undefined;
@@ -990,23 +1015,39 @@ export function detectStaleContext(session: ParsedSession): Candidate[] {
       // twice under two headings is one edit and two notes to reconcile.
       if (filePath && looked !== undefined && looked < pauseIndex) {
         reported = true;
-        candidates.push({
-          category: "stale_context",
-          sessionId: session.sessionId,
-          uuid: use.uuid,
-          toolUseId: use.id,
-          filePath,
-          recordIndex: use.recordIndex,
-          startedAt: pausedAt,
-          endedAt: use.timestamp,
-          weight: 0.4,
-          detail: `work resumed after a ${breakLength(pauseMs)} break and edited ${basename(filePath)} without reading it again`,
-        });
+        breaks.push({ use, filePath, pauseMs, pausedAt });
       }
     }
 
     for (const path of pathsSeen(use)) seen.set(path, use.recordIndex);
   }
 
-  return candidates;
+  const worst = breaks.reduce<(typeof breaks)[number] | undefined>(
+    (a, b) => (a === undefined || b.pauseMs > a.pauseMs ? b : a),
+    undefined,
+  );
+  if (!worst) return [];
+
+  const files = [...new Set(breaks.map(({ filePath }) => basename(filePath)))];
+  const listed = files.slice(0, STALE_FILES_LISTED);
+  const rest = files.length - listed.length;
+
+  return [
+    {
+      category: "stale_context",
+      sessionId: session.sessionId,
+      uuid: worst.use.uuid,
+      toolUseId: worst.use.id,
+      filePath: worst.filePath,
+      recordIndex: worst.use.recordIndex,
+      startedAt: worst.pausedAt,
+      endedAt: worst.use.timestamp,
+      weight: 0.4,
+      detail:
+        `work resumed after a ${breakLength(worst.pauseMs)} break and edited ` +
+        `${listed.join(", ")}${rest > 0 ? ` and ${rest} more` : ""} ` +
+        `without reading ${files.length > 1 ? "them" : "it"} again` +
+        (breaks.length > 1 ? `, and ${breaks.length} breaks in this session read that way` : ""),
+    },
+  ];
 }

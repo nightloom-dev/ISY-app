@@ -12,7 +12,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "prune-transcripts": "tsx src/scripts/prune-transcripts.ts",
-    "backfill-pr-state": "tsx src/scripts/backfill-pr-state.ts"
+    "backfill-pr-state": "tsx src/scripts/backfill-pr-state.ts",
+    "eval:triage": "tsx src/scripts/eval-triage.ts"
   },
   "dependencies": {
     "@octokit/app": "^16.1.4",
