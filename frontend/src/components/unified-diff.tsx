@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils"
-import type { DiffLine, DiffLineKind, UnifiedDiffData } from "@/lib/isy"
+import type { DiffLineKind, UnifiedDiffData } from "@/lib/isy"
+import { GUTTER, LineText, PathLabel } from "@/components/code-block"
 
 /** The tint under the whole row, and the hunk header's own lift off `raised`. */
 const ROW: Record<DiffLineKind, string> = {
@@ -26,44 +27,6 @@ const SIGN: Record<DiffLineKind, { glyph: string; className: string }> = {
   context: { glyph: "", className: "" },
   add: { glyph: "+", className: "text-diff-add" },
   del: { glyph: "-", className: "text-diff-del" },
-}
-
-/**
- * 11px numbers on a 12px/1.6 line box. Spelled out rather than left to
- * `text-meta`, whose own line-height would break the row's alignment.
- */
-const GUTTER = "text-[11px]/[19.2px] shrink-0 select-none font-mono"
-
-/**
- * The last two directories and the file. The transcript carries the agent's
- * absolute path, which is a machine's home directory and 60 characters of noise
- * in a 520px drawer; the whole thing stays in the tooltip.
- */
-function PathLabel({ file }: { file: string }) {
-  const parts = file.split("/")
-  const name = parts.pop() ?? file
-  const dir = parts.length > 2 ? ["…", ...parts.slice(-2)] : parts
-
-  return (
-    <span className="truncate font-mono text-meta" title={file}>
-      {dir.length > 0 && <span className="text-fg-muted">{dir.join("/")}/</span>}
-      <span className="text-fg">{name}</span>
-    </span>
-  )
-}
-
-/** Highlighted, when the page had a grammar for the file. Plain text otherwise. */
-function LineText({ line }: { line: DiffLine }) {
-  if (!line.tokens) return <>{line.text}</>
-  return (
-    <>
-      {line.tokens.map((token, i) => (
-        <span key={i} style={token.color ? { color: token.color } : undefined}>
-          {token.text}
-        </span>
-      ))}
-    </>
-  )
 }
 
 /**

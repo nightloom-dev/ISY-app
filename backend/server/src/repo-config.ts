@@ -8,7 +8,8 @@ import type { Signal } from "./stage2.js";
 /** The file, at the root of the pull request's branch (§10). */
 export const CONFIG_PATH = ".isy.yml";
 
-const CATEGORIES: readonly SignalCategory[] = [
+/** Every category the pipeline knows, in the order the settings screen lists them. */
+export const CATEGORIES: readonly SignalCategory[] = [
   "abandoned_approach",
   "unverified_assumption",
   "known_gap",
@@ -228,6 +229,27 @@ export function serializeUserSettings(settings: UserSettings): Record<string, un
       : { display_confidence: settings.displayConfidence }),
     ...(settings.maxSignals === undefined ? {} : { max_signals: settings.maxSignals }),
     ...(settings.ignorePaths.length > 0 ? { ignore_paths: [...settings.ignorePaths] } : {}),
+  };
+}
+
+/**
+ * A repository's own config as JSON, in the same vocabulary the file uses. Only
+ * the settings screen needs it: the pipeline passes `RepoConfig` around as an
+ * object, and nothing else ever serialises one.
+ *
+ * `categories: null` is the file saying nothing, which leaves every category
+ * enabled — not the same as `[]`, which silences all of them.
+ */
+export function serializeRepoConfig(config: RepoConfig): Record<string, unknown> {
+  return {
+    disabled: config.disabled,
+    categories: config.categories ? [...config.categories] : null,
+    thresholds: {
+      publish_confidence: config.thresholds.publishConfidence,
+      display_confidence: config.thresholds.displayConfidence,
+      max_signals: config.thresholds.maxSignals,
+    },
+    ignore_paths: [...config.ignorePaths],
   };
 }
 

@@ -206,6 +206,21 @@ export type UnifiedDiffData = {
   truncated?: number
 }
 
+/** One line of a file the agent read. No `kind`: nothing here changed. */
+export type CodeLine = {
+  num: number
+  text: string
+  /** Present once the page has run the file through Shiki. */
+  tokens?: CodeToken[]
+}
+
+export type CodeBlockData = {
+  file: string
+  lines: CodeLine[]
+  /** Lines the server cut, so the view can say how many. */
+  truncated?: number
+}
+
 export type TranscriptRole = "user" | "assistant" | "tool"
 
 export type TranscriptMessageData = {
@@ -215,6 +230,12 @@ export type TranscriptMessageData = {
   lines?: number
   toolName?: string
   diff?: UnifiedDiffData
+  /** What a `Bash` call was asked to run, kept apart from what it printed. */
+  command?: string
+  /** The call ended in an error. Only ever set on tool messages. */
+  failed?: boolean
+  /** What a `Read` returned, as code rather than as output text. */
+  code?: CodeBlockData
   defaultOpen?: boolean
 }
 
@@ -281,4 +302,41 @@ export type ReportViewData = {
   friction: { score: number; iterations: number; durationSec: number; tokens: number }
   feed: FeedItem[]
   transcript: TranscriptMessageData[]
+}
+
+/**
+ * Analysis settings, in the vocabulary `.isy.yml` uses — the same object
+ * `isy settings` prints. Every key is optional: an absent one is not a default
+ * value, it is this account asking for nothing at all.
+ */
+export type UserSettings = {
+  disabled?: boolean
+  categories?: string[]
+  publish_confidence?: number
+  display_confidence?: number
+  max_signals?: number
+  ignore_paths?: string[]
+}
+
+export type RepoConfigData = {
+  disabled: boolean
+  /** `null` is a file that said nothing, which leaves every category enabled. */
+  categories: string[] | null
+  thresholds: {
+    publish_confidence: number
+    display_confidence: number
+    max_signals: number
+  }
+  ignore_paths: string[]
+}
+
+export type RepoConfigResponse = {
+  repo: string
+  /** `defaults`: no file. `unavailable`: we could not ask GitHub. */
+  source: "file" | "defaults" | "unavailable"
+  raw: string | null
+  config: RepoConfigData
+  /** The repository's rules narrowed by this account's — computed server-side. */
+  effective: RepoConfigData
+  categories: string[]
 }

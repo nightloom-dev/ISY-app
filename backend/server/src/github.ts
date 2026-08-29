@@ -150,13 +150,16 @@ export async function prDiff(
  * repository with no file is the common case, not an error, so a 404 is an
  * empty answer; anything else is logged and also falls back to the defaults,
  * because a pull request must not go unanalysed over its config.
+ *
+ * The text comes back with the config: the settings screen shows the file the
+ * repository actually wrote, not a re-serialised version of what we parsed.
  */
-export async function fetchRepoConfig(
+export async function fetchRepoConfigFile(
   octokit: Octokit,
   repoFullName: string,
-  ref: string,
+  ref: string | undefined,
   log: FastifyBaseLogger,
-): Promise<RepoConfig> {
+): Promise<{ raw: string | null; config: RepoConfig }> {
   const [owner, repo] = splitRepo(repoFullName);
 
   let text: string;
@@ -165,7 +168,9 @@ export async function fetchRepoConfig(
       owner,
       repo,
       path: CONFIG_PATH,
-      ref,
+      // No ref is the default branch, which is what the settings screen shows:
+      // the rules the next pull request will be judged by.
+      ...(ref === undefined ? {} : { ref }),
       mediaType: { format: "raw" },
     });
     // With the raw media type the body is the file, which the types do not model.
@@ -175,8 +180,20 @@ export async function fetchRepoConfig(
     if (status !== 404) {
       log.warn({ err: cause, repo: repoFullName, ref }, "could not read .isy.yml, using defaults");
     }
-    return DEFAULT_CONFIG;
+    return { raw: null, config: DEFAULT_CONFIG };
   }
 
-  return typeof text === "string" ? parseRepoConfig(text, log) : DEFAULT_CONFIG;
+  return typeof text === "string"
+    ? { raw: text, config: parseRepoConfig(text, log) }
+    : { raw: null, config: DEFAULT_CONFIG };
+}
+
+/** The parsed config alone, which is all the analysis needs. */
+export async function fetchRepoConfig(
+  octokit: Octokit,
+  repoFullName: string,
+  ref: string,
+  log: FastifyBaseLogger,
+): Promise<RepoConfig> {
+  return (await fetchRepoConfigFile(octokit, repoFullName, ref, log)).config;
 }

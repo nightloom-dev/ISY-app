@@ -11,6 +11,7 @@ import {
   parseRepoConfig,
   parseUserSettings,
   pathIgnored,
+  serializeRepoConfig,
   serializeUserSettings,
   signalAllowed,
 } from "../repo-config.js";
@@ -223,4 +224,46 @@ test("several accounts on one pull request combine towards the permissive answer
 
   assert.deepEqual(combineUserSettings([]), NO_SETTINGS);
   assert.equal(combineUserSettings([quiet, quiet]).disabled, true);
+});
+
+test("the settings screen is shown a narrowed config, never a widened one", () => {
+  const repo = parseRepoConfig(`
+categories:
+  - known_gap
+  - unverified_fix
+thresholds:
+  publish_confidence: 0.7
+  max_signals: 5
+ignore_paths:
+  - vendor/**
+`);
+
+  // Every personal value here is looser than the repository's.
+  const looser = parseUserSettings({
+    categories: ["known_gap", "unverified_fix", "destructive_command"],
+    publish_confidence: 0.2,
+    max_signals: 40,
+    ignore_paths: ["docs/**"],
+  });
+
+  const effective = serializeRepoConfig(narrow(repo, looser));
+
+  assert.deepEqual(effective.categories, ["known_gap", "unverified_fix"]);
+  assert.deepEqual(effective.thresholds, {
+    publish_confidence: 0.7,
+    display_confidence: DEFAULT_THRESHOLDS.displayConfidence,
+    max_signals: 5,
+  });
+  // Ignored paths are the one field that adds rather than intersects.
+  assert.deepEqual(effective.ignore_paths, ["vendor/**", "docs/**"]);
+
+  const tighter = parseUserSettings({ publish_confidence: 0.95, max_signals: 2 });
+  assert.deepEqual(serializeRepoConfig(narrow(repo, tighter)).thresholds, {
+    publish_confidence: 0.95,
+    display_confidence: DEFAULT_THRESHOLDS.displayConfidence,
+    max_signals: 2,
+  });
+
+  // A file that says nothing about categories still reads as "all of them".
+  assert.equal(serializeRepoConfig(DEFAULT_CONFIG).categories, null);
 });
