@@ -262,12 +262,14 @@ const HOT_SPOT_LIMIT = 6;
 const SEVERITY_RANK: Record<UiSeverity, number> = { critical: 3, friction: 2, assumption: 1 };
 
 /**
- * Files that keep coming back. `dominant` is the severity that appears most on
- * a file, and the worst one wins a tie: a file with one critical and one
- * assumption reads critical, which is the way round that is safe to be wrong.
+ * Files that keep coming back, worst first. `dominant` is the worst severity
+ * ever seen on a file, not the most frequent one: a single critical still means
+ * the file broke something, and a file that never got past assumptions should
+ * not outrank it just by showing up more often. Count only orders files that
+ * share a severity.
  */
 export function hotSpots(rows: readonly AnalysisRow[]): { items: HotSpot[]; sessions: number } {
-  const byPath = new Map<string, Map<UiSeverity, number>>();
+  const byPath = new Map<string, { failures: number; dominant: UiSeverity }>();
   const sessions = new Set<string>();
 
   for (const row of rows) {
@@ -275,27 +277,25 @@ export function hotSpots(rows: readonly AnalysisRow[]): { items: HotSpot[]; sess
     for (const signal of signalsOf(row)) {
       const severity = uiSeverity(signal.severity);
       for (const path of signal.files ?? []) {
-        const counts = byPath.get(path) ?? new Map<UiSeverity, number>();
-        counts.set(severity, (counts.get(severity) ?? 0) + 1);
-        byPath.set(path, counts);
+        const entry = byPath.get(path);
+        if (!entry) {
+          byPath.set(path, { failures: 1, dominant: severity });
+          continue;
+        }
+        entry.failures += 1;
+        if (SEVERITY_RANK[severity] > SEVERITY_RANK[entry.dominant]) entry.dominant = severity;
       }
     }
   }
 
   const items = [...byPath.entries()]
-    .map(([path, counts]) => {
-      let dominant: UiSeverity = "assumption";
-      let best = 0;
-      for (const [severity, count] of counts) {
-        if (count > best || (count === best && SEVERITY_RANK[severity] > SEVERITY_RANK[dominant])) {
-          dominant = severity;
-          best = count;
-        }
-      }
-      const failures = [...counts.values()].reduce((total, count) => total + count, 0);
-      return { path, failures, dominant };
-    })
-    .sort((a, b) => b.failures - a.failures || a.path.localeCompare(b.path))
+    .map(([path, entry]) => ({ path, ...entry }))
+    .sort(
+      (a, b) =>
+        SEVERITY_RANK[b.dominant] - SEVERITY_RANK[a.dominant] ||
+        b.failures - a.failures ||
+        a.path.localeCompare(b.path),
+    )
     .slice(0, HOT_SPOT_LIMIT);
 
   return { items, sessions: sessions.size };

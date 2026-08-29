@@ -367,7 +367,7 @@ interface TranscriptMessageProps {
 | Role | Левая полоса | Шрифт | Цвет | Поведение |
 |---|---|---|---|---|
 | `user` | 2px `border-strong` | `text-code` sans | `fg` | всегда развёрнут |
-| `assistant` | 2px `assumption` | `text-code` sans | `fg` | всегда развёрнут |
+| `assistant` | 2px `fg-faint` | `text-code` sans | `fg` | всегда развёрнут |
 | `tool` | 2px `border-subtle` | `text-code` **mono** | `fg-muted` | свёрнут по умолчанию |
 
 Общее: `padding-left: 12px`, `margin-bottom: 12px`. Над содержимым — роль в `.eyebrow` `fg-faint`.
@@ -377,6 +377,10 @@ interface TranscriptMessageProps {
 ▸ bash · 247 lines
 ```
 Фон `raised`, `--radius-sm`, padding `4px 8px`, `text-meta` mono. Раскрытие `--duration-base`.
+
+Полосы ролей нейтральные и различаются только яркостью. Цвета severity
+зарезервированы за severity: иначе `assistant` не отличить от `assumption`,
+на который указал инсайт.
 
 **Якорь** (`isAnchor: true`): фон `selected`, левая полоса меняется на `--color-{sev}` инсайта, из которого пришли. Это визуальная нить «инсайт → улика».
 

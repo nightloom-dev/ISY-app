@@ -145,7 +145,7 @@ test("the logbook takes its duration from the sessions, not from the run", () =>
   assert.equal(untitled!.title, "#42");
 });
 
-test("hot spots rank by how often a file comes back, worst severity settling ties", () => {
+test("hot spots rank by severity first, count only inside a band", () => {
   const rows = [
     analysis({
       sessionIds: ["s1"],
@@ -158,24 +158,31 @@ test("hot spots rank by how often a file comes back, worst severity settling tie
     analysis({
       id: "an2",
       sessionIds: ["s2"],
-      signals: [signal("low", "src/auth.ts")],
+      signals: [signal("low", "lib/quota.ts"), signal("low", "lib/quota.ts")],
     }),
   ];
 
   const { items, sessions } = hotSpots(rows);
+  // quota.ts comes back more often, but auth.ts holds a critical.
   assert.equal(items[0]!.path, "src/auth.ts");
-  assert.equal(items[0]!.failures, 3);
-  // Two assumptions against one critical: the count wins, not the rank.
-  assert.equal(items[0]!.dominant, "assumption");
+  assert.equal(items[0]!.failures, 2);
+  assert.equal(items[0]!.dominant, "critical");
+  assert.equal(items[1]!.path, "lib/quota.ts");
+  assert.equal(items[1]!.failures, 3);
   assert.equal(items[1]!.dominant, "friction");
   // "Based on N sessions this week" counts sessions, not analyses.
   assert.equal(sessions, 2);
 
-  // A tie goes to the worse severity.
-  const tied = hotSpots([
-    analysis({ signals: [signal("low", "a.ts"), signal("high", "a.ts")] }),
+  // Same severity: the file that keeps coming back goes first.
+  const sameBand = hotSpots([
+    analysis({
+      signals: [signal("low", "a.ts"), signal("low", "b.ts"), signal("low", "b.ts")],
+    }),
   ]);
-  assert.equal(tied.items[0]!.dominant, "critical");
+  assert.deepEqual(
+    sameBand.items.map((item) => item.path),
+    ["b.ts", "a.ts"],
+  );
 });
 
 test("agentsSeen names every CLI once, and never invents gemini", () => {

@@ -35,9 +35,16 @@ export interface TranscriptMessageProps {
   code?: CodeBlockData
 }
 
+/**
+ * Roles are told apart by how bright the bar is, never by hue: the three
+ * severity colours mean severity and nothing else, so an assistant message can
+ * no longer be mistaken for the assumption an insight anchored on it. The
+ * ladder runs by who the transcript is about — agent, then the person, then the
+ * machinery underneath.
+ */
 const ROLE_BORDER = {
   user: "border-border-strong",
-  assistant: "border-assumption",
+  assistant: "border-fg-faint",
   tool: "border-border-subtle",
 } as const
 
@@ -118,7 +125,8 @@ export function TranscriptMessage({
         isAnchor && "bg-selected"
       )}
     >
-      <p className="eyebrow text-fg-faint">{role}</p>
+      {/* The tool chip already names the call; a "TOOL" eyebrow above it says it twice. */}
+      {role === "tool" ? null : <p className="eyebrow text-fg-faint">{role}</p>}
 
       {role === "tool" ? (
         <Collapsible defaultOpen={defaultOpen} className="flex flex-col gap-1">
