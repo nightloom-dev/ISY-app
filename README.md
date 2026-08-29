@@ -1,195 +1,316 @@
-# ISY (I See Ya)
+<h1 align="center">ISY</h1>
+<p align="center"><b>I See Ya</b></p>
+<p align="center">
+  Reviews <i>how</i> an AI agent worked, not only the diff it left behind.<br>
+  One sticky comment on the pull request, and only when there is something to say.
+</p>
 
-Анализ процесса работы AI-агента по транскриптам, отчёт в pull-request. ТЗ: [`TZ.md`](TZ.md).
+<p align="center">
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#supported-clis">CLIs</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#cli-reference">CLI</a> ·
+  <a href="#development">Development</a> ·
+  <a href="#deployment">Deployment</a>
+</p>
 
-## Поддерживаемые CLI
+---
 
-`isy init` ставит хуки в каждый CLI, который найден на машине, и ни в один из отсутствующих.
+A hook captures the transcript of an agent session, the server matches it against a pull
+request, and a cascade of three stages decides whether anything is worth saying. On a clean
+pull request ISY stays quiet: no comment, no placeholder.
 
-| CLI | Транскрипты | Хуки |
+Original spec: [`TZ.md`](TZ.md). Repository map for AI assistants: [`AGENTS.md`](AGENTS.md).
+
+## How it works
+
+```
+  hook (SessionEnd / post-commit)
+       |
+       v
+  isy upload  ->  POST /api/v1/sessions          transcript stored on disk
+       |
+       v
+  GitHub webhook (pull_request)                  sessions matched by SHA, branch as fallback
+       |
+       v
+  stage 0 . detectors, no model
+  stage 1 . triage, cheap model
+  stage 2 . deep read, strong model
+       |
+       v
+  publication gate  ->  sticky comment  |  silence
+```
+
+| Stage | Lives in | Model | Produces |
+|---|---|---|---|
+| 0. Detectors | client, `isy/stage0` | none | candidates with weights |
+| 1. Triage | server, `stage1.ts` | `ISY_MODEL_TRIAGE` | worth a deep read, likely categories |
+| 2. Deep read | server, `stage2.ts` | `ISY_MODEL_DEEP` | signals with file, line, evidence |
+| Gate | server, `gate.ts` | none | publish or stay silent |
+
+Two shortcuts are built in. Stage 1 is skipped when the stage 0 weights already clear
+`ISY_DEEP_WEIGHT_FLOOR`, and a session that touched no files never enters the analysis at all.
+
+Ten categories: `abandoned_approach`, `unverified_assumption`, `known_gap`,
+`test_modified_to_pass`, `external_dependency`, `unverified_fix`, `error_suppressed`,
+`destructive_command`, `user_correction_ignored`, `stale_context`.
+
+Publication is decided by code, never by the model. The model returns signals, the gate cuts
+them by severity and confidence. An empty list is a normal answer.
+
+## Quick start
+
+The CLI is not published yet, so it is installed from a checkout:
+
+```bash
+git clone https://github.com/nightloom-dev/ISY && cd ISY
+npm install && npm run build -w isy
+npm link -w isy          # puts `isy` on PATH
+
+cd /path/to/your/project
+isy init                 # log in through GitHub, install hooks into every CLI found
+isy check                # token, hooks, queue, all in one place
+```
+
+From then on every finished session is uploaded on its own. When a pull request opens,
+the analysis arrives as a comment.
+
+```bash
+isy notes                # the same findings in the terminal, one prompt per finding
+isy notes | claude -p -  # hand them straight back to an agent
+```
+
+## Supported CLIs
+
+`isy init` installs hooks into every CLI present on the machine and into none of the missing ones.
+
+| CLI | Transcripts | Hooks |
 |---|---|---|
 | Claude Code | `~/.claude/projects/<slug>/*.jsonl` | `~/.claude/settings.json` |
 | Kimi CLI | `~/.kimi/sessions/<md5(cwd)>/context.jsonl` | `~/.kimi/config.toml` |
 | Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `~/.codex/hooks.json` |
 
-Форматы транскриптов разные, всё после парсинга — общее: адаптеры в
-[`backend/client/src/agents/`](backend/client/src/agents/) приводят запись к одной форме, а
-детекторы, редакция и загрузка ничего про конкретный CLI не знают. Что именно теряется на
-каждом адаптере и почему — в [`fixtures/CALIBRATION.md`](fixtures/CALIBRATION.md).
+The transcript formats differ, everything after parsing is shared: adapters in
+[`backend/client/src/agents/`](backend/client/src/agents/) reduce a record to one shape, and
+detectors, redaction and upload know nothing about the specific CLI. What each adapter loses,
+and why, is in [`fixtures/CALIBRATION.md`](fixtures/CALIBRATION.md).
 
-Отдельно про Codex: его payload хука совпадает с payload Claude Code поле в поле, поэтому
-хуки Codex передают `--agent codex` явно. Codex просит подтвердить новый хук при следующем
-запуске — до подтверждения он не выполняется.
+Two notes on Codex. Its hook payload matches the Claude Code payload field for field, so the
+Codex hooks pass `--agent codex` explicitly. Codex also asks you to approve a new hook on the
+next run, and does not execute it before you do.
 
-## Структура
+Alongside the session hooks, `isy init` installs a git `post-commit` hook
+(`npx isy commit --hook || true`) that respects `core.hooksPath`.
+
+## Repository layout
 
 ```
 backend/
-  client/   # CLI `isy`: init, status, upload, logout, analyze
-  server/   # Fastify API, Prisma, Postgres
-frontend/   # Next.js 16 web dashboard (App Router, Tailwind v4, shadcn/ui)
+  client/    npm package `isy`: CLI, hooks, transcript parsers, redaction, stage 0
+  server/    npm package `isy-server`: Fastify API, Prisma, Postgres, queue, cascade
+frontend/    Next.js 16 dashboard (App Router, Tailwind v4, shadcn/ui)
+fixtures/    induced sessions and snapshots that keep stage 0 calibrated
 ```
 
-## Установка
+A directory name is not a package name. `npm run build -w isy` builds the CLI, the server is
+`-w isy-server`. The server imports `isy/parser`, `isy/stage0` and `isy/types` through the
+workspace symlink, which resolves to `backend/client/dist`, so the client always builds first.
 
-```bash
-npm install
-docker compose up -d            # Postgres 16 на localhost:5433
-cp backend/server/.env.example backend/server/.env
-npm run db:generate -w isy-server                # Prisma Client в src/generated (в git не хранится)
-```
+## Configuration
 
-Миграции уже есть в репозитории, создавать заново не нужно. Новая миграция после правки схемы — `npm run db:migrate -w isy-server -- --name <имя>`.
+### Repository: `.isy.yml`
 
-## Настройки репозитория
-
-Файл `.isy.yml` в корне ветки PR. Все поля опциональны, отсутствующий файл — дефолты,
-битый YAML — лог и дефолты (PR не блокируется).
+Read from the root of the pull request branch. Every field is optional, a missing file means
+defaults, and broken YAML means a log line plus defaults (the pull request is never blocked).
 
 ```yaml
-disabled: false            # выключить ISY на репозитории целиком
+disabled: false            # turn ISY off for the whole repository
 
-categories:                # какие категории публиковать; пустой список — молчать обо всём
+categories:                # what may be published; an empty list means stay quiet about everything
   - test_modified_to_pass
   - unverified_fix
   - destructive_command
 
 thresholds:
-  publish_confidence: 0.7  # ниже — комментарий не появляется
-  display_confidence: 0.5  # ниже — сигнал есть в отчёте, но не в комментарии
+  publish_confidence: 0.7  # below this, no comment appears
+  display_confidence: 0.5  # below this, the signal is in the report but not in the comment
   max_signals: 8
 
-ignore_paths:              # сигналы, где все файлы попали под маску, отбрасываются
+ignore_paths:              # a signal is dropped when all of its files match
   - "vendor/**"
   - "**/*.generated.*"
 ```
 
-Категории и пути режутся до платных стадий: выключенная категория не оплачивает триаж
-и не поднимает вес до глубокого разбора.
+Categories and paths are cut before the paid stages: a disabled category does not pay for
+triage and does not raise the weight toward a deep read.
 
-Ключи категорий: `abandoned_approach`, `unverified_assumption`, `known_gap`,
-`test_modified_to_pass`, `external_dependency`, `unverified_fix`, `error_suppressed`,
-`destructive_command`, `user_correction_ignored`, `stale_context`.
+### Account: `isy settings`
 
-## Личные настройки
-
-Поверх `.isy.yml` лежит слой аккаунта: он умеет только сужать. Категорию, которую
-выключил репозиторий, личной настройкой не вернуть; порог можно поднять, но не опустить.
+An account layer sits on top of `.isy.yml` and can only narrow. A category the repository
+turned off cannot be brought back, a threshold can be raised but not lowered.
 
 ```bash
-isy settings                                        # что сейчас стоит
+isy settings                                        # what is set right now
 isy settings set categories test_modified_to_pass,unverified_fix
 isy settings set publish_confidence 0.85
 isy settings set ignore_paths "vendor/**,docs/**"
-isy settings set categories none                    # молчать обо всех категориях
-isy settings unset categories                       # вернуть всё
+isy settings set categories none                    # stay quiet about every category
+isy settings unset categories                       # back to defaults
 ```
 
-Ключи те же, что в `.isy.yml`: `disabled`, `categories`, `publish_confidence`,
-`display_confidence`, `max_signals`, `ignore_paths`. Хранятся на сервере
-(`User.settings`), влияют и на комментарий в PR, и на `isy notes`, и на страницу отчёта.
+Same keys as `.isy.yml`: `disabled`, `categories`, `publish_confidence`, `display_confidence`,
+`max_signals`, `ignore_paths`. They live on the server (`User.settings`) and affect the pull
+request comment, `isy notes` and the report page alike.
 
-Если сессии в PR от нескольких человек, слои складываются в сторону разговорчивости:
-категория скрыта, только если её скрыли все; порог действует, только если его подняли все.
-Иначе чужая тишина глушила бы находку тому, кто о ней не просил.
+When a pull request carries sessions from several people, the layers combine toward talking:
+a category is hidden only if everyone hid it, a threshold applies only if everyone raised it.
+Otherwise one person's silence would mute a finding for someone who never asked for it.
 
-## Заметки в терминале
+## CLI reference
+
+| Command | What it does |
+|---|---|
+| `isy init` | GitHub login, hooks into every CLI found, git `post-commit` hook |
+| `isy status` | Token, account, pending queue |
+| `isy check` | Status plus hook health and unresolved errors, `--ping` also calls the API |
+| `isy health` | What is broken, as evidence rather than a diagnosis, `--fix` writes a work order for a coding agent |
+| `isy upload` | Send the newest session now, `--all` sends the whole queue |
+| `isy commit` | What the `post-commit` hook runs, prints only findings this commit adds |
+| `isy notes` | Findings for the current branch as ready prompts, `--pr <n>` when the branch is gone |
+| `isy settings` | Read and write the account layer |
+| `isy analyze` | Run stage 0 over transcripts or a directory, `--expect` compares against snapshots |
+| `isy logout` | Drop the local token |
+
+Global flags: `--json` for machine output, `--silent` for hook context.
+
+## Development
 
 ```bash
-isy notes                 # заметки по текущей ветке, каждая — готовый промпт для агента
-isy notes --pr 12         # когда ветка уже уехала
-isy notes | claude -p -   # сразу отдать агенту чинить
+npm install
+docker compose up -d                    # Postgres 16 on localhost:5433
+cp backend/server/.env.example backend/server/.env
+npm run db:generate -w isy-server       # Prisma Client into src/generated, not kept in git
 ```
 
-Те же находки, что и в комментарии PR. Чинит новая сессия: промпт самодостаточен —
-файл, строка, что случилось, что сделать.
-
-## Разработка
+Migrations are already in the repository, there is no need to create them again. After a schema
+change: `npm run db:migrate -w isy-server -- --name <name>`.
 
 ```bash
-npm run dev -w isy           # CLI
-npm run dev -w isy-server    # API на http://localhost:3000
-npm run dev -w frontend      # Web на http://localhost:3001 (проксирует /api и /auth в API)
-npm run build                # tsc по всем воркспейсам
-npm run test                 # node:test
+npm run dev -w isy                      # CLI
+npm run dev -w isy-server               # API on http://localhost:3000
+npm run dev -w frontend                 # Web on http://localhost:3001, proxies /api and /auth
+npm run build                           # tsc across all workspaces
+npm run test                            # node:test, no framework
 npm run typecheck
 ```
 
-Калибровка стадии 0:
+Stage 0 calibration:
 
 ```bash
-npm run fixtures            # пересобрать наведённые сессии во всех форматах
-npm run calibrate           # сверка с fixtures/expected
-npm run calibrate:adapters  # Kimi и Codex против Claude на одной и той же работе
-npm run calibrate:corpus    # реальный корпус ~/.claude/projects
+npm run fixtures            # rebuild the induced sessions in every format
+npm run calibrate           # compare against fixtures/expected
+npm run calibrate:update    # accept a deliberate drift, commit it with the code
+npm run calibrate:adapters  # Kimi and Codex against Claude on identical work
+npm run calibrate:corpus    # the real corpus in ~/.claude/projects
 ```
 
-Health check: `curl localhost:3000/healthz` → `{"ok":true}`
-
-Веб-интерфейс требует входа: открыть http://localhost:3001, он редиректит на
-`/auth/github?web=1`, а тот — на GitHub. После возврата кука `isy_token` ставится на
-origin фронтенда (через прокси из `next.config.ts`), и server components ходят в API
-с ней. Выход — `POST /auth/logout`.
-
-## Деплой
-
-Прод: **https://isy-production.up.railway.app** (Railway, база — `postgres.railway.internal` по приватной сети).
-
-Корневой `Dockerfile` собирает только `isy-server` и работает на любом PaaS с поддержкой Docker. Отдельного `railway.json` нет: сервис настроен через дашборд.
-
-Что делает контейнер при старте: `prisma migrate deploy && node dist/index.js`. Отдельная release-команда в PaaS не нужна.
-
-Проверка локально:
+Stage 1 evaluation, deliberately outside `npm test` because it calls the real gateway and costs
+money. Run it after a prompt edit or before moving `ISY_MODEL_TRIAGE`:
 
 ```bash
-docker build -t isy-server . && docker run --rm --network host -e DATABASE_URL=postgresql://postgres:postgres@localhost:5433/isy isy-server
+npm run eval:triage                     # every fixture, 3 runs each
+npm run eval:triage -- --only stale --runs 1
 ```
 
-На стороне PaaS нужно:
+A missed session fails the eval, a needless deep read is only reported: the gate still holds the
+comment back, but nobody ever learns about an analysis that never happened. Answers land in
+`fixtures/triage/` so the next prompt change is a diff rather than a memory.
 
-1. Подключить managed Postgres и прокинуть `DATABASE_URL`.
-2. Заполнить остальные переменные из `backend/server/.env.example`.
-3. Указать healthcheck-путь `/healthz`.
-4. `PUBLIC_BASE_URL` — публичный URL приложения, выданный хостингом. Он же идёт в настройки GitHub App: callback `<PUBLIC_BASE_URL>/auth/github/callback`, webhook `<PUBLIC_BASE_URL>/webhooks/github`.
-5. `PUBLIC_WEB_URL` — публичный URL фронтенда: туда возвращается браузер после входа и
-   туда же редиректит `/r/:analysisId` из комментария в PR. Если фронт и API на одном
-   домене, переменную можно не задавать — по умолчанию берётся `PUBLIC_BASE_URL`.
-   Когда домены разные, в список callback-URL GitHub App нужно добавить второй адрес —
-   `<PUBLIC_WEB_URL>/auth/github/callback`: браузерный вход возвращается через фронтенд,
-   иначе кука сессии ставится на домен API и дашборд её не видит.
+Health check: `curl localhost:3000/healthz` returns `{"ok":true}`.
 
-Для текущего деплоя это:
+The dashboard requires a login. Open http://localhost:3001, it redirects to `/auth/github?web=1`
+and on to GitHub. On the way back the `isy_token` cookie is set on the frontend origin (through
+the proxy in `next.config.ts`) and server components call the API with it. `POST /auth/logout`
+ends the session.
 
-```
-PUBLIC_BASE_URL=https://isy-production.up.railway.app
-```
+## Deployment
 
-`PORT` задаёт PaaS, приложение его читает; слушаем `0.0.0.0`.
+Production: **https://isy-production.up.railway.app** (Railway, database over the private network
+at `postgres.railway.internal`).
 
-`GITHUB_APP_PRIVATE_KEY` — многострочный PEM. Большинство дашбордов ломают переносы строк при вставке, так что ключ кладётся в base64 (`base64 -w0 key.pem`) и декодируется при чтении.
+The root `Dockerfile` builds `isy-server` only and runs on any PaaS that speaks Docker. There is
+no `railway.json`, the service is configured through the dashboard. The container starts with
+`prisma migrate deploy && node dist/index.js`, so no separate release command is needed.
 
-## Prisma
-
-Версия 7: подключение задаётся не в `schema.prisma`, а в [`backend/server/prisma.config.ts`](backend/server/prisma.config.ts); клиент требует драйвер-адаптер (`@prisma/adapter-pg`) и создаётся в [`backend/server/src/db.ts`](backend/server/src/db.ts). Клиент генерируется в `src/generated/prisma` и в git не коммитится — после клона и после правки схемы нужен `db:generate`.
-
-## Промты стадий 1 и 2
-
-Каждый вызов модели пишется файлом на тот же диск, где лежат транскрипты:
-
-```
-$ISY_DATA_DIR/llm/<owner>_<repo>/pr-<номер>/<время>-stage{1,2}-attempt<N>.json
-```
-
-Внутри — `system`, `user` (распакованный JSON запроса), `response` либо `error`, модель, токены,
-стоимость и длительность. Читается прямо на сервере:
+Check it locally:
 
 ```bash
-ls backend/server/data/llm/acme_repo/pr-42/ && cat backend/server/data/llm/acme_repo/pr-42/*-stage2-*.json
+docker build -t isy-server . && docker run --rm --network host \
+  -e DATABASE_URL=postgresql://postgres:postgres@localhost:5433/isy isy-server
 ```
 
-API поверх этих файлов нет — только чтение с диска. Выключается `ISY_LLM_LOG=0`. Ничего их не
-чистит: промт стадии 2 несёт транскрипты целиком, так что за объёмом на томе нужно следить.
+On the PaaS side:
 
-## Окружение
+1. Attach a managed Postgres and pass `DATABASE_URL`.
+2. Fill in the rest of the variables from `backend/server/.env.example`.
+3. Point the healthcheck at `/healthz`.
+4. Set `PUBLIC_BASE_URL` to the public URL of the app. The GitHub App uses the same value:
+   callback `<PUBLIC_BASE_URL>/auth/github/callback`, webhook `<PUBLIC_BASE_URL>/webhooks/github`.
+5. Set `PUBLIC_WEB_URL` to the public URL of the frontend: the browser returns there after login
+   and `/r/:analysisId` from the pull request comment redirects there. With one domain for both,
+   leave it unset and it falls back to `PUBLIC_BASE_URL`. With two domains, add the second
+   callback URL `<PUBLIC_WEB_URL>/auth/github/callback` to the GitHub App, otherwise the session
+   cookie is set on the API domain and the dashboard never sees it.
 
-Переменные — `backend/server/.env` (список в `backend/server/.env.example`). Локальный Postgres в Docker на порту 5433: системный PG на машине занимает 5432.
+`PORT` comes from the PaaS and the app reads it, listening on `0.0.0.0`.
+
+`GITHUB_APP_PRIVATE_KEY` is a multi-line PEM. Most dashboards mangle newlines on paste, so the
+key is stored base64 encoded (`base64 -w0 key.pem`) and decoded on read.
+
+## Environment
+
+Variables live in `backend/server/.env`, the full list is in `backend/server/.env.example`.
+Postgres runs in Docker on port 5433 because the system Postgres usually holds 5432.
+
+| Variable | Meaning |
+|---|---|
+| `DATABASE_URL` | Postgres connection string |
+| `GITHUB_APP_*`, `GITHUB_OAUTH_*` | GitHub App identity, webhook secret, OAuth client |
+| `ISY_LLM_URL` | Gateway, OpenAI compatible protocol, required and without a default |
+| `DEEPSEEK_API_KEY` | Gateway key, the name is historical |
+| `ISY_MODEL_TRIAGE`, `ISY_MODEL_DEEP` | Model ids from the catalogue of that gateway |
+| `ISY_DEEP_MAX_CHARS`, `ISY_DEEP_MAX_DIFF_CHARS` | Input ceilings for stage 2 |
+| `ISY_DATA_DIR` | Local storage for raw material, `S3_*` are empty placeholders for later |
+| `ISY_LLM_LOG` | Dump every model call, `0` turns it off |
+| `ISY_SKIP_STAGE0`, `ISY_SKIP_STAGE1` | Development shortcuts past a stage, `1` skips |
+| `PUBLIC_BASE_URL`, `PUBLIC_WEB_URL` | Public URLs of the API and the dashboard |
+
+### Prisma
+
+Version 7. The connection is set in
+[`backend/server/prisma.config.ts`](backend/server/prisma.config.ts) rather than in
+`schema.prisma`, and the client needs a driver adapter (`@prisma/adapter-pg`), created in
+[`backend/server/src/db.ts`](backend/server/src/db.ts). The generated client lands in
+`src/generated/prisma` and is not committed, so `db:generate` is required after a clone and
+after every schema change.
+
+### Model call logs
+
+Every call to a model is written next to the transcripts:
+
+```
+$ISY_DATA_DIR/llm/<owner>_<repo>/pr-<number>/<time>-stage{1,2}-attempt<n>.json
+```
+
+Inside: `system`, `user` (the request JSON, unpacked), `response` or `error`, plus model, tokens,
+cost and duration. Read them straight off the disk:
+
+```bash
+ls backend/server/data/llm/acme_repo/pr-42/
+cat backend/server/data/llm/acme_repo/pr-42/*-stage2-*.json
+```
+
+There is no API over these files and nothing cleans them up. The stage 2 prompt carries whole
+transcripts, so keep an eye on the volume. Turn it off with `ISY_LLM_LOG=0`.
