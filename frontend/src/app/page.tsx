@@ -1,66 +1,40 @@
-import { redirect } from "next/navigation"
+import type { Metadata } from "next"
 
-import { AutoRefresh } from "@/components/auto-refresh"
-import { TriageView } from "@/components/triage-view"
-import { SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
-import { age } from "@/lib/format"
-import type {
-  ActivePR,
-  HotSpot,
-  LogbookRow,
-  SystemStatusData,
-} from "@/lib/isy"
-import { requestNow } from "@/lib/now"
+import { Artifacts } from "@/components/landing/artifacts"
+import {
+  FinalCta,
+  LandingFooter,
+  LandingNav,
+} from "@/components/landing/chrome"
+import { Gate } from "@/components/landing/gate"
+import { Hero } from "@/components/landing/hero"
+import { Privacy } from "@/components/landing/privacy"
+import { SilenceBand } from "@/components/landing/silence"
+import { Stages } from "@/components/landing/stages"
+import { TheGap } from "@/components/landing/the-gap"
+import { TwoViews } from "@/components/landing/two-views"
 
-/** The first page of the archive; "Load more" fetches the rest by offset. */
-const HISTORY_LIMIT = 100
-
-type Repo = { id: string; name: string; active: number }
-
-async function load() {
-  return Promise.all([
-    api<{ prs: ActivePR[] }>("/api/v1/prs"),
-    api<{ repos: Repo[] }>("/api/v1/repos"),
-    api<{ rows: LogbookRow[]; total: number }>(`/api/v1/history?limit=${HISTORY_LIMIT}`),
-    api<{ items: HotSpot[]; sessions: number }>("/api/v1/hotspots?window=week"),
-    api<SystemStatusData>("/api/v1/system"),
-  ])
+export const metadata: Metadata = {
+  title: "ISY — the diff shows what shipped, not what happened",
+  description:
+    "ISY reads the full CLI-agent session behind a pull request and leaves one comment. Only when there's something to say.",
 }
 
-export default async function TriagePage() {
-  const now = requestNow()
-
-  let data: Awaited<ReturnType<typeof load>>
-  try {
-    data = await load()
-  } catch (error) {
-    if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
-    throw error
-  }
-
-  const [{ prs }, { repos }, history, hotspots, system] = data
-  // HOMEPAGE_SPEC §3 — nothing has ever been analysed, so the archive is hidden.
-  const firstRun = prs.length === 0 && history.total === 0
-
+/** The one responsive page in the app; the product screens live under `(app)`. */
+export default function LandingPage() {
   return (
-    <>
-      <TriageView
-        repos={repos}
-        active={prs}
-        logbook={history.rows}
-        logbookTotal={history.total}
-        hotSpots={hotspots.items}
-        hotSpotSessions={hotspots.sessions}
-        system={{
-          ...system,
-          lastSyncAt: system.lastSyncAt ? age(system.lastSyncAt, now) : "never",
-        }}
-        switcherItems={prs}
-        now={now}
-        firstRun={firstRun}
-      />
-      {/* Realtime is out of scope (HOMEPAGE_SPEC §7); a poll covers pending → ready. */}
-      <AutoRefresh seconds={30} />
-    </>
+    <main className="flex w-full flex-col items-center overflow-x-hidden bg-canvas">
+      <LandingNav />
+      <Hero />
+      <TheGap />
+      <TwoViews />
+      <Artifacts />
+      <SilenceBand />
+      <Stages />
+      <Gate />
+      <Privacy />
+      <FinalCta />
+      <LandingFooter />
+    </main>
   )
 }

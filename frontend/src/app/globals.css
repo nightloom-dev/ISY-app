@@ -155,6 +155,89 @@
   --z-toast: 300;
 
   /* ---------------------------------------------------------------------
+     LANDING — только маркетинговая страница `/`.
+
+     У лендинга своя шкала: продуктовые размеры (11/12/13/20px) на нём
+     нечитаемы, а продуктовые отступы (кратные 4) слишком тесны для
+     полноэкранных секций. Префикс `l-` держит две шкалы врозь, чтобы
+     лендинговый кегль случайно не приехал в дашборд.
+     --------------------------------------------------------------------- */
+  --text-l-code-sm: 11px;
+  --text-l-code-sm--line-height: 1.45;
+  --text-l-meta: 12px;
+  --text-l-meta--line-height: 1.42;
+  --text-l-code: 12px;
+  --text-l-code--line-height: 1.58;
+  --text-l-caption: 13px;
+  --text-l-caption--line-height: 1.54;
+  --text-l-body: 15px;
+  --text-l-body--line-height: 1.67;
+  --text-l-lead: 18px;
+  --text-l-lead--line-height: 1.56;
+  --text-l-lead--letter-spacing: -0.012em;
+  --text-l-h3: 21px;
+  --text-l-h3--line-height: 1.29;
+  --text-l-h3--letter-spacing: -0.016em;
+  --text-l-h2: 30px;
+  --text-l-h2--line-height: 1.2;
+  --text-l-h2--letter-spacing: -0.024em;
+  --text-l-h1: 40px;
+  --text-l-h1--line-height: 1.1;
+  --text-l-h1--letter-spacing: -0.03em;
+  --text-l-stat: 36px;
+  --text-l-stat--line-height: 1.14;
+  --text-l-stat--letter-spacing: -0.028em;
+
+  /* Мобильные ступени. Ниже md шкала не сжимается пропорционально:
+     заголовки падают сильнее текста, иначе H1 съедает первый экран. */
+  --text-l-h1-sm: 24px;
+  --text-l-h1-sm--line-height: 1.17;
+  --text-l-h1-sm--letter-spacing: -0.025em;
+  --text-l-h2-sm: 23px;
+  --text-l-h2-sm--line-height: 1.22;
+  --text-l-h2-sm--letter-spacing: -0.022em;
+  --text-l-stat-sm: 24px;
+  --text-l-stat-sm--line-height: 1.09;
+  --text-l-stat-sm--letter-spacing: -0.025em;
+  --text-l-lead-sm: 16px;
+  --text-l-lead-sm--line-height: 1.56;
+  --text-l-lead-sm--letter-spacing: -0.012em;
+
+  --spacing-l-section: 128px;
+  --spacing-l-section-sm: 64px;
+  --spacing-l-block: 64px;
+  --spacing-l-stack-lg: 32px;
+  --spacing-l-stack: 20px;
+  --spacing-l-stack-sm: 12px;
+  --spacing-l-gutter: 32px;
+  --spacing-l-gutter-sm: 20px;
+  --spacing-l-nav: 56px;
+
+  --container-l: 1200px;
+  --container-l-narrow: 920px;
+  --container-l-hero: 760px;
+  --container-l-prose: 680px;
+
+  --radius-landing: 12px;
+
+  /* ---------------------------------------------------------------------
+     GITHUB — палитра чужого интерфейса.
+
+     Реплика sticky-комментария на лендинге показана в цветах GitHub, а не
+     ISY: смысл кадра в том, что читатель узнаёт свой PR. Эти токены не
+     имеют права появиться нигде, кроме той реплики.
+     --------------------------------------------------------------------- */
+  --color-gh-canvas: #0d1117;
+  --color-gh-subtle: #151b23;
+  --color-gh-btn: #212830;
+  --color-gh-border: #3d444d;
+  --color-gh-border-muted: #262c36;
+  --color-gh-fg: #e6edf3;
+  --color-gh-fg-muted: #9198a1;
+  --color-gh-accent: #4493f8;
+  --color-gh-inline-code: rgba(101, 108, 118, 0.25);
+
+  /* ---------------------------------------------------------------------
      SHADOW — только floating layers (z >= --z-drawer)
      --------------------------------------------------------------------- */
   --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.5);
@@ -184,7 +267,6 @@
   }
 
   body {
-    min-width: var(--layout-min);
     background: var(--color-canvas);
     color: var(--color-fg);
     font-family: var(--font-sans);

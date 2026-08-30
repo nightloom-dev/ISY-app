@@ -42,7 +42,7 @@ export function RailNav({
     return () => window.removeEventListener("hashchange", read)
   }, [])
 
-  const historyActive = pathname === "/" && hash === "#history"
+  const historyActive = pathname === "/dashboard" && hash === "#history"
   const settingsActive = pathname === "/settings"
 
   return (
@@ -51,8 +51,8 @@ export function RailNav({
       className="fixed inset-y-0 left-0 z-[var(--z-rail)] flex w-[var(--layout-rail-global)] flex-col items-center gap-1 border-r border-border-default bg-canvas py-2"
     >
       <Link
-        href="/"
-        aria-label="ISY home"
+        href="/dashboard"
+        aria-label="ISY dashboard"
         className="flex h-12 w-full items-center justify-center"
       >
         <SquareDot className="size-5 text-fg-strong" aria-hidden />
@@ -62,7 +62,7 @@ export function RailNav({
         <TooltipTrigger
           render={
             <Link
-              href="/#history"
+              href="/dashboard#history"
               aria-label="History"
               aria-current={historyActive ? "true" : undefined}
               className="relative flex h-12 w-full items-center justify-center"

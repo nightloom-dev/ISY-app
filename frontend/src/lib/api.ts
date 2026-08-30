@@ -41,9 +41,4 @@ export async function api<T>(path: string): Promise<T> {
   return (await response.json()) as T
 }
 
-/**
- * Where an unauthenticated visitor is sent. It goes through the front-end
- * origin on purpose: the rewrite proxies GitHub's callback back through here,
- * so the session cookie is set for this origin rather than for the API's.
- */
-export const SIGN_IN_PATH = "/auth/github?web=1"
+export { SIGN_IN_PATH } from "./routes"

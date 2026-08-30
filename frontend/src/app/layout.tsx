@@ -2,12 +2,7 @@ import type { Metadata } from "next"
 import { Inter, JetBrains_Mono } from "next/font/google"
 
 import "./globals.css"
-import { RailNav, type WebhookState } from "@/components/rail-nav"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { api } from "@/lib/api"
-import { age } from "@/lib/format"
-import type { SystemStatusData } from "@/lib/isy"
-import { requestNow } from "@/lib/now"
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] })
 const jetbrainsMono = JetBrains_Mono({
@@ -21,34 +16,18 @@ export const metadata: Metadata = {
 }
 
 /**
- * The rail is on every page, including the report — which a signed-out reader
- * can open by link. `pending` is what the dot says when we could not ask.
+ * Root is deliberately thin: the landing at `/` is responsive and has its own
+ * nav, while the product screens live in `(app)` behind the rail and the
+ * desktop min-width.
  */
-async function webhookState(): Promise<{ webhook: WebhookState; lastSyncLabel: string }> {
-  try {
-    const system = await api<SystemStatusData>("/api/v1/system")
-    return {
-      webhook: system.webhook,
-      lastSyncLabel: system.lastSyncAt ? age(system.lastSyncAt, requestNow()) : "never",
-    }
-  } catch {
-    return { webhook: "pending", lastSyncLabel: "unknown" }
-  }
-}
-
-export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const rail = await webhookState()
-
+export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
       className={`${inter.variable} ${jetbrainsMono.variable} h-full`}
     >
       <body className="h-full">
-        <TooltipProvider>
-          <RailNav {...rail} />
-          <div className="h-full pl-[var(--layout-rail-global)]">{children}</div>
-        </TooltipProvider>
+        <TooltipProvider>{children}</TooltipProvider>
       </body>
     </html>
   )
