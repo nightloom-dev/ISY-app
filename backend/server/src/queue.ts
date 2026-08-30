@@ -53,6 +53,24 @@ export function retryDelayMs(attempts: number): number | undefined {
  * Add a partial unique index on the payload if that ever shows up in the logs.
  */
 export async function enqueueAnalyzePr(payload: AnalyzePrPayload): Promise<string> {
+  // Every path that queues an analysis leaves the same trail, so `enqueueForSession`
+  // has something to replay whichever way round the webhook and the upload arrived.
+  await prisma.prState.upsert({
+    where: {
+      repoFullName_prNumber: { repoFullName: payload.repoFullName, prNumber: payload.prNumber },
+    },
+    create: {
+      repoFullName: payload.repoFullName,
+      prNumber: payload.prNumber,
+      // Only an open pull request produces an analysed action (§6.2), so this is
+      // a fact about the event rather than a guess.
+      state: "open",
+      branch: payload.branch,
+      analyzePayload: { ...payload },
+    },
+    update: { state: "open", branch: payload.branch, analyzePayload: { ...payload } },
+  });
+
   const pending = await prisma.job.findFirst({
     where: {
       kind: ANALYZE_PR,
@@ -72,6 +90,37 @@ export async function enqueueAnalyzePr(payload: AnalyzePrPayload): Promise<strin
 
   const job = await prisma.job.create({ data: { kind: ANALYZE_PR, payload: { ...payload } } });
   return job.id;
+}
+
+/**
+ * The analyses a freshly uploaded session unblocks.
+ *
+ * The webhook is only one end of the race. A pull request opened before its
+ * session arrived ran the cascade against nothing, stayed silent by design, and
+ * nothing ever revisited it — a `synchronize` on a later push was the only way
+ * back, and a pull request opened after the last commit never gets one. So the
+ * upload is the second trigger, and the two may arrive in either order.
+ *
+ * Re-running is cheap on purpose: an unchanged stage 0 digest settles as
+ * `reused` without a single model call, and a pull request with no candidates
+ * settles without reading a transcript.
+ */
+export async function enqueueForSession(session: {
+  repoFullName: string;
+  branch: string;
+}): Promise<string[]> {
+  const rows = await prisma.prState.findMany({
+    where: { repoFullName: session.repoFullName, branch: session.branch, state: "open" },
+  });
+
+  const jobIds: string[] = [];
+  for (const row of rows) {
+    // Null on a row a close event created on its own: there is no payload to
+    // replay, and a closed pull request is not waiting for one.
+    const payload = row.analyzePayload as AnalyzePrPayload | null;
+    if (payload) jobIds.push(await enqueueAnalyzePr(payload));
+  }
+  return jobIds;
 }
 
 /** Takes one due job, skipping rows another worker is already holding (§5.2). */

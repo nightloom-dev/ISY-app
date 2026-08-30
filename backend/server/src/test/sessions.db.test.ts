@@ -95,6 +95,11 @@ after(async () => {
   if (!database) return;
   await app.close();
   await prisma.session.deleteMany({ where: { userId } });
+  await prisma.prState.deleteMany({ where: { repoFullName: REPO } });
+  // Scoped to this test's repository: the dev database is shared with real work.
+  await prisma.job.deleteMany({
+    where: { kind: "analyze_pr", payload: { path: ["repoFullName"], equals: REPO } },
+  });
   if (savedDataDir === undefined) delete process.env.ISY_DATA_DIR;
   else process.env.ISY_DATA_DIR = savedDataDir;
 });
@@ -176,7 +181,7 @@ test("stores the commit chronology the client sends", { skip: !database }, async
   assert.deepEqual(row.commits, commits);
 });
 
-test("an upload queues no work of its own", { skip: !database }, async () => {
+test("an upload with no pull request waiting queues nothing", { skip: !database }, async () => {
   const sessionId = `queued-${Date.now()}`;
   const before = await prisma.job.count();
 
@@ -186,7 +191,71 @@ test("an upload queues no work of its own", { skip: !database }, async () => {
   // Stage 0 used to run per upload, which parsed a growing transcript once per
   // commit — more work than the pull request path it was meant to save. It now
   // runs when a pull request first needs it, and is stored for every later push.
+  // An open pull request on the branch is the one thing that does queue work,
+  // and the next test is that case.
   assert.equal(await prisma.job.count(), before);
+});
+
+/** The row the webhook leaves behind for a pull request it could not analyse yet. */
+async function openPr(prNumber: number, branch: string): Promise<void> {
+  await prisma.prState.create({
+    data: {
+      repoFullName: REPO,
+      prNumber,
+      state: "open",
+      branch,
+      analyzePayload: {
+        repoFullName: REPO,
+        prNumber,
+        prHeadSha: sha("a"),
+        installationId: 1,
+        branch,
+        prTitle: "late session",
+        prCreatedAt: "2026-08-20T09:30:00Z",
+      },
+    },
+  });
+}
+
+test("a session uploaded after its pull request opened queues the analysis", {
+  skip: !database,
+}, async () => {
+  const stamp = Date.now();
+  const branch = `late-${stamp}`;
+  const prNumber = 900_000 + (stamp % 1000);
+  const git = { remote: REPO, branch, headSha: sha("a"), recentShas: [] };
+  await openPr(prNumber, branch);
+
+  // The webhook already ran against an empty database and stayed silent. Before
+  // this, only a later push could bring the pull request back, and a pull
+  // request opened after the last commit never gets one.
+  await post(payload(`late-${stamp}`, 15, "2026-08-20T10:00:00Z", { git }));
+
+  const jobs = await prisma.job.findMany({ where: { kind: "analyze_pr", status: "pending" } });
+  const mine = jobs.filter(
+    (job) => (job.payload as { prNumber?: number } | null)?.prNumber === prNumber,
+  );
+  assert.equal(mine.length, 1);
+});
+
+test("a closed pull request is not woken by a session upload", { skip: !database }, async () => {
+  const stamp = Date.now() + 1;
+  const branch = `closed-${stamp}`;
+  const prNumber = 910_000 + (stamp % 1000);
+  const git = { remote: REPO, branch, headSha: sha("a"), recentShas: [] };
+  await openPr(prNumber, branch);
+  await prisma.prState.update({
+    where: { repoFullName_prNumber: { repoFullName: REPO, prNumber } },
+    data: { state: "merged" },
+  });
+
+  await post(payload(`closed-${stamp}`, 15, "2026-08-20T10:00:00Z", { git }));
+
+  const jobs = await prisma.job.findMany({ where: { kind: "analyze_pr" } });
+  assert.equal(
+    jobs.some((job) => (job.payload as { prNumber?: number } | null)?.prNumber === prNumber),
+    false,
+  );
 });
 
 test("a newer version wins on time, and size only settles a tie", () => {

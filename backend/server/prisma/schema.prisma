@@ -105,10 +105,17 @@ model PrState {
   prNumber     Int
   /// "open" | "closed" | "merged": GitHub reports a merge as a close plus a flag.
   state        String
+  /// Head branch, so an uploaded session can find the pull requests it belongs to.
+  branch       String?
+  /// The last `AnalyzePrPayload` the webhook carried, kept so a session that
+  /// arrives after the pull request opened can queue the analysis the webhook
+  /// found nothing to do (§6.3). Null on rows a close event created alone.
+  analyzePayload Json?
   updatedAt    DateTime @updatedAt
 
   /// No surrogate id: a pull request already is the key, and every read is by it.
   @@id([repoFullName, prNumber])
+  @@index([repoFullName, branch])
 }
 
 model Job {

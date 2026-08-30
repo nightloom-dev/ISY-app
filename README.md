@@ -26,22 +26,26 @@ Original spec: [`TZ.md`](TZ.md). Repository map for AI assistants: [`AGENTS.md`]
 ## How it works
 
 ```
-  hook (SessionEnd / post-commit)
-       |
-       v
-  isy upload  ->  POST /api/v1/sessions          transcript stored on disk
-       |
-       v
-  GitHub webhook (pull_request)                  sessions matched by SHA, branch as fallback
-       |
-       v
-  stage 0 . detectors, no model
-  stage 1 . triage, cheap model
-  stage 2 . deep read, strong model
-       |
-       v
-  publication gate  ->  sticky comment  |  silence
+  hook (SessionEnd / post-commit)                GitHub webhook (pull_request)
+  isy upload -> POST /api/v1/sessions            opened, synchronize, reopened
+       |                                                |
+       +----------------> analysis queued <-------------+
+                                 |
+                                 v
+                  sessions matched by SHA, branch as fallback
+                                 |
+                                 v
+                  stage 0 . detectors, no model
+                  stage 1 . triage, cheap model
+                  stage 2 . deep read, strong model
+                                 |
+                                 v
+                  publication gate -> sticky comment | silence
 ```
+
+Both ends queue the same job, so the order they arrive in does not matter. A pull request
+opened before its session was uploaded matches nothing and stays quiet, and the upload that
+lands a minute later queues the run that the webhook had no material for.
 
 | Stage | Lives in | Model | Produces |
 |---|---|---|---|
@@ -50,8 +54,9 @@ Original spec: [`TZ.md`](TZ.md). Repository map for AI assistants: [`AGENTS.md`]
 | 2. Deep read | server, `stage2.ts` | `ISY_MODEL_DEEP` | signals with file, line, evidence |
 | Gate | server, `gate.ts` | none | publish or stay silent |
 
-Two shortcuts are built in. Stage 1 is skipped when the stage 0 weights already clear
-`ISY_DEEP_WEIGHT_FLOOR`, and a session that touched no files never enters the analysis at all.
+Three shortcuts keep a re-run cheap. Stage 1 is skipped when the stage 0 weights already clear
+`ISY_DEEP_WEIGHT_FLOOR`. A session that touched no files never enters the analysis at all. And a
+pull request whose stage 0 digest has not moved settles as `reused`, without a single model call.
 
 Ten categories: `abandoned_approach`, `unverified_assumption`, `known_gap`,
 `test_modified_to_pass`, `external_dependency`, `unverified_fix`, `error_suppressed`,
