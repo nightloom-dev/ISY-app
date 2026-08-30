@@ -197,3 +197,48 @@ export async function fetchRepoConfig(
 ): Promise<RepoConfig> {
   return (await fetchRepoConfigFile(octokit, repoFullName, ref, log)).config;
 }
+
+export interface CodeMatch {
+  /** Repository-relative path of the file the match is in. */
+  path: string;
+  /** The lines around the match, as the search returned them. */
+  fragment: string;
+}
+
+/**
+ * Where a symbol is used across the repository, as snippets rather than files.
+ *
+ * The `text-match` media type is the whole reason this is affordable: it answers
+ * with the lines around each hit, so a call site costs a few hundred characters
+ * instead of a whole file. Without it this would be the naive "fetch everything
+ * related" that `context.ts` exists to avoid.
+ *
+ * Two limits the caller has to live with, neither worth working around: the
+ * index covers the default branch only, so this is the repository as it stood
+ * before the pull request, and code search is rate limited far below the rest of
+ * the API. Both are why the result is advisory.
+ */
+export async function searchCode(
+  octokit: Octokit,
+  repoFullName: string,
+  symbol: string,
+  perPage: number,
+): Promise<CodeMatch[]> {
+  const response = await octokit.rest.search.code({
+    q: `${symbol} repo:${repoFullName}`,
+    per_page: perPage,
+    headers: { accept: "application/vnd.github.text-match+json" },
+  });
+
+  const matches: CodeMatch[] = [];
+  for (const item of response.data.items) {
+    // Present only with the media type above, and not in the published types.
+    const fragments = (item as { text_matches?: { fragment?: unknown }[] }).text_matches ?? [];
+    for (const match of fragments) {
+      if (typeof match.fragment === "string") {
+        matches.push({ path: item.path, fragment: match.fragment });
+      }
+    }
+  }
+  return matches;
+}

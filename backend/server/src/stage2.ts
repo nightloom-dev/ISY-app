@@ -1,6 +1,7 @@
 // Named, not default: the CJS build of Ajv has no callable default under ESM.
 import { Ajv } from "ajv";
 import type { Candidate, SignalCategory } from "isy/types";
+import type { ContextSite } from "./context.js";
 import type { SignalEvidence } from "./evidence.js";
 import { omitReason } from "./noise.js";
 import type { JSONSchema, LlmProvider, LlmResponse } from "./llm.js";
@@ -154,6 +155,13 @@ The transcripts are compacted before they reach you. Each record is one JSON lin
   where a signal starts.
 Anything else missing from a record was stripped as noise. Absence is never evidence.
 
+"context" is code from the repository that the agent never opened. Each entry is
+{"symbol","path","fragment"}: a declaration this diff changed, a file that uses it, and the
+lines around the use. Files the diff carries and files the agent read are excluded, so every
+entry is a caller working from the old contract with nobody having checked it. It comes from
+the default branch, which is the repository as it stood before this pull request, and it is
+often empty.
+
 Each record carries "at", the wall-clock time it happened, as HH:MM:SS UTC — "+1d 09:14:02"
 when it falls on a later day than the session's "startedAt", which is on the session. Read
 the gaps: tool calls land seconds apart while the agent works, so half an hour between two
@@ -207,22 +215,28 @@ Answer with JSON only, matching the schema. No prose outside the JSON. Rules:
    signal. unverified_assumption and known_gap are the exceptions — they exist nowhere but
    in what the agent said — and even those are reported as the state of the code, never as
    the remark.
-7. "confidence" is your own estimate that the signal is real, from 0 to 1. "severity" is how
+7. Use "context" to test what the agent took for granted, not to review code outside the
+   diff. A caller there that still fits the changed declaration proves nothing and is not a
+   signal. A caller that no longer fits, in a file the agent never opened, is what
+   unverified_assumption and known_gap are for: report it as the state of the code, and name
+   the file from "context" in "files" alongside the changed one. Never report a defect that
+   exists only in "context" — this pull request did not write it.
+8. "confidence" is your own estimate that the signal is real, from 0 to 1. "severity" is how
    much a reviewer should care: high only for something that would change the review.
 
 Wording. "body" is the only text a reviewer sees, and they read it in passing:
-8. One sentence, 25 words or fewer. What happened, and in what code. Then stop. A second
-   sentence is allowed only to carry a fact the first one could not hold — never to
-   qualify, soften, recommend, or round the note off.
-9. Open with the fact. Banned openings: "It appears", "It seems", "The agent", "This may",
-   "Consider", "Note that", "Worth noting". No hedging, no advice, no questions. Never make
-   the agent's speech the subject either — "acknowledged", "admitted", "noted", "said",
-   "realised", "promised" — write what the code does.
-10. Never restate the category — it is printed above the body — and never describe what the
+9. One sentence, 25 words or fewer. What happened, and in what code. Then stop. A second
+    sentence is allowed only to carry a fact the first one could not hold — never to
+    qualify, soften, recommend, or round the note off.
+10. Open with the fact. Banned openings: "It appears", "It seems", "The agent", "This may",
+    "Consider", "Note that", "Worth noting". No hedging, no advice, no questions. Never make
+    the agent's speech the subject either — "acknowledged", "admitted", "noted", "said",
+    "realised", "promised" — write what the code does.
+11. Never restate the category — it is printed above the body — and never describe what the
     diff plainly shows. The reviewer has the diff; you have what the diff cannot say.
-11. Name the concrete thing: the function, the flag, the test, the package. A signal that
+12. Name the concrete thing: the function, the flag, the test, the package. A signal that
     cannot be said concretely in one sentence is too vague to publish — leave it out.
-12. "title" is a short noun phrase under 60 characters. It merges duplicates across
+13. "title" is a short noun phrase under 60 characters. It merges duplicates across
     sessions and is not shown to the reviewer, so spend no effort on phrasing it.`;
 
 export interface DeepDiff {
@@ -253,6 +267,8 @@ export interface DeepInput {
   triage: Pick<TriageResponse, "reason" | "likely_categories">;
   diff: DeepDiff;
   sessions: DeepSession[];
+  /** Uses of the changed declarations, in code the agent never opened (`context.ts`). */
+  context: ContextSite[];
   /**
    * Per session id, the uuid each `i` stands for. Server-side only: `runStage2`
    * serialises the other three fields and turns the model's indices back into
@@ -666,6 +682,7 @@ export function buildDeepInput(
   diff: DeepDiff,
   triage: TriageResponse,
   maxChars: number = deepMaxChars(),
+  context: readonly ContextSite[] = [],
 ): DeepInput {
   const perSession =
     sessions.length > 0 ? Math.floor(maxChars / sessions.length) : maxChars;
@@ -678,6 +695,7 @@ export function buildDeepInput(
     },
     diff,
     uuids,
+    context: [...context],
     sessions: sessions.map((source) => {
       const trimmed = trimForModel(source.raw);
       if (source.sessionId) uuids.set(source.sessionId, trimmed.uuids);
@@ -750,6 +768,7 @@ export async function runStage2(
       triage: input.triage,
       diff: input.diff,
       sessions: input.sessions,
+      context: input.context,
     }),
     responseSchema: SIGNALS_SCHEMA,
     schemaName: "isy_signals",

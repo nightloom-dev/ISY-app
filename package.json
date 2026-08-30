@@ -16,7 +16,8 @@
     "calibrate:adapters": "node fixtures/compare.mjs",
     "calibrate:update": "tsx backend/client/src/index.ts analyze fixtures/induced --expect fixtures/expected --update",
     "calibrate:corpus": "tsx backend/client/src/index.ts analyze \"$HOME/.claude/projects\"",
-    "eval:triage": "npm run eval:triage -w isy-server --"
+    "eval:triage": "npm run eval:triage -w isy-server --",
+    "measure:stage2": "npm run measure:stage2 -w isy-server --"
   },
   "allowScripts": {
     "esbuild@0.28.2": true

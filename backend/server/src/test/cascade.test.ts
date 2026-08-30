@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { deepWeightFloor, runCascade, stageSkipped } from "../cascade.js";
-import type { LlmProvider, LlmResponse } from "../llm.js";
+import type { LlmProvider, LlmRequest, LlmResponse } from "../llm.js";
 
 const log = { info() {}, warn() {}, error() {} } as never;
 
@@ -550,4 +550,53 @@ test("an assumption may rest on a message, because it lives nowhere else", async
   );
 
   assert.equal(result.signalsAll.length, 1);
+});
+
+test("the call sites the agent never opened reach stage 2", async () => {
+  const sessions = [await sessionRow("s10", transcriptWithCandidate())];
+  const requests: LlmRequest[] = [];
+
+  const result = await runCascade(
+    sessions,
+    {
+      async complete(request) {
+        requests.push(request);
+        const json = requests.length === 1 ? APPROVING_TRIAGE : { signals: [signal()] };
+        return { json, tokensIn: 10, tokensOut: 5, costUsd: 0 };
+      },
+    },
+    log,
+    diffFetcher({ count: 0 }),
+    undefined,
+    async () => [
+      { symbol: "chargeCustomer", path: "src/never-opened.ts", fragment: "chargeCustomer(total)" },
+    ],
+  );
+
+  assert.equal(result.stage, "pro");
+  const sent = JSON.parse(requests.at(-1)?.user ?? "{}");
+  assert.deepEqual(sent.context, [
+    { symbol: "chargeCustomer", path: "src/never-opened.ts", fragment: "chargeCustomer(total)" },
+  ]);
+});
+
+test("a failed call site lookup costs the analysis nothing", async () => {
+  const sessions = [await sessionRow("s11", transcriptWithCandidate())];
+  const calls = { count: 0 };
+
+  // The search API is rate limited well below the rest of GitHub, so this is the
+  // ordinary case rather than the exceptional one.
+  const result = await runCascade(
+    sessions,
+    provider([APPROVING_TRIAGE, { signals: [signal()] }], calls),
+    log,
+    diffFetcher({ count: 0 }),
+    undefined,
+    async () => {
+      throw new Error("API rate limit exceeded for installation");
+    },
+  );
+
+  assert.equal(result.stage, "pro");
+  assert.equal(result.signals.length, 1);
 });

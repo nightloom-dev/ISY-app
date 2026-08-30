@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Octokit } from "@octokit/rest";
 import { CascadeError, prCandidateDigest, runCascade } from "./cascade.js";
 import type { CascadeResult, SessionDigest } from "./cascade.js";
+import { collectContext } from "./context.js";
 import { prisma } from "./db.js";
 import type { Prisma } from "./generated/prisma/client.js";
 import type { Candidate } from "isy/types";
@@ -562,7 +563,9 @@ async function analyzePr(
       attempt: attempts,
       log,
     });
-    const result = await runCascade(sessions, provider, log, fetchDiff, config);
+    const result = await runCascade(sessions, provider, log, fetchDiff, config, (diff, parsed) =>
+      collectContext(octokit, payload.repoFullName, diff, parsed, log),
+    );
     await storeDigests(result.digests);
 
     await settle(
