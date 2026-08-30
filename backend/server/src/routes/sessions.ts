@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
+import { enqueueForSession } from "../queue.js";
 import { parseUserSettings, serializeUserSettings } from "../repo-config.js";
 import { deleteTranscript, storeTranscript } from "../storage.js";
 import { authenticate } from "../auth.js";
@@ -236,6 +237,25 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
         { sessionId: session.id, repo: session.repoFullName, bytes: raw.length },
         existing ? "replaced session" : "stored session",
       );
+
+      // The other end of the ordering race (§6.3). A pull request opened before
+      // this session arrived matched nothing and stayed silent; now that the
+      // session exists, queue the run the webhook had no material for.
+      //
+      // Guarded rather than awaited into the response: the session is already
+      // stored, and a queueing failure must not turn a successful upload into an
+      // error the client spends its retries on.
+      try {
+        const jobIds = await enqueueForSession(session);
+        if (jobIds.length > 0) {
+          request.log.info({ sessionId: session.id, jobIds }, "queued analyze_pr for this session");
+        }
+      } catch (error) {
+        request.log.error(
+          { err: error, sessionId: session.id },
+          "could not queue an analysis for the uploaded session",
+        );
+      }
 
       return reply
         .code(existing ? 200 : 201)
