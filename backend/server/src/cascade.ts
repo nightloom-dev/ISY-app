@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import { parseLines } from "isy/parser";
 import { runStage0 } from "isy/stage0";
-import type { Candidate } from "isy/types";
+import type { Candidate, ParsedSession } from "isy/types";
 import type { Session } from "./generated/prisma/client.js";
 import { buildEvidence } from "./evidence.js";
 import { applyGate } from "./gate.js";
@@ -12,6 +12,7 @@ import type { LlmProvider } from "./llm.js";
 import { readTranscript } from "./storage.js";
 import { buildTriageInput, runStage1 } from "./stage1.js";
 import type { Stage0Session, TriageResponse } from "./stage1.js";
+import type { ContextSite } from "./context.js";
 import { buildDeepInput, runStage2 } from "./stage2.js";
 import type { DeepDiff, Signal } from "./stage2.js";
 
@@ -209,7 +210,9 @@ async function load(
  *
  * `fetchDiff` is a thunk, not a value: stage 2 is its only consumer, so a pull
  * request that goes silent at stage 0 or 1 costs no GitHub call and cannot fail
- * the job on a transient API error.
+ * the job on a transient API error. `fetchContext` is the same bargain one level
+ * further out, and additionally advisory: it is the only input stage 2 can lose
+ * and still be worth running, so its failure is swallowed rather than raised.
  */
 export async function runCascade(
   sessions: readonly Session[],
@@ -217,6 +220,10 @@ export async function runCascade(
   log: FastifyBaseLogger,
   fetchDiff: () => Promise<DeepDiff>,
   config: RepoConfig = DEFAULT_CONFIG,
+  fetchContext: (
+    diff: string,
+    sessions: readonly ParsedSession[],
+  ) => Promise<ContextSite[]> = async () => [],
 ): Promise<CascadeResult> {
   const startedAt = Date.now();
   const silent = (stage: CascadeStage, rest: Partial<CascadeResult> = {}): CascadeResult => ({
@@ -325,14 +332,30 @@ export async function runCascade(
 
   let deep;
   try {
+    const diff = await fetchDiff();
+
+    // Advisory input, so its own try: a rate-limited search must not cost the
+    // analysis a stage 2 the diff and the transcripts alone can still carry.
+    let context: ContextSite[] = [];
+    try {
+      context = await fetchContext(
+        diff.text,
+        parsed.map(({ session }) => session),
+      );
+    } catch (cause) {
+      log.info({ err: cause }, "call site context unavailable, analysing without it");
+    }
+
     const deepInput = buildDeepInput(
       parsed.map(({ session, stage0, raw }) => ({
         sessionId: session.sessionId,
         raw,
         candidates: stage0.candidates,
       })),
-      await fetchDiff(),
+      diff,
       triage.triage,
+      undefined,
+      context,
     );
     deep = await runStage2(deepInput, provider);
   } catch (cause) {

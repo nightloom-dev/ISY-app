@@ -54,6 +54,11 @@ lands a minute later queues the run that the webhook had no material for.
 | 2. Deep read | server, `stage2.ts` | `ISY_MODEL_DEEP` | signals with file, line, evidence |
 | Gate | server, `gate.ts` | none | publish or stay silent |
 
+Stage 2 also gets a small block of code from outside the diff: the call sites of the
+declarations this pull request changed, in files the agent never opened. The transcript is
+what makes that selection possible, because it records what the agent already read, so the
+block stays at a few thousand characters instead of pulling in every related file.
+
 Three shortcuts keep a re-run cheap. Stage 1 is skipped when the stage 0 weights already clear
 `ISY_DEEP_WEIGHT_FLOOR`. A session that touched no files never enters the analysis at all. And a
 pull request whose stage 0 digest has not moved settles as `reused`, without a single model call.
@@ -289,6 +294,7 @@ Postgres runs in Docker on port 5433 because the system Postgres usually holds 5
 | `ISY_DEEP_MAX_CHARS`, `ISY_DEEP_MAX_DIFF_CHARS` | Input ceilings for stage 2 |
 | `ISY_DATA_DIR` | Local storage for raw material, `S3_*` are empty placeholders for later |
 | `ISY_LLM_LOG` | Dump every model call, `0` turns it off |
+| `ISY_CONTEXT` | Look up call sites of the changed code the agent never opened, `0` turns it off |
 | `ISY_SKIP_STAGE0`, `ISY_SKIP_STAGE1` | Development shortcuts past a stage, `1` skips |
 | `PUBLIC_BASE_URL`, `PUBLIC_WEB_URL` | Public URLs of the API and the dashboard |
 
