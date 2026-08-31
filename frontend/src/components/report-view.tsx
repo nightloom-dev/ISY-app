@@ -20,7 +20,7 @@ type Selection =
 export interface ReportViewProps {
   pr: { title: string; repo: string; number: number; url: string }
   breadcrumbRepo: string
-  friction: { score: number; iterations: number; durationSec: number; tokens?: number }
+  friction: { score: number; iterations: number; durationSec: number }
   sessions: ReportSession[]
   transcript: TranscriptMessageData[]
   switcherItems: PRSummary[]

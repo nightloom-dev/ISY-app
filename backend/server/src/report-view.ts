@@ -993,7 +993,7 @@ export function buildReportView(source: ReportSource): ReportViewData {
   // whose sessions sat open overnight did not take fourteen hours of work.
   const durationSec = sessions.reduce((total, session) => total + session.durationSec, 0);
   const iterations = ordered.reduce(
-    (total, session) => total + (session.parsed?.meta.editToolUses ?? 0),
+    (total, session) => total + (session.parsed?.toolUses.length ?? 0),
     0,
   );
 

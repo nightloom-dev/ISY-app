@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { age, compactDuration, duration, plural, relTime, tokens } from "./format"
+import { age, compactDuration, duration, plural, relTime } from "./format"
 
 test("relTime switches format at one hour", () => {
   assert.equal(relTime(0), "+00:00")
@@ -15,11 +15,6 @@ test("durations render in their own column formats", () => {
   assert.equal(duration(252), "4m 12s")
   assert.equal(compactDuration(252), "4m12s")
   assert.equal(compactDuration(663), "11m03s")
-})
-
-test("tokens compact to k", () => {
-  assert.equal(tokens(128_000), "128k")
-  assert.equal(tokens(940), "940")
 })
 
 test("age buckets", () => {

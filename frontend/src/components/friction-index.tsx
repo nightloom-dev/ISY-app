@@ -1,12 +1,11 @@
 import { cn } from "@/lib/utils"
-import { duration, tokens as fmtTokens } from "@/lib/format"
+import { duration } from "@/lib/format"
 import { THRESHOLD_CLASS, THRESHOLD_LABEL, thresholdOf } from "@/lib/isy"
 
 export interface FrictionIndexProps {
   score: number
   iterations: number
   durationSec: number
-  tokens?: number
 }
 
 const SEGMENTS = 5
@@ -19,7 +18,6 @@ export function FrictionIndex({
   score,
   iterations,
   durationSec,
-  tokens,
 }: FrictionIndexProps) {
   const threshold = thresholdOf(score)
   const filled = Math.ceil(score / 2)
@@ -28,7 +26,6 @@ export function FrictionIndex({
     `Iterations ${iterations}`,
     `Time ${duration(durationSec)}`,
   ]
-  if (tokens !== undefined) stats.push(`Tokens ${fmtTokens(tokens)}`)
 
   return (
     <section className="flex flex-col gap-3">

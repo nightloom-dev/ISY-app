@@ -28,13 +28,6 @@ export function compactDuration(sec: number): string {
   return `${Math.floor(total / 60)}m${String(total % 60).padStart(2, "0")}s`
 }
 
-/** `128k` — Friction Index token count. */
-export function tokens(n: number): string {
-  if (n < 1000) return String(n)
-  if (n < 1_000_000) return `${Math.round(n / 1000)}k`
-  return `${(n / 1_000_000).toFixed(1)}m`
-}
-
 /** `now` / `12m` / `2h` / `3d` / `2w` — card and switcher age. */
 export function age(iso: string, now: number): string {
   const sec = Math.max(0, (now - new Date(iso).getTime()) / 1000)

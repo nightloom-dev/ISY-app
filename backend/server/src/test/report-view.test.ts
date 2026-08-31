@@ -356,6 +356,7 @@ test("an insight lands on the transcript message its anchor points at", () => {
   assert.equal(report.pr.url, "https://github.com/acme/api/pull/42");
   assert.equal(report.breadcrumbRepo, "api");
   assert.equal(report.friction.durationSec, 44);
+  assert.equal(report.friction.iterations, 6);
   assert.equal(report.friction.tokens, 12_000);
 
   const section = report.sessions[0]!;

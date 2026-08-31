@@ -328,7 +328,7 @@ export type ReportViewData = {
   analysisId: string
   pr: { title: string; repo: string; number: number; url: string }
   breadcrumbRepo: string
-  friction: { score: number; iterations: number; durationSec: number; tokens: number }
+  friction: { score: number; iterations: number; durationSec: number }
   sessions: ReportSession[]
   transcript: TranscriptMessageData[]
 }
