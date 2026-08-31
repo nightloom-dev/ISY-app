@@ -979,3 +979,47 @@ test("a read that failed shows its error rather than pretending to be code", () 
   assert.equal(message?.failed, true);
   assert.equal(message?.content, "ENOENT: no such file");
 });
+
+test("the row budget is spent on rows, and every session keeps its share", () => {
+  // One turn per second: a user turn stands alone, so each is its own row.
+  const turns = (prefix: string, count: number, from: number): string[] =>
+    Array.from({ length: count }, (_, n) =>
+      user(`${prefix}${n}`, from + n, `Turn ${n}.`),
+    );
+
+  const long = turns("l", 2_100, 0);
+  const tail = turns("t", 3, 10_000);
+
+  const report = buildReportView({
+    analysisId: "an2",
+    repoFullName: "acme/api",
+    prNumber: 7,
+    prTitle: "Long run",
+    signals: [],
+    tokens: 0,
+    sessions: [
+      {
+        id: "s1",
+        claudeSessionId: "sess-1",
+        agent: "claude",
+        startedAt: new Date(START),
+        endedAt: new Date(Date.parse(START) + 2_100_000),
+        parsed: parseLines(long),
+      },
+      {
+        id: "s2",
+        claudeSessionId: "sess-2",
+        agent: "claude",
+        startedAt: new Date(Date.parse(START) + 10_000_000),
+        endedAt: new Date(Date.parse(START) + 10_003_000),
+        parsed: parseLines(tail),
+      },
+    ],
+  });
+
+  const [first, second] = report.sessions;
+  // The first session cannot eat the page: the second is owed half of it.
+  assert.equal(first!.items.length, 1_000);
+  // What the tail session actually has, not what the budget had left over.
+  assert.equal(second!.items.length, 3);
+});

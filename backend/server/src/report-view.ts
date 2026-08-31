@@ -246,8 +246,13 @@ function targetOf(use: ToolUse): string | undefined {
   }
   return undefined;
 }
-/** Beyond this the page stops being a page. Trailing nodes are cut, not sampled. */
-const MAX_NODES = 2000;
+/**
+ * Beyond this the page stops being a page. Rows, not nodes: a run of forty
+ * calls is one row and the reasoning it swallowed is none, so a budget spent
+ * before `groupNodes` charged the page for what it never renders — and the
+ * sections past the cut came out empty while the page was nowhere near full.
+ */
+const MAX_ROWS = 2000;
 const MAX_CONTENT = 4000;
 /** COMPONENTS §I — three lines either side of a change, as `git diff` shows. */
 const DIFF_CONTEXT = 3;
@@ -908,9 +913,12 @@ export function buildReportView(source: ReportSource): ReportViewData {
     };
   });
 
-  // `MAX_NODES` is the page's budget, not each section's: five sessions must not
-  // buy five times the rows. Spent in order, so it is the tail that is cut.
-  let budget = MAX_NODES;
+  // The page's budget, not each section's: five sessions must not buy five
+  // times the rows. Spent in order, so it is the tail that is cut — but every
+  // section keeps `floor` of it, because a section showing its notes over an
+  // empty rail reads as a broken clock rather than as a page that ran out.
+  let budget = MAX_ROWS;
+  const floor = Math.floor(MAX_ROWS / Math.max(1, ordered.length));
   const sessions: ReportSession[] = ordered.map((session, index) => {
     const ends = new Map<string, number>();
     const nodes = session.parsed
@@ -938,13 +946,19 @@ export function buildReportView(source: ReportSource): ReportViewData {
     // not truncated, so an anchor past the cut still has a real time and has to
     // sort after the nodes above it rather than at the top of the section.
     const timeOf = new Map(nodes.map((node) => [node.id, node.t]));
-    const shown = nodes.slice(0, budget);
-    budget -= shown.length;
+
+    // Grouped first, then cut: the budget counts the rows the reader gets, and
+    // the sections below still need theirs, so this one spends everything the
+    // floor does not owe them.
+    const rows = groupNodes(nodes, pausedIds);
+    const owed = floor * (ordered.length - index - 1);
+    const shown = rows.slice(0, Math.max(floor, budget - owed));
+    budget = Math.max(0, budget - shown.length);
 
     // Insights sit in the section at the moment they are about, so the reader
     // sees the finding next to the work that produced it.
     const sorted: FeedItem[] = [
-      ...groupNodes(shown, pausedIds),
+      ...shown,
       ...signals
         .filter((signal) => signal.session === index)
         .map((signal): FeedItem => ({
