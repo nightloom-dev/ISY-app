@@ -3,8 +3,8 @@ import { structuredPatch } from "diff";
 import type { ContentBlock, ParsedSession, ToolUse, TranscriptRecord } from "isy/types";
 import { EDIT_TOOLS } from "isy/parser";
 import { detailOf } from "./evidence.js";
-import { uiSeverity } from "./serialize.js";
-import type { UiSeverity } from "./serialize.js";
+import { uiAgent, uiSeverity } from "./serialize.js";
+import type { UiAgent, UiSeverity } from "./serialize.js";
 import type { Signal } from "./stage2.js";
 
 /**
@@ -101,14 +101,36 @@ export interface FrictionIndex {
   tokens: number;
 }
 
+/**
+ * One section of the report: a session, with its own clock.
+ *
+ * Several sessions can feed one pull request (§6.3), and laying them end to end
+ * on a single scale made a day-long pause read as one prolonged run. Each
+ * section restarts at `+00:00` and says whose work it is.
+ */
+export interface ReportSession {
+  /** The agent's own session id — what the drawer prints above the transcript. */
+  id: string;
+  /** 1-based, in start order: `Session 2`. */
+  index: number;
+  /** ISO of the first node. The header prints the date: sessions can be days apart. */
+  startedAt: string;
+  /** Session wall clock, from the upload's own timestamps. */
+  durationSec: number;
+  /** `t` of the last node, so the closing row can say when the work stopped. */
+  endedAtSec: number;
+  agent: UiAgent;
+  /** Read off the transcript, not the database. Absent when it records none. */
+  model?: string;
+  items: FeedItem[];
+}
+
 export interface ReportViewData {
   analysisId: string;
-  sessionId: string;
-  startedAt: string;
   pr: { title: string; repo: string; number: number; url: string };
   breadcrumbRepo: string;
   friction: FrictionIndex;
-  feed: FeedItem[];
+  sessions: ReportSession[];
   transcript: TranscriptMessageData[];
 }
 
@@ -690,7 +712,28 @@ export interface ReportSource {
   prTitle: string | null;
   signals: readonly Signal[];
   tokens: number;
-  sessions: readonly { id: string; startedAt: Date; endedAt: Date; parsed: ParsedSession }[];
+  sessions: readonly {
+    id: string;
+    claudeSessionId: string;
+    agent: string | null;
+    startedAt: Date;
+    endedAt: Date;
+    /** Absent when the transcript could not be read: the section stays, empty. */
+    parsed?: ParsedSession;
+  }[];
+}
+
+/**
+ * Which model wrote the session, as the transcript recorded it. There is no
+ * column for this and no need for one — the records carry it, and a report is
+ * the only place that asks.
+ */
+function modelOf(session: ParsedSession): string | undefined {
+  for (const record of session.records) {
+    const model = record.message?.model;
+    if (typeof model === "string" && model.length > 0) return model;
+  }
+  return undefined;
 }
 
 /**
@@ -702,36 +745,27 @@ export interface ReportSource {
  * upload.
  */
 export function buildReportView(source: ReportSource): ReportViewData {
-  const sessions = [...source.sessions].sort(
+  const ordered = [...source.sessions].sort(
     (a, b) => a.startedAt.getTime() - b.startedAt.getTime(),
   );
-  const base = sessions[0]?.startedAt.getTime() ?? Date.now();
 
-  const allNodes = sessions.flatMap((session) => feedNodes(session.parsed, base));
-  // Zero on the scale is the first node the feed shows, not the session's
-  // recorded start. Those are different moments: the upload's `startedAt` is the
-  // first record in the file, and ahead of the first act sit hook injections and
-  // other bookkeeping the feed never renders — a report that opens at +04:48
-  // reads as if something were missing. The base above is only provisional, and
-  // a node can sit either side of it, so the offset is re-measured here.
-  const firstAct = allNodes.reduce((min, node) => Math.min(min, node.t), Infinity);
-  const shift = Number.isFinite(firstAct) ? firstAct : 0;
-  for (const node of allNodes) node.t -= shift;
-  const nodes = allNodes.slice(0, MAX_NODES);
-  const transcript = sessions.flatMap((session) => transcriptMessages(session.parsed));
-
-  // An anchor points at a record uuid; the ids above carry that uuid plus the
+  // An anchor points at a record uuid; the ids below carry that uuid plus the
   // block position, so the drawer's target is the first block of that record.
-  const anchorTarget = new Map<string, string>();
-  for (const message of transcript) {
-    const uuid = message.id.slice(0, message.id.lastIndexOf("-"));
-    if (uuid && !anchorTarget.has(uuid)) anchorTarget.set(uuid, message.id);
-  }
-  // A record holding only a `tool_result` has no message of its own — the result
-  // is rendered under the call that asked for it — but the model may well anchor
-  // on it, since that record is where the failure became visible. Point those at
-  // the call instead of leaving them with a dead anchor at t=0.
-  for (const session of sessions) {
+  // Which session the uuid came from is kept too: that is the section the
+  // insight belongs in, since a signal is about the work that produced it.
+  const transcript: TranscriptMessageData[] = [];
+  const anchorTarget = new Map<string, { id: string; session: number }>();
+  for (const [index, session] of ordered.entries()) {
+    if (!session.parsed) continue;
+    const messages = transcriptMessages(session.parsed);
+    for (const message of messages) {
+      const uuid = message.id.slice(0, message.id.lastIndexOf("-"));
+      if (uuid && !anchorTarget.has(uuid)) anchorTarget.set(uuid, { id: message.id, session: index });
+    }
+    // A record holding only a `tool_result` has no message of its own — the
+    // result is rendered under the call that asked for it — but the model may
+    // well anchor on it, since that record is where the failure became visible.
+    // Point those at the call instead of leaving them with a dead anchor at t=0.
     for (const use of session.parsed.toolUses) {
       const resultUuid = use.result?.uuid;
       const target = use.uuid ? anchorTarget.get(use.uuid) : undefined;
@@ -739,47 +773,92 @@ export function buildReportView(source: ReportSource): ReportViewData {
         anchorTarget.set(resultUuid, target);
       }
     }
+    transcript.push(...messages);
   }
-  // Built from every node, not the `MAX_NODES` the feed renders: the transcript
-  // is not truncated, so an anchor past the cut still has a real time and has to
-  // sort after the nodes above it rather than at the top of the feed.
-  const timeOf = new Map(allNodes.map((node) => [node.id, node.t]));
 
-  const insights: FeedItem[] = source.signals.map((signal, index) => {
-    const anchorId = signal.anchor ? (anchorTarget.get(signal.anchor.uuid) ?? "") : "";
+  // An unanchored signal — `unverified_assumption` and the rest of the prose
+  // ones — has no moment of its own, so it opens the first section.
+  const signals = source.signals.map((signal, index) => {
+    const target = signal.anchor ? anchorTarget.get(signal.anchor.uuid) : undefined;
     return {
-      type: "insight",
       id: `i${index}`,
-      t: timeOf.get(anchorId) ?? 0,
+      session: target?.session ?? 0,
+      anchorId: target?.id ?? "",
       severity: uiSeverity(signal.severity),
       body: signal.body,
-      anchorId,
     };
   });
 
-  // Insights sit in the feed at the moment they are about, so the reader sees
-  // the finding next to the work that produced it.
-  const feed = [...groupNodes(nodes), ...insights].sort((a, b) => {
-    const at = a.type === "group" ? (a.items[0]?.t ?? 0) : a.t;
-    const bt = b.type === "group" ? (b.items[0]?.t ?? 0) : b.t;
-    return at - bt;
+  // `MAX_NODES` is the page's budget, not each section's: five sessions must not
+  // buy five times the rows. Spent in order, so it is the tail that is cut.
+  let budget = MAX_NODES;
+  const sessions: ReportSession[] = ordered.map((session, index) => {
+    const nodes = session.parsed ? feedNodes(session.parsed, session.startedAt.getTime()) : [];
+    // Zero on the scale is the first node the section shows, not the session's
+    // recorded start. Those are different moments: the upload's `startedAt` is
+    // the first record in the file, and ahead of the first act sit hook
+    // injections and other bookkeeping the feed never renders — a section that
+    // opens at +04:48 reads as if something were missing. The base above is only
+    // provisional, and a node can sit either side of it, so it is re-measured.
+    const firstAct = nodes.reduce((min, node) => Math.min(min, node.t), Infinity);
+    const shift = Number.isFinite(firstAct) ? firstAct : 0;
+    for (const node of nodes) node.t -= shift;
+
+    // Built from every node, not the ones the budget affords: the transcript is
+    // not truncated, so an anchor past the cut still has a real time and has to
+    // sort after the nodes above it rather than at the top of the section.
+    const timeOf = new Map(nodes.map((node) => [node.id, node.t]));
+    const shown = nodes.slice(0, budget);
+    budget -= shown.length;
+
+    // Insights sit in the section at the moment they are about, so the reader
+    // sees the finding next to the work that produced it.
+    const items: FeedItem[] = [
+      ...groupNodes(shown),
+      ...signals
+        .filter((signal) => signal.session === index)
+        .map((signal): FeedItem => ({
+          type: "insight",
+          id: signal.id,
+          t: timeOf.get(signal.anchorId) ?? 0,
+          severity: signal.severity,
+          body: signal.body,
+          anchorId: signal.anchorId,
+        })),
+    ].sort((a, b) => {
+      const at = a.type === "group" ? (a.items[0]?.t ?? 0) : a.t;
+      const bt = b.type === "group" ? (b.items[0]?.t ?? 0) : b.t;
+      return at - bt;
+    });
+
+    return {
+      id: session.claudeSessionId || session.parsed?.sessionId || session.id,
+      index: index + 1,
+      startedAt: new Date(session.startedAt.getTime() + shift * 1000).toISOString(),
+      durationSec: Math.max(
+        0,
+        Math.round((session.endedAt.getTime() - session.startedAt.getTime()) / 1000),
+      ),
+      endedAtSec: nodes.reduce((last, node) => Math.max(last, node.t), 0),
+      agent: uiAgent(session.agent),
+      model: session.parsed ? modelOf(session.parsed) : undefined,
+      items,
+    };
   });
 
-  const durationSec = sessions.reduce(
+  const durationSec = ordered.reduce(
     (total, session) =>
       total + Math.max(0, Math.round((session.endedAt.getTime() - session.startedAt.getTime()) / 1000)),
     0,
   );
-  const iterations = sessions.reduce(
-    (total, session) => total + session.parsed.meta.editToolUses,
+  const iterations = ordered.reduce(
+    (total, session) => total + (session.parsed?.meta.editToolUses ?? 0),
     0,
   );
 
   const [owner, repo] = source.repoFullName.split("/");
   return {
     analysisId: source.analysisId,
-    sessionId: sessions[0]?.parsed.sessionId ?? sessions[0]?.id ?? source.analysisId,
-    startedAt: new Date(base + shift * 1000).toISOString(),
     pr: {
       title: source.prTitle ?? `#${source.prNumber}`,
       repo: source.repoFullName,
@@ -793,7 +872,7 @@ export function buildReportView(source: ReportSource): ReportViewData {
       durationSec,
       tokens: source.tokens,
     }),
-    feed,
+    sessions,
     transcript,
   };
 }

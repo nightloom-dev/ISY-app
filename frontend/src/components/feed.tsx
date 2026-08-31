@@ -24,7 +24,9 @@ export function Feed({
   onSelectNode,
   onOpenInsight,
 }: FeedProps) {
-  if (items.length === 0) return <FeedEmpty />
+  // One session of a report can be empty — a transcript that is gone, or a run
+  // the budget did not reach. The empty state belongs to the page, not here.
+  if (items.length === 0) return null
 
   return (
     <div className="flex flex-col">
@@ -78,7 +80,7 @@ export function Feed({
   )
 }
 
-/** DESIGN_SYSTEM §8 — no illustration, no icon. */
+/** DESIGN_SYSTEM §8 — no illustration, no icon. Shown when no section has a row. */
 export function FeedEmpty() {
   return (
     <div className="flex flex-1 items-center justify-center">

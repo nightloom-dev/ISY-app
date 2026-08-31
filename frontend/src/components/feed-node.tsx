@@ -56,7 +56,7 @@ export function FeedNode({
       <div className="relative flex w-[var(--layout-gutter-rail)] shrink-0 items-center justify-center self-stretch">
         <span
           aria-hidden
-          className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border-subtle [[data-nested]_&]:bg-fg-faint"
+          className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-rail-line [[data-nested]_&]:bg-fg-faint"
         />
         <span className="relative flex size-4 items-center justify-center bg-canvas">
           <Icon

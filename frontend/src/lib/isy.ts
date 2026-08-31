@@ -293,14 +293,30 @@ export type SystemStatusData = {
   agentsSeen: AgentKind[]
 }
 
+/**
+ * One section of the report. Sessions are not glued into one timeline: each
+ * restarts at `+00:00` and carries its own date, agent and model.
+ */
+export type ReportSession = {
+  id: string
+  /** 1-based, in start order. */
+  index: number
+  startedAt: string
+  durationSec: number
+  /** `t` of the last node — where the closing row sits. */
+  endedAtSec: number
+  agent: AgentKind
+  /** Absent on agents whose transcript records no model. */
+  model?: string
+  items: FeedItem[]
+}
+
 export type ReportViewData = {
   analysisId: string
-  sessionId: string
-  startedAt: string
   pr: { title: string; repo: string; number: number; url: string }
   breadcrumbRepo: string
   friction: { score: number; iterations: number; durationSec: number; tokens: number }
-  feed: FeedItem[]
+  sessions: ReportSession[]
   transcript: TranscriptMessageData[]
 }
 

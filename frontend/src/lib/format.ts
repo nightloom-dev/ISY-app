@@ -47,6 +47,22 @@ export function absolute(iso: string): string {
   return new Date(iso).toISOString().replace("T", " ").slice(0, 19) + " UTC"
 }
 
+/**
+ * `August 28, 14:00` — the one place the report shows a wall clock, on a
+ * session header (DESIGN_SYSTEM §5). Locale and zone are pinned so the server
+ * and the browser render the same string.
+ */
+export function sessionStamp(iso: string): string {
+  return new Date(iso).toLocaleString("en-US", {
+    timeZone: "UTC",
+    month: "long",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+}
+
 /** `1 CRITICAL` / `2 CRITICALS` — HOMEPAGE_SPEC §2.C. */
 export function plural(n: number, word: string): string {
   return n === 1 ? word : `${word}S`

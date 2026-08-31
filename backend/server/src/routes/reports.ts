@@ -19,7 +19,14 @@ export async function loadReportView(analysisId: string): Promise<ReportViewData
 
   const rows = await prisma.session.findMany({
     where: { id: { in: analysis.sessionIds } },
-    select: { id: true, startedAt: true, endedAt: true, rawPath: true },
+    select: {
+      id: true,
+      claudeSessionId: true,
+      agent: true,
+      startedAt: true,
+      endedAt: true,
+      rawPath: true,
+    },
   });
 
   const sessions = [];
@@ -29,10 +36,17 @@ export async function loadReportView(analysisId: string): Promise<ReportViewData
       parsed = parseLines((await readTranscript(row.rawPath)).split("\n"));
     } catch {
       // A transcript that is gone — pruned, or a volume that lost it — costs the
-      // report its feed, not its existence. The signals still render.
-      continue;
+      // session its feed, not its existence. The section still says the session
+      // happened, and the signals still render.
     }
-    sessions.push({ id: row.id, startedAt: row.startedAt, endedAt: row.endedAt, parsed });
+    sessions.push({
+      id: row.id,
+      claudeSessionId: row.claudeSessionId,
+      agent: row.agent,
+      startedAt: row.startedAt,
+      endedAt: row.endedAt,
+      parsed,
+    });
   }
 
   return buildReportView({

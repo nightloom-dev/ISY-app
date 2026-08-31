@@ -51,7 +51,7 @@ export function InsightCard({
       <span className="relative flex w-[var(--layout-gutter-rail)] shrink-0 justify-center self-stretch pt-5">
         <span
           aria-hidden
-          className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border-subtle"
+          className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-rail-line"
         />
         <span className="relative flex size-4 items-center justify-center bg-canvas">
           <Icon aria-hidden className={cn("size-3.5 shrink-0", sev.fg)} />

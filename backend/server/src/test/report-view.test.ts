@@ -326,6 +326,8 @@ test("an insight lands on the transcript message its anchor points at", () => {
     sessions: [
       {
         id: "s1",
+        claudeSessionId: "sess-1",
+        agent: "claude",
         startedAt: new Date(START),
         endedAt: new Date(Date.parse(START) + 44_000),
         parsed: parseLines(LINES),
@@ -333,7 +335,7 @@ test("an insight lands on the transcript message its anchor points at", () => {
     ],
   });
 
-  const insight = report.feed.find((item) => item.type === "insight");
+  const insight = report.sessions[0]!.items.find((item) => item.type === "insight");
   assert.ok(insight && insight.type === "insight");
   // FRONT-BACK D5: the front end has no "high".
   assert.equal(insight.severity, "critical");
@@ -355,6 +357,12 @@ test("an insight lands on the transcript message its anchor points at", () => {
   assert.equal(report.breadcrumbRepo, "api");
   assert.equal(report.friction.durationSec, 44);
   assert.equal(report.friction.tokens, 12_000);
+
+  const section = report.sessions[0]!;
+  assert.equal(section.index, 1);
+  assert.equal(section.id, "sess-1");
+  assert.equal(section.agent, "claude-code");
+  assert.equal(section.durationSec, 44);
 });
 
 test("an anchor on a tool_result lands on the call that asked for it", () => {
@@ -382,6 +390,8 @@ test("an anchor on a tool_result lands on the call that asked for it", () => {
     sessions: [
       {
         id: "s1",
+        claudeSessionId: "sess-1",
+        agent: "claude",
         startedAt: new Date(START),
         endedAt: new Date(Date.parse(START) + 44_000),
         parsed: parseLines(LINES),
@@ -389,7 +399,7 @@ test("an anchor on a tool_result lands on the call that asked for it", () => {
     ],
   });
 
-  const insight = report.feed.find((item) => item.type === "insight");
+  const insight = report.sessions[0]!.items.find((item) => item.type === "insight");
   assert.ok(insight && insight.type === "insight");
   // `r2` answers `t6`, the Bash call in record `a8`.
   assert.ok(insight.anchorId.startsWith("a8-"));
@@ -399,6 +409,116 @@ test("an anchor on a tool_result lands on the call that asked for it", () => {
   // Not 0: an insight at t=0 sorts above the first node, which is a lie about
   // when it happened.
   assert.equal(insight.t, 40);
+});
+
+test("sessions are sections with their own clock, not one glued timeline", () => {
+  // A day later, and a different agent: on one timeline this read as the same
+  // run carrying on, and a group could swallow the boundary whole.
+  const later = 86_400;
+  const second = [
+    user("u9", later, "Finish the limiter."),
+    JSON.stringify({
+      type: "assistant",
+      uuid: "b1",
+      timestamp: at(later + 12),
+      message: {
+        role: "assistant",
+        model: "claude-sonnet-4-5",
+        content: [
+          use("t9", "Edit", {
+            file_path: "src/limit.ts",
+            old_string: "const cap = 10;",
+            new_string: "const cap = 100;",
+          }),
+        ],
+      },
+    }),
+  ];
+
+  const signal = {
+    category: "unverified_assumption",
+    severity: "medium",
+    confidence: 0.9,
+    title: "Cap raised blind",
+    body: "The agent raised the cap without reading the limiter again.",
+    files: ["src/limit.ts"],
+    diffLine: null,
+    anchor: { sessionId: "sess-2", uuid: "b1", kind: "tool_use" },
+    survivedToDiff: true,
+  } as unknown as Signal;
+
+  const report = buildReportView({
+    analysisId: "an4",
+    repoFullName: "acme/api",
+    prNumber: 42,
+    prTitle: null,
+    signals: [signal],
+    tokens: 0,
+    sessions: [
+      // Out of order on purpose: the sections are numbered by when they ran.
+      {
+        id: "s2",
+        claudeSessionId: "sess-2",
+        agent: "codex",
+        startedAt: new Date(Date.parse(START) + later * 1000),
+        endedAt: new Date(Date.parse(START) + (later + 30) * 1000),
+        parsed: parseLines(second),
+      },
+      {
+        id: "s1",
+        claudeSessionId: "sess-1",
+        agent: "claude",
+        startedAt: new Date(START),
+        endedAt: new Date(Date.parse(START) + 44_000),
+        parsed: parseLines(LINES),
+      },
+    ],
+  });
+
+  assert.equal(report.sessions.length, 2);
+  const [first, next] = report.sessions as [
+    (typeof report.sessions)[number],
+    (typeof report.sessions)[number],
+  ];
+
+  assert.deepEqual(
+    [first.index, next.index],
+    [1, 2],
+    "numbered by when they ran, not by the order they were handed over",
+  );
+  assert.equal(first.id, "sess-1");
+  assert.equal(next.id, "sess-2");
+  assert.equal(next.agent, "codex-cli");
+  // Read off the transcript: there is no column for it.
+  assert.equal(next.model, "claude-sonnet-4-5");
+  assert.equal(first.model, undefined);
+
+  // The second section restarts at zero instead of opening at +24:00:00.
+  const times = next.items.flatMap((item) =>
+    item.type === "group"
+      ? item.items.map((node) => node.t)
+      : item.type === "node"
+        ? [item.t]
+        : [],
+  );
+  assert.deepEqual(times, [0, 12]);
+  assert.equal(next.endedAtSec, 12);
+
+  // Nothing from the second session leaked into the first, group or not.
+  const ids = first.items.flatMap((item) =>
+    item.type === "group" ? item.items.map((node) => node.id) : [item.id],
+  );
+  assert.ok(ids.every((id) => !id.startsWith("b1-") && !id.startsWith("u9-")));
+
+  // The insight sits in the section its anchor points at.
+  assert.ok(!first.items.some((item) => item.type === "insight"));
+  const insight = next.items.find((item) => item.type === "insight");
+  assert.ok(insight && insight.type === "insight");
+  assert.ok(insight.anchorId.startsWith("b1-"));
+  assert.equal(insight.t, 12);
+
+  // The friction index is still the pull request's, so both sessions count.
+  assert.equal(report.friction.durationSec, 44 + 30);
 });
 
 test("the worst signal picks the band, the count moves inside it", () => {
@@ -595,6 +715,8 @@ test("the feed opens at zero, however late the first node sits after the recorde
     sessions: [
       {
         id: "s1",
+        claudeSessionId: "sess-1",
+        agent: "claude",
         startedAt: new Date(START),
         endedAt: new Date(Date.parse(START) + 348_000),
         parsed: parseLines(lines),
@@ -602,13 +724,13 @@ test("the feed opens at zero, however late the first node sits after the recorde
     ],
   });
 
-  const times = report.feed.flatMap((item) =>
+  const times = report.sessions[0]!.items.flatMap((item) =>
     item.type === "group" ? item.items.map((node) => node.t) : [item.t],
   );
 
   assert.deepEqual(times, [0, 60], "the feed opens on its own first node");
   // The origin the page prints is that node, not the row's recorded start.
-  assert.equal(report.startedAt, at(288));
+  assert.equal(report.sessions[0]!.startedAt, at(288));
 
   // Before the shift, the untimed record sits with the one above it rather than
   // at the session's start.

@@ -36,12 +36,10 @@ export default async function ReportPage({ params }: PageProps<"/pr/[id]">) {
 
   return (
     <ReportView
-      sessionId={report.sessionId}
-      startedAt={report.startedAt}
       pr={report.pr}
       breadcrumbRepo={report.breadcrumbRepo}
       friction={report.friction}
-      feed={report.feed}
+      sessions={report.sessions}
       transcript={await highlightTranscript(report.transcript)}
       switcherItems={switcherItems}
       now={now}

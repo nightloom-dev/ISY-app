@@ -25,7 +25,7 @@ type FeedItem =
   | { type: "insight"; id: string; t: number; severity: Severity; body: string; anchorId: string };
 ```
 
-`t` — секунды от старта сессии.
+`t` — секунды от старта **своей** сессии: лента разбита на секции по сессиям (J), у каждой свой ноль.
 `anchorId` — id сообщения в транскрипте, к которому инсайт скроллит drawer.
 
 ---
@@ -431,6 +431,44 @@ interface TranscriptMessageProps {
 
 ---
 
+## J. SessionDivider
+
+Граница сессий. На один PR может прийти несколько сессий, и раньше они лежали
+одной непрерывной лентой: пауза в сутки читалась как продолжение того же прогона.
+
+```tsx
+interface SessionDividerProps {
+  index: number;        // 1-based, в порядке старта
+  startedAt: string;    // ISO; печатается как `August 28, 14:00 UTC`
+  durationSec: number;
+  agent: AgentKind;
+  model?: string;
+  first?: boolean;      // первой секции не нужен отступ сверху
+}
+```
+
+### Шапка секции
+
+```
+──[ SESSION 2 ]─ August 29, 09:15 UTC ⬡ claude-sonnet-4-5 ──────────── 12m 04s ──
+```
+
+Линия 1px `border-default` во всю ширину, поверх неё на фоне `canvas`: пилюля
+`.eyebrow` на `raised`, дата моно 11px `fg-muted`, гексагон агента и его модель
+(нет модели — имя агента, как на карточке PR). Справа — длительность сессии
+`fg-faint`. Отступ сверху 40px, снизу 12px; у первой секции сверху 4px.
+
+### Закрывающая строка
+
+```
++15:32  ■  Session ended
+```
+
+Раскладка фида — `[56px время][24px рельс][1fr]`. Рельс обрывается на середине
+строки: ниже неё этой сессии уже нет. Всё `fg-faint` — это не событие, а точка.
+
+---
+
 ## Порядок сборки
 
 1. `FrictionIndex` — главный элемент экрана, задаёт тон всему
@@ -439,3 +477,4 @@ interface TranscriptMessageProps {
 4. `SummaryPanel` + `FilterToggle`
 5. `Drawer` + `TranscriptMessage` + `UnifiedDiff`
 6. Empty state
+7. `SessionDivider` — секции по сессиям
