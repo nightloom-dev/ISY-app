@@ -47,10 +47,15 @@ export function Drawer({
   // question yet, so the transcript stays whole.
   const at = anchorId ? messages.findIndex((m) => m.id === anchorId) : -1
   const clip = at !== -1 && expanded !== anchorId
-  const shown = clip
-    ? messages.slice(Math.max(0, at - BEFORE), at + AFTER + 1)
-    : messages
-  const omitted = messages.length - shown.length
+  // A shut drawer renders nothing. `inert` hides the panel from the reader, not
+  // from the browser: every message in it was still marked up, shipped inside
+  // the page and hydrated, and a long report carries thousands of them.
+  const shown = !open
+    ? []
+    : clip
+      ? messages.slice(Math.max(0, at - BEFORE), at + AFTER + 1)
+      : messages
+  const omitted = open ? messages.length - shown.length : 0
 
   useEffect(() => {
     if (!open) return
