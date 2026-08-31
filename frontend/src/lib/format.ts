@@ -12,11 +12,13 @@ export function relTime(t: number): string {
   return `+${String(m).padStart(2, "0")}:${ss}`
 }
 
-/** `12s` / `4m 12s` — feed group duration and Friction Index stats. */
+/** `12s` / `4m 12s` / `1h 11m` — group and session durations, pauses, stats. */
 export function duration(sec: number): string {
   const total = Math.max(0, Math.round(sec))
   if (total < 60) return `${total}s`
-  return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, "0")}s`
+  // Past an hour the seconds are noise: `134m 12s` is a number nobody reads.
+  if (total < 3600) return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, "0")}s`
+  return `${Math.floor(total / 3600)}h ${String(Math.floor(total / 60) % 60).padStart(2, "0")}m`
 }
 
 /** `4m12s` — the denser logbook column. */

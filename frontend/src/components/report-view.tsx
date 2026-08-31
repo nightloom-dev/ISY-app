@@ -118,8 +118,13 @@ export function ReportView({
           {empty && <FeedEmpty />}
           {sessions.map((session, index) => (
             // Time in a section is relative to that section's start, so each
-            // gets its own provider rather than the report having one clock.
-            <SessionStartProvider key={session.id} startedAt={session.startedAt}>
+            // gets its own provider rather than the report having one clock —
+            // and the pauses that clock skipped, for the absolute stamps.
+            <SessionStartProvider
+              key={session.id}
+              startedAt={session.startedAt}
+              pauses={session.items.filter((item) => item.type === "pause")}
+            >
               <SessionDivider
                 index={session.index}
                 startedAt={session.startedAt}

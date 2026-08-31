@@ -1,4 +1,4 @@
-import { Hexagon, Square } from "lucide-react"
+import { Hexagon, Pause, Square } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { duration, relTime, sessionStamp } from "@/lib/format"
@@ -92,6 +92,58 @@ export function SessionEndMark({ t }: { t: number }) {
       </div>
 
       <span className="pl-2 font-mono text-meta text-fg-muted">Session ended</span>
+    </div>
+  )
+}
+
+/**
+ * A silence the section's clock does not count.
+ *
+ * One session can run for days — three commits with a night between them is
+ * still one upload — and the rows on either side of a night are not eight hours
+ * of work. The clock skips the gap, so this row is what says the gap happened:
+ * the rail goes dashed, since nothing was holding it up.
+ *
+ * Laid out as a feed row rather than as a badge: the icon sits on the rail with
+ * every other icon and the text starts where every other label starts, so a
+ * pause reads as part of the timeline instead of a sticker on top of it. When
+ * the silence crossed a day the date it resumed on waits under the pointer —
+ * coming back the next morning is a different thing from a coffee break, but
+ * not a thing worth a permanent second column.
+ */
+export function PauseMark({
+  gapSec,
+  resumedAt,
+  dayBreak,
+}: {
+  gapSec: number
+  resumedAt: string
+  dayBreak?: boolean
+}) {
+  return (
+    <div className="group/pause flex min-h-10 items-center">
+      <div className="w-[var(--layout-gutter-time)] shrink-0" />
+
+      <div className="relative flex w-[var(--layout-gutter-rail)] shrink-0 items-center justify-center self-stretch">
+        <span
+          aria-hidden
+          className="absolute inset-y-0 left-1/2 -translate-x-1/2 border-l border-dashed border-rail-line"
+        />
+        <span className="relative flex size-4 items-center justify-center bg-canvas">
+          <Pause aria-hidden className="size-3 text-fg-faint" />
+        </span>
+      </div>
+
+      <div className="flex min-w-0 flex-1 items-center gap-2 pl-2">
+        <span className="tabular shrink-0 font-mono text-meta text-fg-muted">
+          {duration(gapSec)} inactive
+        </span>
+        {dayBreak ? (
+          <span className="truncate font-mono text-meta text-fg-faint opacity-0 transition-opacity duration-fast ease-isy group-hover/pause:opacity-100">
+            resumed {sessionStamp(resumedAt)} UTC
+          </span>
+        ) : null}
+      </div>
     </div>
   )
 }

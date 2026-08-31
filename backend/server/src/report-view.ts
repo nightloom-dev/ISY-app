@@ -48,7 +48,28 @@ export type FeedItem =
       /** Thinking and prose the run swallowed, so the header can say how much. */
       absorbed?: number;
     }
-  | { type: "insight"; id: string; t: number; severity: UiSeverity; body: string; anchorId: string };
+  | { type: "insight"; id: string; t: number; severity: UiSeverity; body: string; anchorId: string }
+  | PauseItem;
+
+/**
+ * A silence long enough that the agent was not working through it.
+ *
+ * The section's clock counts active time, so the silence is taken out of every
+ * `t` after it (`extractPauses`) and shown as a row instead. What the row says
+ * is wall time — the only thing about a pause the section's own clock cannot.
+ */
+export interface PauseItem {
+  type: "pause";
+  id: string;
+  /** Where the silence starts, on the section's active clock. */
+  t: number;
+  /** How long it lasted, in wall seconds. */
+  gapSec: number;
+  /** ISO of the moment work resumed. Printed when the pause crossed a day. */
+  resumedAt: string;
+  /** The silence crossed a calendar day (UTC). Absent when it did not. */
+  dayBreak?: boolean;
+}
 
 export type DiffLineKind = "meta" | "context" | "add" | "del";
 export interface DiffLine {
@@ -115,7 +136,10 @@ export interface ReportSession {
   index: number;
   /** ISO of the first node. The header prints the date: sessions can be days apart. */
   startedAt: string;
-  /** Session wall clock, from the upload's own timestamps. */
+  /**
+   * Time the agent was working: the upload's own clock with every pause past
+   * `PAUSE_SEC` taken out. A session left open over a weekend lasted an hour.
+   */
   durationSec: number;
   /** `t` of the last node, so the closing row can say when the work stopped. */
   endedAtSec: number;
@@ -175,6 +199,12 @@ const GROUP_MIN = 3;
  * an hour apart, read as a single "edited core.py (63 minutes)".
  */
 const GAP_SEC = 90;
+
+/**
+ * A silence this long is the agent leaving rather than thinking. Same number as
+ * `PAUSE_MS` in the client's `stale_context` detector: one idea, one threshold.
+ */
+const PAUSE_SEC = 30 * 60;
 
 /** What a finished run of work is called, once it is behind the reader. */
 const VERB_PAST: Record<NodeKind, string> = {
@@ -320,8 +350,17 @@ function secondsSince(base: number, timestamp: string | undefined): number | und
  * for it and shows up in the drawer under that call. Subagent work is kept and
  * marked rather than hidden (§14) — the design system has no flag for it, so
  * the label carries the mark.
+ *
+ * `ends` collects when each node's work finished — a tool's result timestamp,
+ * which every agent's transcript carries once its adapter is done with it. Only
+ * `extractPauses` wants it, and a node ships to the browser as it stands, so it
+ * is handed back on the side rather than hung on the node.
  */
-export function feedNodes(session: ParsedSession, base: number): FeedNodeData[] {
+export function feedNodes(
+  session: ParsedSession,
+  base: number,
+  ends?: Map<string, number>,
+): FeedNodeData[] {
   const useById = new Map(session.toolUses.map((use) => [use.id, use]));
 
   const nodes: FeedNodeData[] = [];
@@ -337,15 +376,21 @@ export function feedNodes(session: ParsedSession, base: number): FeedNodeData[] 
     // An empty text block is a record artefact, not something the agent did.
     if (block.type === "text" && !block.text?.trim()) continue;
 
+    const id = block.uuid ? `${block.uuid}-${index}` : `b${index}`;
     const label = use ? labelOfTool(use, session.meta.cwd) : labelOfBlock(block, record);
     // The label trades the machine's path for the reader's. The whole one is
     // still worth a hover, so it rides along whenever the label cut something.
     const path = use ? pathOf(use) : undefined;
+    const t = (last = secondsSince(base, block.timestamp) ?? last);
+    // A call that is still running when the transcript ends has no result, and
+    // then the only end we can claim is where it started.
+    if (ends) ends.set(id, Math.max(t, secondsSince(base, use?.result?.timestamp) ?? t));
+
     nodes.push({
       // The transcript message shares this id, which is what lets an insight
       // anchored on a uuid scroll the drawer to the right place (FRONT-BACK D6).
-      id: block.uuid ? `${block.uuid}-${index}` : `b${index}`,
-      t: (last = secondsSince(base, block.timestamp) ?? last),
+      id,
+      t,
       kind: use ? kindOfTool(use.name) : block.type === "thinking" ? "thinking" : "message",
       label: block.isSidechain ? `Subagent · ${label}` : label,
       // Thinking is the one thing the drawer does not carry (§11.1), so there
@@ -360,6 +405,74 @@ export function feedNodes(session: ParsedSession, base: number): FeedNodeData[] 
     });
   }
   return nodes;
+}
+
+/** The calendar day a moment falls on, in the zone the whole report speaks (UTC). */
+function dayOf(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * Takes the long silences out of a session's clock, in place, and hands them
+ * back as rows.
+ *
+ * One session can span days — three commits with a night between them is still
+ * one upload — and on wall time everything after the first night reads as
+ * `+31:02:11`, which tells the reader nothing about how long the work took.
+ * So every silence past `PAUSE_SEC` is subtracted from the nodes after it, and
+ * what remains on the scale is time the agent was actually working.
+ *
+ * The silence is measured from where the last work *ended* (`ends`), not from
+ * where it started. The interval between two starts holds two different things
+ * — the tool running, and then nobody there — and taking the whole interval out
+ * charged the pause for work that really happened: a `npm test` that ran forty
+ * minutes came back as `40m inactive`, and the row after a pause repeated the
+ * timestamp of the row before it.
+ *
+ * `base` is wall time at `t = 0`: the nodes are already rebased on their first
+ * act, and a pause has to name the moment work resumed in real time.
+ *
+ * `resumed` maps the node that comes back after a pause to that pause. On the
+ * active clock a pause shares its `t` with the work that resumed, so neither
+ * the run boundary nor the row's place in the feed can be read off the clock:
+ * both are read off this map instead.
+ */
+export function extractPauses(
+  nodes: FeedNodeData[],
+  base: number,
+  ends?: ReadonlyMap<string, number>,
+): { pauses: PauseItem[]; resumed: Map<string, PauseItem> } {
+  const pauses: PauseItem[] = [];
+  const resumed = new Map<string, PauseItem>();
+  let skipped = 0;
+  /** Wall seconds at which everything above this node had finished. */
+  let done: number | undefined;
+
+  for (const node of nodes) {
+    const wall = node.t;
+    if (done !== undefined && wall - done >= PAUSE_SEC) {
+      const from = base + done * 1000;
+      const to = base + wall * 1000;
+      const pause: PauseItem = {
+        type: "pause",
+        id: `pause-${node.id}`,
+        t: done - skipped,
+        gapSec: wall - done,
+        resumedAt: new Date(to).toISOString(),
+        // A two-hour break and coming back the next morning are different
+        // things, and only the calendar can tell them apart.
+        dayBreak: dayOf(from) !== dayOf(to) || undefined,
+      };
+      pauses.push(pause);
+      resumed.set(node.id, pause);
+      skipped += wall - done;
+    }
+    // Calls can overlap — a subagent's work lands between a call and its result
+    // — so what matters is the latest end so far, not this node's own.
+    done = Math.max(done ?? wall, ends?.get(node.id) ?? wall, wall);
+    node.t = wall - skipped;
+  }
+  return { pauses, resumed };
 }
 
 /** Consecutive calls with the same label are one act, however often it repeated. */
@@ -387,7 +500,10 @@ function collapseRepeats(nodes: readonly FeedNodeData[]): FeedNodeData[] {
  */
 const isTurn = (node: FeedNodeData): boolean => !node.quiet && node.kind === "message";
 
-export function groupNodes(nodes: readonly FeedNodeData[]): FeedItem[] {
+export function groupNodes(
+  nodes: readonly FeedNodeData[],
+  resumed: ReadonlySet<string> = new Set(),
+): FeedItem[] {
   const items: FeedItem[] = [];
   let run: FeedNodeData[] = [];
   /** The last real action in the run: what the next node has to have in common. */
@@ -444,6 +560,9 @@ export function groupNodes(nodes: readonly FeedNodeData[]): FeedItem[] {
     const last = run[run.length - 1];
     if (!last) return true;
     if (node.t - last.t > GAP_SEC) return false;
+    // The clock skipped this one's pause, so the gap it should have broken on
+    // no longer shows up as time (`extractPauses`).
+    if (resumed.has(node.id)) return false;
     // A user turn is where the work changed direction: it stands alone, and
     // nothing that follows it is part of what came before.
     if (isTurn(node) || (prev && isTurn(prev))) return false;
@@ -793,7 +912,10 @@ export function buildReportView(source: ReportSource): ReportViewData {
   // buy five times the rows. Spent in order, so it is the tail that is cut.
   let budget = MAX_NODES;
   const sessions: ReportSession[] = ordered.map((session, index) => {
-    const nodes = session.parsed ? feedNodes(session.parsed, session.startedAt.getTime()) : [];
+    const ends = new Map<string, number>();
+    const nodes = session.parsed
+      ? feedNodes(session.parsed, session.startedAt.getTime(), ends)
+      : [];
     // Zero on the scale is the first node the section shows, not the session's
     // recorded start. Those are different moments: the upload's `startedAt` is
     // the first record in the file, and ahead of the first act sit hook
@@ -803,6 +925,14 @@ export function buildReportView(source: ReportSource): ReportViewData {
     const firstAct = nodes.reduce((min, node) => Math.min(min, node.t), Infinity);
     const shift = Number.isFinite(firstAct) ? firstAct : 0;
     for (const node of nodes) node.t -= shift;
+    for (const [id, end] of ends) ends.set(id, end - shift);
+
+    // Wall time from here on is only the pauses' business: the scale, the
+    // section's duration and the Friction Index all count active seconds.
+    const startedAt = session.startedAt.getTime() + shift * 1000;
+    const { pauses, resumed } = extractPauses(nodes, startedAt, ends);
+    const pausedSec = pauses.reduce((total, pause) => total + pause.gapSec, 0);
+    const pausedIds = new Set(resumed.keys());
 
     // Built from every node, not the ones the budget affords: the transcript is
     // not truncated, so an anchor past the cut still has a real time and has to
@@ -813,8 +943,8 @@ export function buildReportView(source: ReportSource): ReportViewData {
 
     // Insights sit in the section at the moment they are about, so the reader
     // sees the finding next to the work that produced it.
-    const items: FeedItem[] = [
-      ...groupNodes(shown),
+    const sorted: FeedItem[] = [
+      ...groupNodes(shown, pausedIds),
       ...signals
         .filter((signal) => signal.session === index)
         .map((signal): FeedItem => ({
@@ -831,13 +961,26 @@ export function buildReportView(source: ReportSource): ReportViewData {
       return at - bt;
     });
 
+    // A pause is placed, not sorted: it shares its `t` with the work that came
+    // back, so the clock cannot say which side of it the row belongs on. It
+    // goes in front of that work — which also drops the pauses past the
+    // budget's cut, since the work they lead into is not in the section.
+    const items: FeedItem[] = [];
+    for (const item of sorted) {
+      const lead =
+        item.type === "node" ? item.id : item.type === "group" ? item.items[0]?.id : undefined;
+      const pause = lead ? resumed.get(lead) : undefined;
+      if (pause) items.push(pause);
+      items.push(item);
+    }
+
     return {
       id: session.claudeSessionId || session.parsed?.sessionId || session.id,
       index: index + 1,
-      startedAt: new Date(session.startedAt.getTime() + shift * 1000).toISOString(),
+      startedAt: new Date(startedAt).toISOString(),
       durationSec: Math.max(
         0,
-        Math.round((session.endedAt.getTime() - session.startedAt.getTime()) / 1000),
+        Math.round((session.endedAt.getTime() - session.startedAt.getTime()) / 1000) - pausedSec,
       ),
       endedAtSec: nodes.reduce((last, node) => Math.max(last, node.t), 0),
       agent: uiAgent(session.agent),
@@ -846,11 +989,9 @@ export function buildReportView(source: ReportSource): ReportViewData {
     };
   });
 
-  const durationSec = ordered.reduce(
-    (total, session) =>
-      total + Math.max(0, Math.round((session.endedAt.getTime() - session.startedAt.getTime()) / 1000)),
-    0,
-  );
+  // Active time, since that is what a section already reports: a pull request
+  // whose sessions sat open overnight did not take fourteen hours of work.
+  const durationSec = sessions.reduce((total, session) => total + session.durationSec, 0);
   const iterations = ordered.reduce(
     (total, session) => total + (session.parsed?.meta.editToolUses ?? 0),
     0,

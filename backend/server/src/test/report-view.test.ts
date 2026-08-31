@@ -521,6 +521,131 @@ test("sessions are sections with their own clock, not one glued timeline", () =>
   assert.equal(report.friction.durationSec, 44 + 30);
 });
 
+test("a long silence is a row of its own and does not run the section's clock", () => {
+  // One upload left open overnight: on wall time the morning's work sat at
+  // +20:00:20, and the two passes read as one run, since the clock that told
+  // them apart is exactly the one the section no longer counts.
+  const night = 20 * 3600;
+  const lines = [
+    user("u1", 0, "Add a rate limiter."),
+    assistant("a1", 20, [use("t1", "Read", { file_path: "src/limit.ts" })]),
+    assistant("a2", 30, [use("t2", "Read", { file_path: "src/gate.ts" })]),
+    assistant("a3", 40, [use("t3", "Read", { file_path: "src/auth.ts" })]),
+    // Next morning: a day break, since the silence crossed midnight UTC.
+    assistant("a4", night, [use("t4", "Read", { file_path: "src/limit.ts" })]),
+    assistant("a5", night + 10, [use("t5", "Read", { file_path: "src/gate.ts" })]),
+    assistant("a6", night + 20, [use("t6", "Read", { file_path: "src/auth.ts" })]),
+  ];
+
+  const report = buildReportView({
+    analysisId: "an9",
+    repoFullName: "acme/api",
+    prNumber: 7,
+    prTitle: null,
+    signals: [],
+    tokens: 0,
+    sessions: [
+      {
+        id: "s1",
+        claudeSessionId: "sess-1",
+        agent: "claude",
+        startedAt: new Date(START),
+        endedAt: new Date(Date.parse(START) + (night + 30) * 1000),
+        parsed: parseLines(lines),
+      },
+    ],
+  });
+
+  const section = report.sessions[0]!;
+  const pauses = section.items.filter((item) => item.type === "pause");
+  assert.equal(pauses.length, 1);
+  const pause = pauses[0]!;
+  assert.equal(pause.type === "pause" && pause.gapSec, night - 40);
+  assert.equal(pause.type === "pause" && pause.dayBreak, true);
+  assert.equal(pause.type === "pause" && pause.resumedAt, at(night));
+
+  // The silence sits where the work stopped, and the two passes stay two:
+  // folding them into one "Explored 3 files" would hide the night whole.
+  assert.equal(pause.t, 40);
+  assert.deepEqual(
+    section.items.map((item) => item.type),
+    ["node", "group", "pause", "group"],
+  );
+
+  // What follows carries on from where the work stopped, not a day later.
+  assert.equal(section.endedAtSec, 60);
+
+  // Both clocks drop the night: the section header and the Friction Index would
+  // otherwise report twenty hours of work nobody did.
+  assert.equal(section.durationSec, 70);
+  assert.equal(report.friction.durationSec, 70);
+});
+
+test("a tool that ran long is work, and only the silence after it is a pause", () => {
+  // The forty minutes `npm test` spent running sit between two starts, exactly
+  // where a pause would: measured from the call's own start they were read as
+  // the agent walking away, and the clock lost them.
+  const ran = 40 * 60;
+  const idle = 2 * 3600;
+  const lines = [
+    user("u1", 0, "Run the suite, then fix the cache."),
+    assistant("a1", 20, [use("t1", "Bash", { command: "npm test" })]),
+    toolResult("r1", 20 + ran, "t1", "ok"),
+    assistant("a2", 30 + ran, [use("t2", "Read", { file_path: "src/cache.ts" })]),
+    toolResult("r2", 35 + ran, "t2", "line one"),
+    // Two hours of nothing, measured from the read's result rather than its call.
+    assistant("a3", 35 + ran + idle, [
+      use("t3", "Edit", {
+        file_path: "src/cache.ts",
+        old_string: "const ttl = 60;",
+        new_string: "const ttl = 600;",
+      }),
+    ]),
+  ];
+
+  const report = buildReportView({
+    analysisId: "an10",
+    repoFullName: "acme/api",
+    prNumber: 8,
+    prTitle: null,
+    signals: [],
+    tokens: 0,
+    sessions: [
+      {
+        id: "s1",
+        claudeSessionId: "sess-1",
+        agent: "claude",
+        startedAt: new Date(START),
+        endedAt: new Date(Date.parse(START) + (40 + ran + idle) * 1000),
+        parsed: parseLines(lines),
+      },
+    ],
+  });
+
+  const section = report.sessions[0]!;
+  const pauses = section.items.filter((item) => item.type === "pause");
+  assert.equal(pauses.length, 1);
+  const pause = pauses[0]!;
+  assert.equal(pause.type === "pause" && pause.gapSec, idle);
+
+  // The suite's forty minutes stayed on the clock: the read that followed it
+  // sits where it happened, not where the pause would have dragged it back to.
+  const times = new Map(
+    section.items.flatMap((item) =>
+      item.type === "node" ? [[item.label, item.t] as const] : [],
+    ),
+  );
+  assert.equal(times.get("npm test"), 20);
+  assert.equal(times.get("Reading src/cache.ts"), 30 + ran);
+
+  // The pause opens where the read's result came back, and the work that came
+  // back two hours later carries on from there — five seconds after the read,
+  // not on top of it.
+  assert.equal(pause.t, 35 + ran);
+  assert.equal(times.get("Editing src/cache.ts"), 35 + ran);
+  assert.equal(section.durationSec, 40 + ran);
+});
+
 test("the worst signal picks the band, the count moves inside it", () => {
   const signal = (severity: string): Signal =>
     ({ severity }) as unknown as Signal;

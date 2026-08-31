@@ -45,6 +45,61 @@ const ago = (days) => new Date(NOW - days * DAY);
  */
 const SCENARIOS = [
   {
+    id: "two-sessions-pauses",
+    repo: "acme/billing-api",
+    pr: 312,
+    title: "Async reconciliation loop with exponential retry",
+    branch: "feat/async-reconciliation",
+    agent: "claude",
+    state: "open",
+    days: 0.3,
+    tokens: 74_500,
+    sessions: [
+      {
+        fixture: "abandoned-approach",
+        agent: "claude",
+        days: 4.5,
+        pauses: [
+          { afterBlock: 2, gapHours: 1.5 },
+          { afterBlock: 4, gapHours: 4.5 },
+          { afterBlock: 7, gapHours: 16.0 },
+          { afterBlock: 11, gapHours: 28.0 },
+        ],
+      },
+      {
+        fixture: "control-fixed-properly",
+        agent: "kimi",
+        days: 0.3,
+      },
+    ],
+    signals: [
+      {
+        category: "stale_context",
+        severity: "medium",
+        confidence: 0.82,
+        title: "Cache warmup logic edited after 28h break without re-reading",
+        body:
+          "Work resumed after a 28h break across calendar days and edited `src/warmup.ts` based on outdated state.",
+        files: ["src/warmup.ts"],
+        diffLine: 12,
+        sessionIdx: 0,
+        anchor: { tool: "Write", match: "warmup.ts" },
+      },
+      {
+        category: "abandoned_approach",
+        severity: "low",
+        confidence: 0.74,
+        title: "Read-through caching attempt discarded after test failure",
+        body:
+          "`src/cache.ts` was rewritten to read through cache, failed npm test, and was reverted with git checkout.",
+        files: ["src/cache.ts"],
+        diffLine: null,
+        sessionIdx: 0,
+        anchor: { tool: "Bash", match: "git checkout" },
+      },
+    ],
+  },
+  {
     id: "five-sessions",
     repo: "acme/checkout",
     pr: 490,
@@ -407,25 +462,36 @@ function parseFixture(name) {
   return parseLines(lines);
 }
 
-/** Shift all timestamps in a parsed session to match the target start date. */
-function shiftSession(parsed, targetStartedAt) {
+/** Shift all timestamps in a parsed session to match the target start date, with optional injected pauses. */
+function shiftSession(parsed, targetStartedAt, pauseDefs = []) {
   const originalStart = new Date(parsed.meta?.startedAt ?? "2026-08-18T10:00:30.000Z").getTime();
   const delta = targetStartedAt.getTime() - originalStart;
   const clone = JSON.parse(JSON.stringify(parsed));
+
+  const pauseMap = new Map();
+  for (const p of pauseDefs) {
+    pauseMap.set(p.afterBlock, p.gapHours * 3600_000);
+  }
+
+  let accumulatedPause = 0;
+  for (let i = 0; i < clone.blocks.length; i++) {
+    if (pauseMap.has(i - 1)) {
+      accumulatedPause += pauseMap.get(i - 1);
+    }
+    const block = clone.blocks[i];
+    if (block.timestamp) {
+      block.timestamp = new Date(new Date(block.timestamp).getTime() + delta + accumulatedPause).toISOString();
+    }
+    if (clone.records[block.recordIndex]?.timestamp) {
+      clone.records[block.recordIndex].timestamp = block.timestamp;
+    }
+  }
+
   clone.meta.startedAt = new Date(originalStart + delta).toISOString();
   if (clone.meta.endedAt) {
-    clone.meta.endedAt = new Date(new Date(clone.meta.endedAt).getTime() + delta).toISOString();
+    clone.meta.endedAt = new Date(new Date(clone.meta.endedAt).getTime() + delta + accumulatedPause).toISOString();
   }
-  for (const record of clone.records) {
-    if (record.timestamp) {
-      record.timestamp = new Date(new Date(record.timestamp).getTime() + delta).toISOString();
-    }
-  }
-  for (const block of clone.blocks) {
-    if (block.timestamp) {
-      block.timestamp = new Date(new Date(block.timestamp).getTime() + delta).toISOString();
-    }
-  }
+
   return clone;
 }
 
@@ -455,7 +521,7 @@ const analyses = SCENARIOS.map((scenario) => {
     const sId = sDef.sessionId ?? `sess-${analysisId}-${idx + 1}-${sDef.fixture}`;
     const rawParsed = parseFixture(sDef.fixture);
     const targetStartedAt = ago(sDef.days ?? scenario.days);
-    const parsed = shiftSession(rawParsed, targetStartedAt);
+    const parsed = shiftSession(rawParsed, targetStartedAt, sDef.pauses);
     const startedAt = new Date(parsed.meta.startedAt);
     const endedAt = new Date(parsed.meta.endedAt ?? startedAt.getTime() + 600_000);
     return {

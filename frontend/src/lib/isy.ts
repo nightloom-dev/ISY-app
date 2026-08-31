@@ -62,6 +62,18 @@ export type FeedItem =
       body: string
       anchorId: string
     }
+  | {
+      type: "pause"
+      id: string
+      /** Where the silence starts, on the section's active clock. */
+      t: number
+      /** How long it lasted, in wall seconds. */
+      gapSec: number
+      /** ISO of the moment work resumed. Printed when the pause crossed a day. */
+      resumedAt: string
+      /** The silence crossed a calendar day (UTC). Absent when it did not. */
+      dayBreak?: boolean
+    }
 
 export type AgentKind =
   | "claude-code"
@@ -302,6 +314,7 @@ export type ReportSession = {
   /** 1-based, in start order. */
   index: number
   startedAt: string
+  /** Active time: the session's clock with every pause taken out. */
   durationSec: number
   /** `t` of the last node — where the closing row sits. */
   endedAtSec: number

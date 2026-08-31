@@ -4,6 +4,7 @@ import type { FeedItem, Severity } from "@/lib/isy"
 import { FeedGroup } from "@/components/feed-group"
 import { FeedNode } from "@/components/feed-node"
 import { InsightCard } from "@/components/insight-card"
+import { PauseMark } from "@/components/session-divider"
 
 export interface FeedProps {
   items: FeedItem[]
@@ -59,6 +60,17 @@ export function Feed({
               absorbed={item.absorbed}
               selectedId={selectedId}
               onSelect={onSelectNode}
+            />
+          )
+        }
+
+        if (item.type === "pause") {
+          return (
+            <PauseMark
+              key={item.id}
+              gapSec={item.gapSec}
+              resumedAt={item.resumedAt}
+              dayBreak={item.dayBreak}
             />
           )
         }
