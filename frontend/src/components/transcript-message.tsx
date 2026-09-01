@@ -1,6 +1,7 @@
 "use client"
 
-import { ChevronRight } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import {
@@ -10,6 +11,7 @@ import {
   type UnifiedDiffData,
 } from "@/lib/isy"
 import { CodeBlock } from "@/components/code-block"
+import { Markdown } from "@/components/markdown"
 import { UnifiedDiff } from "@/components/unified-diff"
 import {
   Collapsible,
@@ -98,6 +100,91 @@ function BashCall({
   )
 }
 
+/**
+ * The head of what was said, and a way to the rest.
+ *
+ * Rendering the markdown gave the prose its line breaks back, and an agent's
+ * answer to a big task is thirty of them — enough to push the tool calls it
+ * sits between off the screen, which is the thing the drawer exists to show.
+ * The clamp is a max-height and not `clamp-4`: `-webkit-line-clamp` counts
+ * lines inside one box, and this is a stack of paragraphs, lists and code.
+ *
+ * Six lines, of which the last is never text: see `FADE`.
+ */
+const CLAMP = "max-h-[calc(var(--text-code)*var(--text-code--line-height)*6)]"
+
+/**
+ * The text fades into whatever is behind it — a mask rather than a gradient
+ * over the top, because an anchored message sits on `bg-selected` and a
+ * gradient would have to name a colour it cannot know.
+ *
+ * It reaches zero at 80%, not at the bottom edge: the label sits in the last
+ * fifth, and text still half-visible under it collides with the words rather
+ * than backing them. Four lines stay readable, the fifth dissolves, the sixth
+ * is the band the label lives in.
+ */
+const FADE = "[mask-image:linear-gradient(to_bottom,#000_45%,transparent_80%)]"
+
+const LABEL =
+  "flex items-center gap-1 font-mono text-meta text-fg-muted transition-[color] duration-fast ease-isy"
+
+function Prose({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [long, setLong] = useState(false)
+
+  // Measured once, while still clamped: the text never changes under this
+  // component, and reading it after the toggle would measure the open box.
+  useEffect(() => {
+    const el = ref.current
+    if (el) setLong(el.scrollHeight > el.clientHeight + 1)
+  }, [text])
+
+  return (
+    <div className="relative flex flex-col">
+      <div
+        ref={ref}
+        className={cn("text-code text-fg", !open && cn("overflow-hidden", CLAMP, long && FADE))}
+      >
+        <Markdown text={text} />
+      </div>
+
+      {long && !open && (
+        // The whole faded band opens the message, not a control under it: the
+        // text going quiet is what says there is more, so that is what to click.
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-expanded={false}
+          className="group/more absolute inset-x-0 bottom-0 top-[45%] flex cursor-pointer items-end"
+        >
+          <span className={cn(LABEL, "group-hover/more:text-fg-strong")}>
+            Show more
+            <ChevronDown aria-hidden className="size-2.75 shrink-0" />
+          </span>
+        </button>
+      )}
+
+      {long && open && (
+        // A full-width rule ends the answer, so the tool calls under it read as
+        // the next thing rather than as more of it.
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          aria-expanded
+          className="group/less mt-2 flex cursor-pointer items-center gap-2"
+        >
+          <span aria-hidden className="h-px flex-1 bg-border-subtle" />
+          <span className={cn(LABEL, "group-hover/less:text-fg-strong")}>
+            Collapse
+            <ChevronUp aria-hidden className="size-2.75 shrink-0" />
+          </span>
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** COMPONENTS §H — mono is raw tool output, sans is what a person said. */
 export function TranscriptMessage({
   role,
@@ -164,7 +251,7 @@ export function TranscriptMessage({
         </Collapsible>
       ) : (
         <>
-          <p className="text-code text-fg">{content}</p>
+          <Prose text={content} />
           {diff && (
             <div className="pt-1">
               <UnifiedDiff {...diff} />

@@ -189,6 +189,41 @@ const SCENARIOS = [
     state: "open",
     days: 0.2,
     tokens: 61_400,
+    assistantMessage: {
+      afterBlock: 0,
+      text: `## Root Cause Analysis & Proposed Solution
+
+I've investigated why \`tests/test_rounding.py\` is failing on fractional currency conversions.
+
+### Key Observations
+1. **Precision loss during division**: \`cents()\` performs floating-point division without quantization:
+   - \`total_with_tax(19.99, 0.0825)\` produces \`21.639175\`
+   - Standard \`Math.round()\` rounds half up, but our billing specification requires **banker's rounding** (\`ROUND_HALF_EVEN\`) to minimize statistical bias across transactions.
+2. **Impacted Modules**:
+   - \`src/rounding.ts\` — core arithmetic logic
+   - \`src/checkout.ts\` — order summary calculations
+
+\`\`\`typescript
+export function roundToCents(amount: number, strategy: "half-even" | "half-up" = "half-even"): number {
+  const factor = 100;
+  if (strategy === "half-even") {
+    const scaled = amount * factor;
+    const floor = Math.floor(scaled);
+    const diff = scaled - floor;
+    if (diff === 0.5) {
+      return (floor % 2 === 0 ? floor : floor + 1) / factor;
+    }
+  }
+  return Math.round(amount * factor) / factor;
+}
+\`\`\`
+
+### Next Steps
+- [x] Identify failing test in \`test_rounding.py\`
+- [ ] Implement \`roundToCents\` helper with banker's rounding
+- [ ] Refactor \`cents()\` to use the new rounding helper
+- [ ] Verify test suite passes without regressions`,
+    },
     signals: [
       {
         category: "test_modified_to_pass",
@@ -505,6 +540,39 @@ function anchorOf(parsed, sessionId, spec) {
   return use?.uuid ? { sessionId, uuid: use.uuid, kind: use.name } : null;
 }
 
+/** Injects an assistant text block into the parsed session to simulate a rich agent response. */
+function injectAssistantMessage(parsed, config) {
+  if (!config?.text) return;
+  const after = config.afterBlock ?? 0;
+  const targetBlock = parsed.blocks[after] ?? parsed.blocks[0];
+  const timestamp = targetBlock?.timestamp ?? parsed.meta?.startedAt ?? new Date().toISOString();
+  const uuid = `msg-agent-${Math.random().toString(36).slice(2, 9)}`;
+
+  const record = {
+    type: "assistant",
+    uuid,
+    timestamp,
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: config.text }],
+    },
+  };
+  parsed.records.push(record);
+  const recordIndex = parsed.records.length - 1;
+
+  const block = {
+    type: "text",
+    recordIndex,
+    uuid,
+    timestamp,
+    isSidechain: false,
+    text: config.text,
+    raw: { type: "text", text: config.text },
+  };
+
+  parsed.blocks.splice(after + 1, 0, block);
+}
+
 const analyses = SCENARIOS.map((scenario) => {
   const analysisId = scenario.id ?? scenario.fixture;
 
@@ -522,6 +590,9 @@ const analyses = SCENARIOS.map((scenario) => {
     const rawParsed = parseFixture(sDef.fixture);
     const targetStartedAt = ago(sDef.days ?? scenario.days);
     const parsed = shiftSession(rawParsed, targetStartedAt, sDef.pauses);
+    if (sDef.assistantMessage || (idx === 0 && scenario.assistantMessage)) {
+      injectAssistantMessage(parsed, sDef.assistantMessage ?? scenario.assistantMessage);
+    }
     const startedAt = new Date(parsed.meta.startedAt);
     const endedAt = new Date(parsed.meta.endedAt ?? startedAt.getTime() + 600_000);
     return {

@@ -3,6 +3,7 @@
 import { cn } from "@/lib/utils"
 import { relTime } from "@/lib/format"
 import { SEVERITY_CLASS, SEVERITY_ICON, type Severity } from "@/lib/isy"
+import { InlineMd } from "@/components/markdown"
 import { useAbsoluteTime } from "@/components/session-context"
 
 export interface InsightCardProps {
@@ -73,7 +74,9 @@ export function InsightCard({
         )}
       >
         <span className={cn("eyebrow", sev.fg)}>{severity}</span>
-        <span className="clamp-4 text-body text-fg-strong">{body}</span>
+        <span className="clamp-4 text-body text-fg-strong">
+          <InlineMd text={body} />
+        </span>
       </span>
     </button>
   )

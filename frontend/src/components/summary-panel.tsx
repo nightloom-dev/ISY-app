@@ -13,6 +13,7 @@ import {
 } from "@/lib/isy"
 import { FilterToggle } from "@/components/filter-toggle"
 import { FrictionIndex, type FrictionIndexProps } from "@/components/friction-index"
+import { InlineMd } from "@/components/markdown"
 import { Separator } from "@/components/ui/separator"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
@@ -215,7 +216,9 @@ function FindingLink({
     >
       <Icon aria-hidden className={cn("mt-0.5 size-3 shrink-0", sev.fg)} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="clamp-2 text-body text-fg">{finding.body}</span>
+        <span className="clamp-2 text-body text-fg">
+          <InlineMd text={finding.body} />
+        </span>
         <span className="tabular font-mono text-meta text-fg-faint">
           {showSession ? `Session ${finding.sessionIndex} · ` : ""}
           {relTime(finding.t)}
