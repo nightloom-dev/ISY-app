@@ -34,7 +34,7 @@ const SYSTEM = [
 /** A still of the triage page — see the note on `ReportReplica`. */
 export function DashboardReplica() {
   return (
-    <div className="h-[560px] w-full overflow-hidden rounded-landing border border-border-default bg-panel md:h-[800px]">
+    <div className="h-[800px] w-[1136px] overflow-hidden rounded-landing border border-border-default bg-panel md:w-full">
       <div className="flex h-full bg-canvas">
         <div className="flex w-12 shrink-0 flex-col items-center gap-1 border-r border-border-default py-2">
           <span className="flex h-12 w-full items-center justify-center">

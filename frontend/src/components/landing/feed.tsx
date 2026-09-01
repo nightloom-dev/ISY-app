@@ -37,7 +37,7 @@ export function Feed({
   surface?: keyof typeof CHIP_SURFACE
 }) {
   return (
-    <div className={cn("flex w-full flex-col gap-px", className)}>
+    <div className={cn("@container flex w-full flex-col gap-px", className)}>
       {rows.map((row, i) =>
         row.kind === "insight" ? (
           <FeedInsight key={i} {...row} />
@@ -113,8 +113,10 @@ function FeedInsight({
 
   return (
     /* pl-20 = the 56px time gutter + the 24px rail, so the card starts exactly
-       at the content column of the rows above it. */
-    <div className="w-full py-3 pl-8 md:pl-20">
+       at the content column of the rows above it. Keyed to the feed's own
+       width, not the viewport: inside the replicas the feed is 1136px wide
+       even on a phone, because they scroll sideways instead of reflowing. */
+    <div className="w-full py-3 pl-8 @md:pl-20">
       <div
         className={cn(
           "relative flex overflow-hidden rounded-md border",

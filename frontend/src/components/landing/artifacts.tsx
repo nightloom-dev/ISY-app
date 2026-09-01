@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { ArrowRight } from "lucide-react"
 import { Container, H2, Eyebrow, Section } from "./chrome"
 import { Panel, PanelHeader } from "./code"
 import { DashboardReplica } from "./dashboard-replica"
@@ -62,17 +63,47 @@ export function Artifacts() {
           title="Web report"
           caption="The comment links here. The full session: friction index, where the runs and the pauses were, the transcript with tool results opened, and every insight tied to the record it came from."
         >
-          <ReportReplica />
+          <ScrollWrap>
+            <ReportReplica />
+          </ScrollWrap>
         </Artifact>
 
         <Artifact
           title="Dashboard"
           caption="Open pull requests, the runs behind them, and the files your agents keep stumbling on."
         >
-          <DashboardReplica />
+          <ScrollWrap>
+            <DashboardReplica />
+          </ScrollWrap>
         </Artifact>
       </Container>
     </Section>
+  )
+}
+
+/**
+ * The two big replicas are the one thing on the landing that cannot reflow:
+ * shrunk to 335px they stop being a picture of the product. Below `md` they
+ * keep their 1136px width and scroll sideways instead — the fade and the
+ * badge are how the artboard says so.
+ */
+function ScrollWrap({ children }: { children: ReactNode }) {
+  return (
+    <div className="relative">
+      <div className="overflow-x-auto rounded-landing md:overflow-visible">
+        {children}
+      </div>
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-y-0 right-0 w-24 rounded-r-landing bg-gradient-to-r from-transparent to-canvas/90 md:hidden"
+      />
+      <span
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 right-3.5 flex size-9 -translate-y-1/2 items-center justify-center rounded-full border border-border-strong bg-raised shadow-float md:hidden"
+      >
+        <ArrowRight className="size-4 text-fg-strong" />
+      </span>
+    </div>
   )
 }
 

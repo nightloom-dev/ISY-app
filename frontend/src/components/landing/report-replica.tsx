@@ -70,7 +70,7 @@ const SUMMARY = [
  */
 export function ReportReplica() {
   return (
-    <div className="h-[560px] w-full overflow-hidden rounded-landing border border-border-default bg-panel md:h-[800px]">
+    <div className="h-[800px] w-[1136px] overflow-hidden rounded-landing border border-border-default bg-panel md:w-full">
       <div className="flex h-full bg-canvas">
         <GlobalRail />
         <SummaryRail />
@@ -121,7 +121,7 @@ function GlobalRail() {
 
 function SummaryRail() {
   return (
-    <div className="hidden w-14 shrink-0 flex-col items-center gap-4 border-r border-border-default bg-panel py-4 md:flex">
+    <div className="flex w-14 shrink-0 flex-col items-center gap-4 border-r border-border-default bg-panel py-4">
       {SUMMARY.map(({ Icon, count, className }) => (
         <span key={count} className="flex flex-col items-center gap-1">
           <Icon aria-hidden className={cn("size-3.5", className)} />
@@ -187,7 +187,7 @@ function OpenGroup() {
 
 function Drawer() {
   return (
-    <aside className="hidden w-[520px] shrink-0 flex-col border-l border-border-default bg-drawer shadow-float lg:flex">
+    <aside className="hidden w-[520px] shrink-0 flex-col border-l border-border-default bg-drawer shadow-float max-md:flex lg:flex">
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border-subtle px-3">
         <span className="text-l-code-sm font-semibold tracking-eyebrow text-fg-muted uppercase">
           Transcript ·
