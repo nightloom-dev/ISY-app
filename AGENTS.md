@@ -193,7 +193,7 @@ POST /api/v1/sessions
 POST /webhooks/github
 GET  /r/:analysisId          302 на <PUBLIC_WEB_URL>/pr/:analysisId
 GET  /api/v1/reports/:id     публичный: доступ по неугадываемой ссылке (§9)
-GET  /api/v1/reports/:id/transcript  он же, драйвер тянет его при первом открытии
+GET  /api/v1/reports/:id/transcript  он же, фронт греет его на первом наведении
 GET  /api/v1/prs             ↓ дальше — только с сессией, скоуп по userRepos
 GET  /api/v1/notes           ?repo&branch|pr — заметки с промптами для `isy notes`
 GET  /api/v1/repos

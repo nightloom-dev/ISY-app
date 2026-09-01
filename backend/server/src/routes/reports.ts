@@ -1,11 +1,18 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { parseLines } from "isy/parser";
 import { prisma } from "../db.js";
+import { cacheView, cachedView, etagOf, reportKey } from "../report-cache.js";
 import { buildReportView } from "../report-view.js";
 import type { ReportViewData } from "../report-view.js";
 import { webBaseUrl } from "./auth.js";
 import type { Signal } from "../stage2.js";
 import { readTranscript } from "../storage.js";
+
+export interface LoadedReport {
+  view: ReportViewData;
+  /** What the view was built from: the cache key and the ETag are both this. */
+  key: string;
+}
 
 /**
  * Access is by unguessable link, with no repository permission check (§9).
@@ -13,7 +20,7 @@ import { readTranscript } from "../storage.js";
  * ponytail: the accepted §11.3 risk — a leaked link is a leaked report. Replace
  * with a GitHub permission check before the first external pilot.
  */
-export async function loadReportView(analysisId: string): Promise<ReportViewData | undefined> {
+export async function loadReportView(analysisId: string): Promise<LoadedReport | undefined> {
   const analysis = await prisma.analysis.findUnique({ where: { id: analysisId } });
   if (!analysis) return undefined;
 
@@ -26,8 +33,15 @@ export async function loadReportView(analysisId: string): Promise<ReportViewData
       startedAt: true,
       endedAt: true,
       rawPath: true,
+      updatedAt: true,
     },
   });
+
+  // The two cheap queries above run either way: they are what says whether the
+  // expensive half is still valid.
+  const key = reportKey(analysis.id, rows);
+  const cached = cachedView(key);
+  if (cached) return { view: cached, key };
 
   const sessions = [];
   for (const row of rows) {
@@ -49,7 +63,7 @@ export async function loadReportView(analysisId: string): Promise<ReportViewData
     });
   }
 
-  return buildReportView({
+  const view = buildReportView({
     analysisId: analysis.id,
     repoFullName: analysis.repoFullName,
     prNumber: analysis.prNumber,
@@ -58,6 +72,26 @@ export async function loadReportView(analysisId: string): Promise<ReportViewData
     tokens: (analysis.tokensIn ?? 0) + (analysis.tokensOut ?? 0),
     sessions,
   });
+
+  cacheView(key, view);
+  return { view, key };
+}
+
+/**
+ * The report never changes once the analysis has run, so a reader who comes
+ * back gets a 304 instead of the payload. `no-cache` is "store it and ask",
+ * not "do not store it".
+ */
+function fresh(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  prefix: string,
+  key: string,
+): boolean {
+  const etag = etagOf(prefix, key);
+  reply.header("cache-control", "private, no-cache");
+  reply.header("etag", etag);
+  return request.headers["if-none-match"] === etag;
 }
 
 export async function registerReportRoutes(app: FastifyInstance): Promise<void> {
@@ -69,7 +103,8 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
   app.get<{ Params: { id: string } }>("/api/v1/reports/:id", async (request, reply) => {
     const report = await loadReportView(request.params.id);
     if (!report) return reply.code(404).send({ error: "no such report" });
-    const { transcript: _transcript, ...rest } = report;
+    if (fresh(request, reply, "report", report.key)) return reply.code(304).send();
+    const { transcript: _transcript, ...rest } = report.view;
     return rest;
   });
 
@@ -78,7 +113,9 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
     async (request, reply) => {
       const report = await loadReportView(request.params.id);
       if (!report) return reply.code(404).send({ error: "no such report" });
-      return { transcript: report.transcript };
+      // A different body under the same key, so a different tag.
+      if (fresh(request, reply, "transcript", report.key)) return reply.code(304).send();
+      return { transcript: report.view.transcript };
     },
   );
 

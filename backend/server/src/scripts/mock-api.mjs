@@ -658,8 +658,33 @@ function notesFor(query) {
   };
 }
 
+/**
+ * Reports are split into page payload and on-demand transcript (`routes/reports.ts`),
+ * matching what production serves to the front-end.
+ */
+function reportFor(path) {
+  if (!path.startsWith("/api/v1/reports/")) return undefined;
+  const sub = path.slice(16);
+  if (sub.endsWith("/transcript")) {
+    const id = decodeURIComponent(sub.slice(0, -11));
+    const report = reports.get(id);
+    return report ? { transcript: report.transcript } : undefined;
+  }
+  const id = decodeURIComponent(sub);
+  const report = reports.get(id);
+  if (!report) return undefined;
+  const { transcript: _transcript, ...rest } = report;
+  return rest;
+}
+
 createServer(async (request, response) => {
   const [path, search = ""] = request.url.split("?");
+
+  if (path.startsWith("/r/")) {
+    response.writeHead(302, { location: `/pr/${encodeURIComponent(decodeURIComponent(path.slice(3)))}` });
+    response.end();
+    return;
+  }
 
   // The one write the UI makes: the whole object in, what was kept back out.
   if (request.method === "PUT" && path === "/api/v1/settings") {
@@ -672,8 +697,7 @@ createServer(async (request, response) => {
   }
 
   const body =
-    (path.startsWith("/api/v1/reports/") &&
-      reports.get(decodeURIComponent(path.slice(16)))) ||
+    reportFor(path) ||
     (path === "/api/v1/notes" && notesFor(new URLSearchParams(search))) ||
     (path === "/api/v1/settings" && { settings }) ||
     (path === "/api/v1/repo-config" && repoConfig(new URLSearchParams(search))) ||

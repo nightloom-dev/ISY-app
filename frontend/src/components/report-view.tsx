@@ -47,9 +47,11 @@ export function ReportView({
   now,
 }: ReportViewProps) {
   const [selection, setSelection] = useState<Selection>(null)
-  /** `null` until the drawer has been opened once; `[]` only if that failed. */
+  /** `null` until the transcript has been fetched once. */
   const [transcript, setTranscript] = useState<TranscriptMessageData[] | null>(null)
   const [failed, setFailed] = useState(false)
+  /** So the fetch below runs once however many things ask for it. */
+  const asked = useRef(false)
   const [activeFilters, setActiveFilters] = useState<Set<Severity>>(
     () => new Set(SEVERITY_ORDER)
   )
@@ -175,31 +177,41 @@ export function ReportView({
 
   const open = selection !== null
 
-  // Fetched on the first open and kept: the transcript is most of a report's
-  // bytes, and a reader who never opens the drawer never pays for them.
-  useEffect(() => {
-    if (!open || transcript || failed) return
-    let live = true
+  /**
+   * The transcript, fetched once and kept: it is most of a report's bytes and a
+   * reader who never opens the drawer never pays for them.
+   *
+   * Called on the first hint that the drawer is coming — the pointer entering
+   * the feed, or focus landing in it — rather than on the click, so the round
+   * trip happens while the reader is still choosing what to click. The effect
+   * below is the backstop for the ways in that skip a pointer entirely.
+   */
+  const loadTranscript = useCallback(() => {
+    if (asked.current) return
+    asked.current = true
     fetch(`/pr/${encodeURIComponent(analysisId)}/transcript`)
       .then((response) => {
         if (!response.ok) throw new Error(`transcript answered ${response.status}`)
         return response.json() as Promise<{ transcript: TranscriptMessageData[] }>
       })
-      .then((data) => {
-        if (live) setTranscript(data.transcript)
-      })
+      .then((data) => setTranscript(data.transcript))
       .catch(() => {
         // The feed and the notes are still readable; only the evidence is not.
-        if (live) setFailed(true)
+        setFailed(true)
       })
-    return () => {
-      live = false
-    }
-  }, [open, transcript, failed, analysisId])
+  }, [analysisId])
+
+  useEffect(() => {
+    if (open) loadTranscript()
+  }, [open, loadTranscript])
+
   const empty = sessions.every((session) => session.items.length === 0)
 
   return (
-    <div className="flex h-full">
+    // One pair of handlers on the whole column, not one per row: the pointer
+    // arriving anywhere in the report is the earliest honest sign that a drawer
+    // is about to be opened.
+    <div className="flex h-full" onPointerEnter={loadTranscript} onFocusCapture={loadTranscript}>
       <SummaryPanel
         pr={pr}
         friction={friction}
@@ -258,14 +270,9 @@ export function ReportView({
         anchorSeverity={
           selection?.kind === "insight" ? selection.severity : undefined
         }
+        focusId={selection?.kind === "node" ? selection.id : null}
         messages={transcript ?? []}
-        notice={
-          transcript
-            ? undefined
-            : failed
-              ? "Transcript unavailable."
-              : "Loading transcript…"
-        }
+        status={transcript ? undefined : failed ? "failed" : "pending"}
         sessionId={selection?.sessionId ?? ""}
         onClose={() => setSelection(null)}
       />

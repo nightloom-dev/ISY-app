@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ChevronUp, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -11,9 +11,15 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 export interface DrawerProps {
   open: boolean
   anchorId: string | null
+  /**
+   * The message the drawer was opened on when no insight anchors it — the feed
+   * row that was clicked. It clips and scrolls exactly like an anchor; what it
+   * does not do is wear the anchor's severity ring.
+   */
+  focusId?: string | null
   messages: TranscriptMessageData[]
-  /** Why there are no messages yet — fetching, or the fetch failed. */
-  notice?: string
+  /** Where the transcript is: on its way, or not coming. */
+  status?: "pending" | "failed"
   onClose: () => void
   sessionId: string
   /** Severity of the insight the drawer was opened from, if any. */
@@ -28,6 +34,9 @@ export interface DrawerProps {
 const BEFORE = 6
 const AFTER = 3
 
+/** Placeholder rows, uneven so they read as text rather than as a table. */
+const SKELETON = ["62%", "88%", "45%", "74%", "91%", "38%", "80%", "56%"]
+
 /**
  * COMPONENTS §G — the evidence. Push, never overlay: it widens the layout and
  * the SummaryPanel collapses in the same --duration-base beat.
@@ -35,8 +44,9 @@ const AFTER = 3
 export function Drawer({
   open,
   anchorId,
+  focusId,
   messages,
-  notice,
+  status,
   onClose,
   sessionId,
   anchorSeverity,
@@ -45,11 +55,13 @@ export function Drawer({
   /** The anchor whose window the reader opened up. Moving on re-clips by itself. */
   const [expanded, setExpanded] = useState<string | null>(null)
 
-  // Opened from an insight, the drawer answers one question, and the whole
-  // session behind it buries the answer. Opened from a feed node there is no
-  // question yet, so the transcript stays whole.
-  const at = anchorId ? messages.findIndex((m) => m.id === anchorId) : -1
-  const clip = at !== -1 && expanded !== anchorId
+  // The drawer answers one question — the note, or the row that was clicked —
+  // and the whole session behind it buries the answer. Committing thousands of
+  // messages to open one of them also blocks the thread for as long as it takes
+  // to build them, which is the freeze the reader feels on the click.
+  const focus = anchorId ?? focusId ?? null
+  const at = focus ? messages.findIndex((m) => m.id === focus) : -1
+  const clip = at !== -1 && expanded !== focus
   // A shut drawer renders nothing. `inert` hides the panel from the reader, not
   // from the browser: every message in it was still marked up, shipped inside
   // the page and hydrated, and a long report carries thousands of them.
@@ -69,14 +81,15 @@ export function Drawer({
     return () => window.removeEventListener("keydown", onKey)
   }, [open, onClose])
 
-  // Jump to the anchor without animation, as specified. `messages` is in the
-  // dependencies because they arrive after the drawer opens: on the very first
-  // open there is nothing to scroll to yet.
-  useEffect(() => {
-    if (!open || !anchorId) return
-    const el = bodyRef.current?.querySelector(`[data-message-id="${anchorId}"]`)
+  // Jump to the anchor without animation, as specified. Before the paint, or
+  // the reader sees the top of the transcript for a frame and then a jerk —
+  // `messages` is in the dependencies because they arrive after the first open,
+  // and until they do there is nothing to scroll to.
+  useLayoutEffect(() => {
+    if (!open || !focus) return
+    const el = bodyRef.current?.querySelector(`[data-message-id="${focus}"]`)
     el?.scrollIntoView({ block: "start", behavior: "auto" })
-  }, [open, anchorId, messages])
+  }, [open, focus, messages])
 
   return (
     <aside
@@ -113,7 +126,7 @@ export function Drawer({
             {clip && omitted > 0 && (
               <button
                 type="button"
-                onClick={() => setExpanded(anchorId)}
+                onClick={() => setExpanded(focus)}
                 className="mb-3 flex w-fit cursor-pointer items-center gap-1.5 rounded-sm bg-raised px-2 py-1 transition-[background-color] duration-fast ease-isy hover:bg-hover"
               >
                 <ChevronUp aria-hidden className="size-2.75 shrink-0 text-fg-muted" />
@@ -122,8 +135,19 @@ export function Drawer({
                 </span>
               </button>
             )}
-            {open && shown.length === 0 && notice && (
-              <p className="font-mono text-meta text-fg-muted">{notice}</p>
+            {open && shown.length === 0 && status === "pending" && (
+              // Late on purpose (`--animate-fade-in-late`): a transcript that
+              // arrives in under 150 ms should not flash a skeleton on its way.
+              <div className="flex animate-fade-in-late flex-col gap-3" aria-hidden>
+                {SKELETON.map((width, n) => (
+                  <div key={n} className="skeleton-line" style={{ width }} />
+                ))}
+              </div>
+            )}
+            {open && shown.length === 0 && status === "failed" && (
+              <p className="font-mono text-meta text-fg-muted">
+                Transcript unavailable.
+              </p>
             )}
             {shown.map((m) => (
               <div key={m.id} data-message-id={m.id}>

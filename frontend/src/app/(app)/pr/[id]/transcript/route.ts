@@ -30,7 +30,12 @@ export async function GET(
     throw error
   }
 
-  return NextResponse.json({
-    transcript: await highlightTranscript(data.transcript),
-  })
+  return NextResponse.json(
+    { transcript: await highlightTranscript(data.transcript) },
+    {
+      // A finished report does not change, and tokenizing it again costs the
+      // Shiki pass as well as the fetch. Private: the link is the access.
+      headers: { "cache-control": "private, max-age=300" },
+    },
+  )
 }
