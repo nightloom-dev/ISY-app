@@ -12,6 +12,8 @@ export interface DrawerProps {
   open: boolean
   anchorId: string | null
   messages: TranscriptMessageData[]
+  /** Why there are no messages yet — fetching, or the fetch failed. */
+  notice?: string
   onClose: () => void
   sessionId: string
   /** Severity of the insight the drawer was opened from, if any. */
@@ -34,6 +36,7 @@ export function Drawer({
   open,
   anchorId,
   messages,
+  notice,
   onClose,
   sessionId,
   anchorSeverity,
@@ -66,12 +69,14 @@ export function Drawer({
     return () => window.removeEventListener("keydown", onKey)
   }, [open, onClose])
 
-  // Jump to the anchor without animation, as specified.
+  // Jump to the anchor without animation, as specified. `messages` is in the
+  // dependencies because they arrive after the drawer opens: on the very first
+  // open there is nothing to scroll to yet.
   useEffect(() => {
     if (!open || !anchorId) return
     const el = bodyRef.current?.querySelector(`[data-message-id="${anchorId}"]`)
     el?.scrollIntoView({ block: "start", behavior: "auto" })
-  }, [open, anchorId])
+  }, [open, anchorId, messages])
 
   return (
     <aside
@@ -116,6 +121,9 @@ export function Drawer({
                   {omitted} earlier {omitted === 1 ? "step" : "steps"}
                 </span>
               </button>
+            )}
+            {open && shown.length === 0 && notice && (
+              <p className="font-mono text-meta text-fg-muted">{notice}</p>
             )}
             {shown.map((m) => (
               <div key={m.id} data-message-id={m.id}>

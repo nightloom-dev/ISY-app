@@ -2,7 +2,6 @@ import { notFound, redirect } from "next/navigation"
 
 import { ReportView } from "@/components/report-view"
 import { NotFound, SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
-import { highlightTranscript } from "@/lib/highlight"
 import type { ActivePR, ReportViewData } from "@/lib/isy"
 import { requestNow } from "@/lib/now"
 
@@ -40,7 +39,7 @@ export default async function ReportPage({ params }: PageProps<"/pr/[id]">) {
       breadcrumbRepo={report.breadcrumbRepo}
       friction={report.friction}
       sessions={report.sessions}
-      transcript={await highlightTranscript(report.transcript)}
+      analysisId={report.analysisId}
       switcherItems={switcherItems}
       now={now}
     />

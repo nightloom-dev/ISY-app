@@ -330,8 +330,16 @@ export type ReportViewData = {
   breadcrumbRepo: string
   friction: { score: number; iterations: number; durationSec: number }
   sessions: ReportSession[]
-  transcript: TranscriptMessageData[]
 }
+
+/**
+ * The drawer's contents, which the page does not carry: the transcript is nine
+ * tenths of a report's bytes and most readers never open it. Fetched from
+ * `/pr/:id/transcript` the first time the drawer opens — through the page's own
+ * route rather than the API, because the tokens are cut server-side (Shiki's
+ * grammars are megabytes and have no business in the browser).
+ */
+export type TranscriptData = { transcript: TranscriptMessageData[] }
 
 /**
  * Analysis settings, in the vocabulary `.isy.yml` uses — the same object

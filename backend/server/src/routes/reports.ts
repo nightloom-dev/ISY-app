@@ -61,11 +61,26 @@ export async function loadReportView(analysisId: string): Promise<ReportViewData
 }
 
 export async function registerReportRoutes(app: FastifyInstance): Promise<void> {
+  /**
+   * The page, without the transcript: it is nine tenths of the payload and
+   * belongs to a drawer most readers never open, so it is fetched when it is
+   * opened (`/api/v1/reports/:id/transcript`) rather than shipped with the feed.
+   */
   app.get<{ Params: { id: string } }>("/api/v1/reports/:id", async (request, reply) => {
     const report = await loadReportView(request.params.id);
     if (!report) return reply.code(404).send({ error: "no such report" });
-    return report;
+    const { transcript: _transcript, ...rest } = report;
+    return rest;
   });
+
+  app.get<{ Params: { id: string } }>(
+    "/api/v1/reports/:id/transcript",
+    async (request, reply) => {
+      const report = await loadReportView(request.params.id);
+      if (!report) return reply.code(404).send({ error: "no such report" });
+      return { transcript: report.transcript };
+    },
+  );
 
   /**
    * The link every published comment carries (`report.ts:reportLink`). The page

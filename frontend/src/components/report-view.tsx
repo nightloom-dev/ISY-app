@@ -31,7 +31,8 @@ export interface ReportViewProps {
   breadcrumbRepo: string
   friction: { score: number; iterations: number; durationSec: number }
   sessions: ReportSession[]
-  transcript: TranscriptMessageData[]
+  /** The drawer fetches its transcript by this id, the first time it opens. */
+  analysisId: string
   switcherItems: PRSummary[]
   now: number
 }
@@ -41,11 +42,14 @@ export function ReportView({
   breadcrumbRepo,
   friction,
   sessions,
-  transcript,
+  analysisId,
   switcherItems,
   now,
 }: ReportViewProps) {
   const [selection, setSelection] = useState<Selection>(null)
+  /** `null` until the drawer has been opened once; `[]` only if that failed. */
+  const [transcript, setTranscript] = useState<TranscriptMessageData[] | null>(null)
+  const [failed, setFailed] = useState(false)
   const [activeFilters, setActiveFilters] = useState<Set<Severity>>(
     () => new Set(SEVERITY_ORDER)
   )
@@ -170,6 +174,28 @@ export function ReportView({
   }, [findings])
 
   const open = selection !== null
+
+  // Fetched on the first open and kept: the transcript is most of a report's
+  // bytes, and a reader who never opens the drawer never pays for them.
+  useEffect(() => {
+    if (!open || transcript || failed) return
+    let live = true
+    fetch(`/pr/${encodeURIComponent(analysisId)}/transcript`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`transcript answered ${response.status}`)
+        return response.json() as Promise<{ transcript: TranscriptMessageData[] }>
+      })
+      .then((data) => {
+        if (live) setTranscript(data.transcript)
+      })
+      .catch(() => {
+        // The feed and the notes are still readable; only the evidence is not.
+        if (live) setFailed(true)
+      })
+    return () => {
+      live = false
+    }
+  }, [open, transcript, failed, analysisId])
   const empty = sessions.every((session) => session.items.length === 0)
 
   return (
@@ -232,7 +258,14 @@ export function ReportView({
         anchorSeverity={
           selection?.kind === "insight" ? selection.severity : undefined
         }
-        messages={transcript}
+        messages={transcript ?? []}
+        notice={
+          transcript
+            ? undefined
+            : failed
+              ? "Transcript unavailable."
+              : "Loading transcript…"
+        }
         sessionId={selection?.sessionId ?? ""}
         onClose={() => setSelection(null)}
       />
