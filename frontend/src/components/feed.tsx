@@ -80,6 +80,7 @@ export function Feed({
         return (
           <InsightCard
             key={item.id}
+            id={item.id}
             t={item.t}
             severity={item.severity}
             body={item.body}

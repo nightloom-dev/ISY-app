@@ -29,7 +29,19 @@ export function SessionDivider({
   first,
 }: SessionDividerProps) {
   return (
-    <div className={cn("relative flex items-center gap-2 pb-3", first ? "pt-1" : "pt-10")}>
+    // Sticky, and the air above it is a margin rather than padding: on a
+    // five-hour report the header is the only thing saying which session the
+    // rows under the pointer belong to, and a 40px band of padding would ride
+    // along with it. Sections are siblings in one column, so the next header
+    // pushes this one out on its way in.
+    <div
+      className={cn(
+        // Padding stays symmetric: the hairline behind the row is placed at
+        // 50% of this box, so uneven padding would leave it off the text.
+        "sticky top-0 z-[var(--z-sticky)] flex items-center gap-2 bg-canvas py-2",
+        first ? "mt-0" : "mt-8"
+      )}
+    >
       <span
         aria-hidden
         className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border-default"

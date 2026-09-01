@@ -6,6 +6,8 @@ import { SEVERITY_CLASS, SEVERITY_ICON, type Severity } from "@/lib/isy"
 import { useAbsoluteTime } from "@/components/session-context"
 
 export interface InsightCardProps {
+  /** Marks the row in the DOM, so the findings list can scroll to it. */
+  id: string
   t: number
   severity: Severity
   body: string
@@ -20,6 +22,7 @@ export interface InsightCardProps {
  * column, so its text lines up with the node labels above it.
  */
 export function InsightCard({
+  id,
   t,
   severity,
   body,
@@ -33,6 +36,7 @@ export function InsightCard({
   return (
     <button
       type="button"
+      data-insight-id={id}
       onClick={onOpenTrace}
       aria-pressed={selected}
       className="group/insight flex w-full cursor-pointer items-start text-left"
