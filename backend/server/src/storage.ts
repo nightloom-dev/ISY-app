@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { gunzip } from "node:zlib";
 import { promisify } from "node:util";
+import { maskTranscript } from "./mask.js";
 
 const gunzipAsync = promisify(gunzip);
 
@@ -27,11 +28,24 @@ export async function storeTranscript(
   return path;
 }
 
-/** The stored gzip JSONL as text, ready for the parser (§7.2). */
+/**
+ * The stored gzip JSONL as text, ready for the parser (§7.2), with every
+ * absolute path masked (§11).
+ *
+ * The masking sits here rather than at each caller because this is the only
+ * door out of storage: the cascade and the report page both come through it,
+ * and a new consumer cannot forget. The measurement scripts read fixtures off
+ * the working tree instead, so they call `maskTranscript` themselves — an eval
+ * on an unmasked transcript measures an input production never sends.
+ *
+ * What was uploaded stays on disk as it arrived — a transcript is evidence, and
+ * rewriting it would make the content hash a lie — so this is the boundary
+ * where the developer's machine stops being visible.
+ */
 export async function readTranscript(rawPath: string): Promise<string> {
   const compressed = await readFile(rawPath);
   const plain = await gunzipAsync(compressed);
-  return plain.toString("utf8");
+  return maskTranscript(plain.toString("utf8"));
 }
 
 /**

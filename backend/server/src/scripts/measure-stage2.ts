@@ -3,6 +3,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { parseLines } from "isy/parser";
 import { runStage0 } from "isy/stage0";
+import { maskTranscript } from "../mask.js";
 import { trimForModel } from "../stage2.js";
 
 /**
@@ -107,7 +108,10 @@ function attribute(transcript: string): { breakdown: Breakdown; records: number 
 }
 
 async function measure(file: string): Promise<Measured> {
-  const raw = await readFile(file, "utf8");
+  // The fixture is a transcript as it was recorded; production only ever hands
+  // a model one that came back through `storage.ts:readTranscript`. Masked here
+  // too, or the measurement is of an input the models never get (§11).
+  const raw = maskTranscript(await readFile(file, "utf8"));
   const trimmed = trimForModel(raw);
   const { breakdown, records } = attribute(trimmed.transcript);
   return {

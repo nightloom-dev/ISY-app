@@ -3,6 +3,7 @@ import type { SignalCategory } from "isy/types";
 import type { CascadeStage } from "./cascade.js";
 import { SURVIVAL_EXEMPT } from "./gate.js";
 import type { SignalEvidence } from "./evidence.js";
+import { maskSignals } from "./mask.js";
 import type { Signal } from "./stage2.js";
 import { clock, day, span } from "./time.js";
 
@@ -85,15 +86,26 @@ function fileAnchor(path: string): string {
   return createHash("sha256").update(path).digest("hex");
 }
 
+/** The path as GitHub hashes it: from the repository root, no leading `./`. */
+function repoPath(file: string): string {
+  return file.replace(/^\.?\/+/, "");
+}
+
 /**
  * The file as a link the reviewer can follow: into the diff when the model
  * placed the signal on a line, at the head commit otherwise. A path is what the
  * model read out of a transcript, so it is normalised but never trusted to be
  * in the diff — a link to a file GitHub cannot find lands on the Files tab,
  * which is where the reviewer was going anyway.
+ *
+ * A path that is still not repository-relative after masking — `~/…`, a drive
+ * letter — is one the model invented rather than read: the transcript it was
+ * given had every path relative already. GitHub has no such file under any
+ * commit, so it is printed rather than linked.
  */
 function fileLink(file: string, diffLine: number | null, pr: PrRef): string {
-  const path = file.replace(/^\.?\/+/, "");
+  const path = repoPath(file);
+  if (/^(?:~|[\\/]|[A-Za-z]:)/.test(path)) return `\`${path}\``;
   const href =
     diffLine === null
       ? `https://github.com/${pr.repoFullName}/blob/${pr.prHeadSha}/${encodeURI(path)}`
@@ -233,8 +245,9 @@ function plain(text: string): string {
 function where(signal: Signal): string {
   const file = signal.files[0];
   if (!file) return "In this pull request";
-  const path = file.replace(/^\.?\/+/, "");
-  const also = signal.files.length > 1 ? `, also ${signal.files.slice(1).join(", ")}` : "";
+  const path = repoPath(file);
+  const rest = signal.files.slice(1).map(repoPath);
+  const also = rest.length > 0 ? `, also ${rest.join(", ")}` : "";
   const at = signal.diffLine === null ? "" : ` around line ${signal.diffLine}`;
   return `In ${path}${at}${also}`;
 }
@@ -261,7 +274,13 @@ function when(signal: Signal): string {
  * time anyone reads it, and §11 rules out quoting its prompts or its thinking,
  * so the fixing agent gets a place, a finding and a task rather than a history.
  */
-export function agentPromptText(signal: Signal, pr: Pick<PrRef, "repoFullName" | "prNumber">): string {
+export function agentPromptText(
+  signal: Signal,
+  pr: Pick<PrRef, "repoFullName" | "prNumber">,
+): string {
+  // Masked by whoever read the signal — `renderReport` here, `signalsOf` for
+  // `isy notes` — because masking every path costs a pass over every field and
+  // this function is called once per note inside a render that already did it.
   const absent =
     !signal.survivedToDiff && !SURVIVAL_EXEMPT.has(signal.category)
       ? " The edit never reached the diff, so read it as intent from the session, not as code in the file."
@@ -340,7 +359,10 @@ function callout(signals: readonly Signal[], analysisId: string): string | undef
 }
 
 /** The comment body for a pull request the gate cleared for publication (§8). */
-export function renderReport({ signals, sessionCount, analysisId, ...pr }: ReportInput): string {
+export function renderReport({ signals: stored, sessionCount, analysisId, ...pr }: ReportInput): string {
+  // The last gate before GitHub. Everything published here was masked when it
+  // was stored; a comment re-rendered from an older analysis was not.
+  const signals = maskSignals(stored);
   return [
     HEADING,
     callout(signals, analysisId),

@@ -840,12 +840,17 @@ const THROWAWAY =
  */
 const READER = /^\s*(?:sudo\s+)?(?:cat|head|tail|less|more|bat|nl|wc|sed|awk|rg|grep|egrep|fgrep|jq|yq|xxd|od|file|stat|diff|echo|printf|git\s+(?:show|diff|log|grep))\b/;
 
-/** A path this repository owns: `~/android` is the user's machine, not the work. */
-function insideProject(session: ParsedSession, path: string): boolean {
-  if (path.startsWith("~")) return false;
-  if (!path.startsWith("/")) return true;
-  const cwd = session.meta.cwd;
-  return cwd !== undefined && (path === cwd || path.startsWith(`${cwd}/`));
+/**
+ * A path this repository owns: `~/android` is the user's machine, not the work.
+ *
+ * Stage 0 only ever sees a redacted transcript — `analyze.ts` redacts before it
+ * parses, the server masks on the way out of storage — and redaction is what
+ * makes a path inside the working directory relative (§11). So the question is
+ * the shape of the path, and there is no working directory left to compare
+ * against: `.` is all that survives of it.
+ */
+function insideProject(path: string): boolean {
+  return !path.startsWith("~") && !path.startsWith("/");
 }
 
 /**
@@ -864,7 +869,7 @@ function removedPaths(session: ParsedSession, segment: string): string[] {
   for (const raw of (match[2] ?? "").trim().split(/\s+/)) {
     const path = raw.replace(/["']/g, "");
     if (path.length === 0 || path.startsWith("-") || path.includes("$")) continue;
-    if (THROWAWAY.test(path) || !insideProject(session, path)) continue;
+    if (THROWAWAY.test(path) || !insideProject(path)) continue;
     paths.push(path);
   }
 

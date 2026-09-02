@@ -200,6 +200,8 @@ Answer with JSON only, matching the schema. No prose outside the JSON. Rules:
 2. Every signal names at least one file, and destructive_command names the path or table
    the command hit. Leave "files" empty only when the command touched nothing the
    repository contains — a force-pushed branch, a dropped database. Never invent a path.
+   Write every path the way the transcripts and the diff already do: relative to the
+   repository root ("src/a.ts"), never as a location on a machine ("/home/…", "~/…").
    Set "diffLine" to the line number in the file
    after the change — the number on the right-hand side of the diff, because the report
    turns it into a link into the pull request. Use null when you cannot place it there —

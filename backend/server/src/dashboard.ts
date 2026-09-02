@@ -1,3 +1,4 @@
+import { maskSignals } from "./mask.js";
 import { CATEGORY_LABELS, agentPromptText } from "./report.js";
 import { frictionScore } from "./report-view.js";
 import { uiAgent, uiSeverity } from "./serialize.js";
@@ -90,7 +91,9 @@ export interface HotSpot {
 }
 
 export function signalsOf(row: AnalysisRow): Signal[] {
-  return Array.isArray(row.signals) ? (row.signals as unknown as Signal[]) : [];
+  // The one door onto stored signals for every dashboard answer, so masking an
+  // analysis written before the rule existed happens once, here (§11).
+  return Array.isArray(row.signals) ? maskSignals(row.signals as unknown as Signal[]) : [];
 }
 
 /**

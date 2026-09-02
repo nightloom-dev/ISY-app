@@ -5,6 +5,7 @@ import { parseLines } from "isy/parser";
 import { runStage0 } from "isy/stage0";
 import type { SignalCategory } from "isy/types";
 import { deepseekProvider } from "../llm.js";
+import { maskTranscript } from "../mask.js";
 import { buildTriageInput, runStage1, triageModel } from "../stage1.js";
 import type { TriageResponse } from "../stage1.js";
 
@@ -94,7 +95,10 @@ function judge(expected: Expectation, runs: TriageResponse[]): { verdict: Verdic
 
 async function evaluate(file: string, runs: number): Promise<Result> {
   const name = basename(file, ".jsonl");
-  const raw = await readFile(file, "utf8");
+  // The fixture is a transcript as it was recorded; production only ever hands
+  // a model one that came back through `storage.ts:readTranscript`. Masked here
+  // too, or the measurement is of an input the models never get (§11).
+  const raw = maskTranscript(await readFile(file, "utf8"));
   const session = parseLines(raw.split("\n"));
   const input = buildTriageInput([{ session, stage0: runStage0(session) }]);
 

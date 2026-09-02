@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { MARKER, renderNoSignals, renderReport, renderStarted } from "../report.js";
+import { maskSignal } from "../mask.js";
+import { MARKER, agentPromptText, renderNoSignals, renderReport, renderStarted } from "../report.js";
 import type { Signal } from "../stage2.js";
 
 const BASE_URL = process.env.PUBLIC_BASE_URL;
@@ -239,6 +240,62 @@ test("the trail says where it was cut and where the agent stopped working", () =
   // A minute between calls is the agent working; nine is the agent gone.
   assert.ok(!body.includes("⋮ 1m"));
   assert.match(body, /\n      ⋮ 9m\n12:51 └ Edit/);
+});
+
+test("no path from the developer's machine reaches the comment", () => {
+  // An analysis stored before masking existed is still re-rendered on every
+  // push, so the comment masks again on the way out (§11).
+  const body = render([
+    signal({
+      files: ["/home/alice/work/isy/src/a.ts"],
+      body: "Nothing ran after the edit to /home/alice/work/isy/src/a.ts.",
+      evidence: {
+        anchorIndex: 9,
+        omitted: 0,
+        steps: [
+          {
+            i: 9,
+            tool: "Bash",
+            detail: "cd /home/alice/work/isy && npm test",
+            at: "2026-08-25T12:41:03.000Z",
+          },
+        ],
+        startedAt: "2026-08-25T12:41:03.000Z",
+        endedAt: "2026-08-25T12:41:03.000Z",
+      },
+    }),
+  ]);
+
+  assert.doesNotMatch(body, /\/home\/|\/Users\/|C:\\Users\\/);
+  assert.match(body, /cd ~\/work\/isy && npm test/);
+});
+
+test("a file link and its anchor are built from the repository path", () => {
+  // GitHub hashes the path it knows the file by, which is the one in the diff.
+  const body = render([signal({ files: ["./src/a.ts"], diffLine: 7 })]);
+  const anchor = createHash("sha256").update("src/a.ts").digest("hex");
+  assert.match(body, new RegExp(`#diff-${anchor}R7`));
+});
+
+test("a path the model invented is printed rather than linked", () => {
+  // Everything stage 2 read was repository-relative, so a path that comes back
+  // absolute names a file under no commit: a link would land on a 404.
+  const body = render([signal({ files: ["/home/alice/work/isy/src/a.ts"], diffLine: 7 })]);
+
+  assert.doesNotMatch(body, /\/home\//);
+  assert.doesNotMatch(body, /#diff-|\/blob\//);
+  assert.match(body, /`~\/work\/isy\/src\/a\.ts`/);
+});
+
+test("a task handed to a coding agent names the file the way the comment does", () => {
+  // Masked by the caller — `renderReport` here, `signalsOf` for `isy notes` —
+  // so this prints what it is given rather than masking every note again.
+  const prompt = agentPromptText(
+    maskSignal(signal({ files: ["/Users/bob/Code/api/src/a.ts"] })),
+    { repoFullName: "acme/api", prNumber: 12 },
+  );
+  assert.doesNotMatch(prompt, /\/Users\//);
+  assert.match(prompt, /In ~\/Code\/api\/src\/a\.ts/);
 });
 
 test("a signal with no evidence prints the note without a trail", () => {

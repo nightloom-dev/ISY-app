@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseLines } from "isy/parser";
+import { maskTranscript } from "../mask.js";
 import type { ToolUse } from "isy/types";
 import {
   buildReportView,
@@ -98,14 +99,22 @@ test("an absolute path is shown relative to where the agent worked", () => {
       message: { role: "assistant", content: [use(uuid, "Read", input)] },
     });
 
-  const session = parseLines([
-    line("p1", 1, { file_path: `${cwd}/click/src/click/core.py` }),
-    line("p2", 2, { file_path: "/etc/hosts" }),
-    line("p3", 3, {
-      file_path: "/usr/lib/python3/site-packages/click/core.py",
-    }),
-    line("p4", 4, { file_path: "src/relative.ts" }),
-  ]);
+  // Through the door every transcript leaves storage by (§11): masking is what
+  // makes a path under the working directory relative, and the feed labels what
+  // masking left rather than relativising a second time against a `cwd` that
+  // masking already turned into `.`.
+  const session = parseLines(
+    maskTranscript(
+      [
+        line("p1", 1, { file_path: `${cwd}/click/src/click/core.py` }),
+        line("p2", 2, { file_path: "/etc/hosts" }),
+        line("p3", 3, {
+          file_path: "/usr/lib/python3/site-packages/click/core.py",
+        }),
+        line("p4", 4, { file_path: "src/relative.ts" }),
+      ].join("\n"),
+    ).split("\n"),
+  );
   const nodes = feedNodes(session, Date.parse(START));
 
   assert.deepEqual(
@@ -124,7 +133,7 @@ test("an absolute path is shown relative to where the agent worked", () => {
   assert.deepEqual(
     nodes.map((node) => node.path),
     [
-      `${cwd}/click/src/click/core.py`,
+      undefined,
       undefined,
       "/usr/lib/python3/site-packages/click/core.py",
       undefined,
@@ -335,7 +344,9 @@ test("an insight lands on the transcript message its anchor points at", () => {
     ],
   });
 
-  const insight = report.sessions[0]!.items.find((item) => item.type === "insight");
+  const insight = report.sessions[0]!.items.find(
+    (item) => item.type === "insight",
+  );
   assert.ok(insight && insight.type === "insight");
   // FRONT-BACK D5: the front end has no "high".
   assert.equal(insight.severity, "critical");
@@ -400,7 +411,9 @@ test("an anchor on a tool_result lands on the call that asked for it", () => {
     ],
   });
 
-  const insight = report.sessions[0]!.items.find((item) => item.type === "insight");
+  const insight = report.sessions[0]!.items.find(
+    (item) => item.type === "insight",
+  );
   assert.ok(insight && insight.type === "insight");
   // `r2` answers `t6`, the Bash call in record `a8`.
   assert.ok(insight.anchorId.startsWith("a8-"));
@@ -534,8 +547,12 @@ test("a long silence is a row of its own and does not run the section's clock", 
     assistant("a3", 40, [use("t3", "Read", { file_path: "src/auth.ts" })]),
     // Next morning: a day break, since the silence crossed midnight UTC.
     assistant("a4", night, [use("t4", "Read", { file_path: "src/limit.ts" })]),
-    assistant("a5", night + 10, [use("t5", "Read", { file_path: "src/gate.ts" })]),
-    assistant("a6", night + 20, [use("t6", "Read", { file_path: "src/auth.ts" })]),
+    assistant("a5", night + 10, [
+      use("t5", "Read", { file_path: "src/gate.ts" }),
+    ]),
+    assistant("a6", night + 20, [
+      use("t6", "Read", { file_path: "src/auth.ts" }),
+    ]),
   ];
 
   const report = buildReportView({
@@ -592,7 +609,9 @@ test("a tool that ran long is work, and only the silence after it is a pause", (
     user("u1", 0, "Run the suite, then fix the cache."),
     assistant("a1", 20, [use("t1", "Bash", { command: "npm test" })]),
     toolResult("r1", 20 + ran, "t1", "ok"),
-    assistant("a2", 30 + ran, [use("t2", "Read", { file_path: "src/cache.ts" })]),
+    assistant("a2", 30 + ran, [
+      use("t2", "Read", { file_path: "src/cache.ts" }),
+    ]),
     toolResult("r2", 35 + ran, "t2", "line one"),
     // Two hours of nothing, measured from the read's result rather than its call.
     assistant("a3", 35 + ran + idle, [
@@ -1024,6 +1043,83 @@ test("the row budget is spent on rows, and every session keeps its share", () =>
   assert.equal(second!.items.length, 3);
 });
 
+test("the report page carries no path from the developer's machine", () => {
+  // The page is public by link (§9), so this is the widest of the three
+  // audiences. Masking happens once, where a transcript leaves storage
+  // (`storage.ts:readTranscript`), and everything the page builds is downstream
+  // of it — the hover path, the diff header, the code header, a command and its
+  // output alike.
+  const cwd = "/home/alice/work/isy";
+  const raw = [
+    JSON.stringify({
+      type: "assistant",
+      uuid: "m1",
+      cwd,
+      timestamp: at(1),
+      message: {
+        role: "assistant",
+        content: [use("t1", "Read", { file_path: `${cwd}/src/auth.ts` })],
+      },
+    }),
+    toolResult("m2", 2, "t1", "     1\tconst x = 1;"),
+    JSON.stringify({
+      type: "assistant",
+      uuid: "m3",
+      timestamp: at(4),
+      message: {
+        role: "assistant",
+        content: [
+          use("t2", "Edit", {
+            file_path: `${cwd}/src/auth.ts`,
+            old_string: "const x = 1;",
+            new_string: "const x = 2;",
+          }),
+        ],
+      },
+    }),
+    JSON.stringify({
+      type: "assistant",
+      uuid: "m4",
+      timestamp: at(6),
+      message: {
+        role: "assistant",
+        content: [use("t3", "Bash", { command: `cd ${cwd} && npm test` })],
+      },
+    }),
+    toolResult("m5", 8, "t3", `FAIL ${cwd}/src/auth.test.ts:12:3`),
+  ].join("\n");
+
+  const report = buildReportView({
+    analysisId: "an1",
+    repoFullName: "acme/api",
+    prNumber: 42,
+    prTitle: "Auth",
+    signals: [],
+    tokens: 0,
+    sessions: [
+      {
+        id: "s1",
+        claudeSessionId: "sess-1",
+        agent: "claude",
+        startedAt: new Date(START),
+        endedAt: new Date(Date.parse(START) + 8_000),
+        parsed: parseLines(maskTranscript(raw).split("\n")),
+      },
+    ],
+  });
+
+  assert.doesNotMatch(JSON.stringify(report), /\/home\/|\/Users\/|C:\\\\Users/);
+
+  const node = report.sessions[0]!.items.flatMap((item) =>
+    item.type === "group" ? item.items : item.type === "node" ? [item] : [],
+  ).find((item) => item.label.startsWith("Reading"));
+  assert.equal(node?.label, "Reading src/auth.ts");
+  assert.equal(node?.path, undefined, "the label already shows the whole path");
+
+  const command = report.transcript.find((message) => message.command);
+  assert.equal(command?.command, "cd . && npm test");
+});
+
 test("a moment the transcript recorded twice is one row, not two", () => {
   // A turn, and the same turn grafted back into the file further down: same
   // call ids, same words, same clock. What a rewind's discarded branch, a
@@ -1044,7 +1140,9 @@ test("a moment the transcript recorded twice is one row, not two", () => {
   );
   // The drawer walks the same list, or a row would open the wrong message.
   assert.deepEqual(
-    transcriptMessages(session).map((message) => message.toolName ?? message.role),
+    transcriptMessages(session).map(
+      (message) => message.toolName ?? message.role,
+    ),
     ["user", "assistant", "Bash", "Bash"],
   );
 });
@@ -1064,7 +1162,13 @@ test("work that really happened twice keeps both rows", () => {
 
   assert.deepEqual(
     feedNodes(session, Date.parse(START)).map((node) => node.label),
-    ["User message", "npm test", "npm test", "Assistant message", "Assistant message"],
+    [
+      "User message",
+      "npm test",
+      "npm test",
+      "Assistant message",
+      "Assistant message",
+    ],
   );
 });
 

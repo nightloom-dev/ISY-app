@@ -6,6 +6,7 @@ import type { Candidate, ParsedSession } from "isy/types";
 import type { Session } from "./generated/prisma/client.js";
 import { buildEvidence } from "./evidence.js";
 import { applyGate } from "./gate.js";
+import { maskSignals } from "./mask.js";
 import { DEFAULT_CONFIG, candidateAllowed, signalAllowed } from "./repo-config.js";
 import type { RepoConfig } from "./repo-config.js";
 import type { LlmProvider } from "./llm.js";
@@ -372,7 +373,14 @@ export async function runCascade(
 
   // Stage 2 names its own categories and files, so the repository's settings
   // are applied to what it returned as well, not only to what it was given.
-  const grounded = deep.signals.filter((signal) => !selfReported(signal, parsed));
+  // Masking here takes a home off a path the model spelled out; it cannot make
+  // one repository-relative, because the working directory was masked out of
+  // the transcript before the model saw it and the server never learns one.
+  // Everything stage 2 read was relative already, so a path that comes back
+  // absolute is one it invented: `ignore_paths` will not match it and
+  // `report.ts:fileLink` prints it rather than linking a file GitHub has not
+  // got. Keeping them relative is rule 8 of the prompt; this is the floor.
+  const grounded = maskSignals(deep.signals).filter((signal) => !selfReported(signal, parsed));
   const allowed = attachEvidence(grounded, parsed).filter((signal) =>
     signalAllowed(signal, config),
   );

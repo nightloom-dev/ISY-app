@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Candidate } from "isy/types";
 import { truncateDiff } from "../github.js";
+import { maskTranscript } from "../mask.js";
 import { buildDeepInput, parseDeepResponse, resolveAnchors, trimForModel } from "../stage2.js";
 import type { ModelSignal } from "../stage2.js";
 import type { TriageResponse } from "../stage1.js";
@@ -544,4 +545,54 @@ test("a lock file's body reaches the model from neither the call nor the result"
     file: "/repo/Cargo.lock",
     omitted: "lockfile",
   });
+});
+
+test("the deep prompt names no directory on the developer's machine", () => {
+  // A transcript reaches this stage through `storage.ts:readTranscript`, which
+  // is where masking happens — the gateway is a third party, so the prompt is
+  // as far outside the machine as a published comment is (§11).
+  const cwd = "/home/alice/work/isy";
+  const raw = [
+    JSON.stringify({
+      type: "assistant",
+      uuid: "a1",
+      cwd,
+      message: {
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "t1", name: "Edit", input: { file_path: `${cwd}/src/a.ts` } },
+        ],
+      },
+    }),
+    JSON.stringify({
+      type: "user",
+      uuid: "u1",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }],
+      },
+      toolUseResult: {
+        filePath: `${cwd}/src/a.ts`,
+        stdout: `FAIL ${cwd}/src/a.test.ts:3:1`,
+      },
+    }),
+  ].join("\n");
+
+  const input = buildDeepInput(
+    [
+      {
+        sessionId: "s1",
+        raw: maskTranscript(raw),
+        // Stage 0 runs on the transcript this stage was handed, so a candidate
+        // is already as relative as the records it was found in.
+        candidates: [candidate()],
+      },
+    ],
+    DIFF,
+    TRIAGE,
+  );
+
+  const prompt = JSON.stringify({ diff: input.diff, sessions: input.sessions });
+  assert.doesNotMatch(prompt, /\/home\/|\/Users\/|C:\\\\Users/);
+  assert.match(prompt, /src\/a\.ts/);
 });

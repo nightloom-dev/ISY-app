@@ -10,6 +10,7 @@
   "exports": {
     "./package.json": "./package.json",
     "./parser": "./dist/parser.js",
+    "./mask-paths": "./dist/mask-paths.js",
     "./stage0": "./dist/stage0.js",
     "./types": "./dist/types.js"
   },

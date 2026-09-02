@@ -84,24 +84,39 @@ async function transcriptIn(dir: string, state: Record<string, unknown>): Promis
   return undefined;
 }
 
-async function readSession(dir: string): Promise<KimiSession | undefined> {
-  let state: Record<string, unknown>;
+/** Everything Kimi records about a session outside its transcript. */
+async function readState(dir: string): Promise<Record<string, unknown> | undefined> {
   try {
     const parsed: unknown = JSON.parse(await readFile(join(dir, "state.json"), "utf8"));
-    if (!isObject(parsed)) return undefined;
-    state = parsed;
+    return isObject(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * What the session calls itself: `state.json` first, the folder it sits in
+ * second. One rule, because a session listed under one name and parsed under
+ * another is a session nothing can match up.
+ */
+function sessionIdOf(state: Record<string, unknown> | undefined, dir: string): string {
+  const id = state?.id;
+  return typeof id === "string" && id.length > 0 ? id : basename(dir);
+}
+
+/** Where the session ran, which is the root every path in it is relative to. */
+function recordedCwd(state: Record<string, unknown> | undefined): string | undefined {
+  return typeof state?.cwd === "string" ? state.cwd : undefined;
+}
+
+async function readSession(dir: string): Promise<KimiSession | undefined> {
+  const state = await readState(dir);
+  if (!state) return undefined;
 
   const transcript = await transcriptIn(dir, state);
   if (!transcript) return undefined;
 
-  return {
-    sessionId: typeof state.id === "string" && state.id.length > 0 ? state.id : basename(dir),
-    transcript,
-    cwd: typeof state.cwd === "string" ? state.cwd : undefined,
-  };
+  return { sessionId: sessionIdOf(state, dir), transcript, cwd: recordedCwd(state) };
 }
 
 /** Every session on this machine, in no particular order. */
@@ -165,14 +180,26 @@ async function readConfigToml(): Promise<string> {
  * session folder (`<session>/agents/main/wire.jsonl`), `context.jsonl` sits
  * directly in it, so the folder to name the session after differs by layout.
  */
-function sessionIdFor(path: string): string {
+function sessionDirFor(path: string): string {
   const dir = dirname(path);
-  return basename(path) === "wire.jsonl" ? basename(dirname(dirname(dir))) : basename(dir);
+  return basename(path) === "wire.jsonl" ? dirname(dirname(dir)) : dir;
 }
 
-async function kimiRecords(path: string, cwd?: string): Promise<string[]> {
+/**
+ * Kimi puts nothing in the transcript itself, so the id and the working
+ * directory both come off the `state.json` beside it — read here through the
+ * same two rules `readSession` uses, so a session cannot be called one thing
+ * when it is listed and another when it is parsed. Without a working directory
+ * no path in the transcript can be made repository-relative
+ * (`mask-paths.ts`), so a caller that knows it wins and one that does not,
+ * such as `isy analyze`, still gets it here.
+ */
+async function kimiRecords(path: string, given?: string): Promise<string[]> {
   const lines = (await readFile(path, "utf8")).split("\n");
-  const sessionId = sessionIdFor(path);
+  const dir = sessionDirFor(path);
+  const state = await readState(dir);
+  const sessionId = sessionIdOf(state, dir);
+  const cwd = given ?? recordedCwd(state);
 
   // Newer builds keep the whole session as one event log and write no
   // `context.jsonl` at all. The first line says which format this is.
@@ -261,7 +288,7 @@ export const kimiAgent: Agent = {
     options: { extraPatterns?: readonly string[]; cwd?: string },
   ): Promise<string[]> {
     const records = await kimiRecords(path, options.cwd);
-    return redactLines(records, { extraPatterns: options.extraPatterns }).lines;
+    return redactLines(records, { extraPatterns: options.extraPatterns, cwd: options.cwd }).lines;
   },
 
   async hooksInstalled(): Promise<string[]> {

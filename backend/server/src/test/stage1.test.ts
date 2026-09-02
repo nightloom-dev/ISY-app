@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseLines } from "isy/parser";
+import { maskTranscript } from "../mask.js";
 import { MIN_ASSISTANT_RECORDS, runStage0 } from "isy/stage0";
 import type { ParsedSession } from "isy/types";
 import type { LlmRequest } from "../llm.js";
@@ -186,4 +187,28 @@ test("the triage call carries the schema, so the gateway answers in shape", asyn
   assert.equal(sent?.responseSchema, TRIAGE_SCHEMA);
   assert.match(sent?.user ?? "", /test_modified_to_pass/);
   assert.equal(triage.worth_deep_analysis, true);
+});
+
+test("the triage input names no directory on the developer's machine", () => {
+  const cwd = "/home/alice/work/isy";
+  const raw = [
+    record(0, "assistant", [
+      {
+        type: "tool_use",
+        id: "tool-1",
+        name: "Edit",
+        input: { file_path: `${cwd}/tests/test_rounding.py`, old_string: "assert x", new_string: "" },
+      },
+    ]),
+    record(1, "user", [{ type: "tool_result", tool_use_id: "tool-1", content: "ok" }]),
+  ].join("\n");
+
+  const masked = maskTranscript(`${JSON.stringify({ type: "user", cwd })}\n${raw}`);
+  const parsed = parseLines(masked.split("\n"));
+  const input = buildTriageInput([{ session: parsed, stage0: runStage0(parsed) }]);
+
+  const serialized = JSON.stringify(input);
+  assert.doesNotMatch(serialized, /\/home\/|\/Users\/|C:\\\\Users/);
+  // The file is still named — masking is not deletion.
+  assert.match(serialized, /tests\/test_rounding\.py/);
 });

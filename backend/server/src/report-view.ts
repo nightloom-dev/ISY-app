@@ -298,20 +298,17 @@ const VERB: Record<string, string> = {
 };
 
 /**
- * A path as the reader would say it: relative to where the agent was working.
+ * A path as the reader would say it.
  *
- * `/home/main/Documents/Code/Team/isy-test/click/src/click/core.py` is four
- * words of machine and one of information. Outside the working directory —
- * `/etc`, another checkout — the last two segments keep enough to tell two
- * `core.py` apart, with the cut marked so nobody reads it as a real path.
+ * Everything under the working directory arrives relative already — masking
+ * made it so on the way out of storage (§11), and the working directory itself
+ * came through as `.`. So a path still absolute here is somewhere else: `/etc`,
+ * another checkout. The last two segments keep enough to tell two `core.py`
+ * apart, with the cut marked so nobody reads it as a real path.
  */
-function shortPath(value: string, cwd: string | undefined): string {
+function shortPath(value: string): string {
   if (!/^([/\\]|[a-zA-Z]:)/.test(value)) return value;
   const parts = value.split(/[/\\]/).filter(Boolean);
-  const root = (cwd ?? "").split(/[/\\]/).filter(Boolean);
-  if (root.length > 0 && parts.length > root.length && root.every((seg, i) => parts[i] === seg)) {
-    return parts.slice(root.length).join("/");
-  }
   return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : `/${parts.join("/")}`;
 }
 
@@ -325,9 +322,9 @@ function pathOf(use: ToolUse): string | undefined {
   return undefined;
 }
 
-function labelOfTool(use: ToolUse, cwd: string | undefined): string {
+function labelOfTool(use: ToolUse): string {
   const path = pathOf(use);
-  const detail = path ? shortPath(path, cwd) : detailOf(use);
+  const detail = path ? shortPath(path) : detailOf(use);
   const kind = kindOfTool(use.name);
   const verb = VERB[use.name];
   if (verb) return detail ? `${verb} ${detail}` : use.name;
@@ -444,7 +441,7 @@ export function feedNodes(
     if (block.type === "text" && !block.text?.trim()) continue;
 
     const id = block.uuid ? `${block.uuid}-${index}` : `b${index}`;
-    const label = use ? labelOfTool(use, session.meta.cwd) : labelOfBlock(block, record);
+    const label = use ? labelOfTool(use) : labelOfBlock(block, record);
     // The label trades the machine's path for the reader's. The whole one is
     // still worth a hover, so it rides along whenever the label cut something.
     const path = use ? pathOf(use) : undefined;

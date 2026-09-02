@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { parseLines } from "isy/parser";
 import { prisma } from "../db.js";
 import { cacheView, cachedView, etagOf, reportKey } from "../report-cache.js";
+import { maskSignals } from "../mask.js";
 import { buildReportView } from "../report-view.js";
 import type { ReportViewData } from "../report-view.js";
 import { webBaseUrl } from "./auth.js";
@@ -68,7 +69,7 @@ export async function loadReportView(analysisId: string): Promise<LoadedReport |
     repoFullName: analysis.repoFullName,
     prNumber: analysis.prNumber,
     prTitle: analysis.prTitle,
-    signals: (analysis.signals ?? []) as unknown as Signal[],
+    signals: maskSignals((analysis.signals ?? []) as unknown as Signal[]),
     tokens: (analysis.tokensIn ?? 0) + (analysis.tokensOut ?? 0),
     sessions,
   });

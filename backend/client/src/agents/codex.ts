@@ -177,7 +177,7 @@ export const codexAgent: Agent = {
     options: { extraPatterns?: readonly string[]; cwd?: string },
   ): Promise<string[]> {
     const records = await codexRecords(path, options.cwd);
-    return redactLines(records, { extraPatterns: options.extraPatterns }).lines;
+    return redactLines(records, { extraPatterns: options.extraPatterns, cwd: options.cwd }).lines;
   },
 
   hooksInstalled: () => installedHooksIn(hookFile()),

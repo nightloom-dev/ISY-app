@@ -1,12 +1,21 @@
 import { createReadStream } from "node:fs";
+import { homedir } from "node:os";
 import { basename } from "node:path";
 import { createInterface } from "node:readline";
+import {
+  PATH_KEYS,
+  REDACTION_MARKER,
+  marker,
+  maskPath,
+  maskPaths,
+  resolveRoots,
+  rootOf,
+} from "./mask-paths.js";
+import type { MaskRoots, PreparedRoots } from "./mask-paths.js";
 
-export const REDACTION_MARKER = "ISY_REDACTED";
-
-export function marker(type: string): string {
-  return `[${REDACTION_MARKER}:${type}]`;
-}
+// The marker vocabulary lives with the path rules, which cannot import this
+// module back without a cycle. Re-exported so every caller has one import.
+export { REDACTION_MARKER, marker };
 
 export interface RedactionRule {
   type: string;
@@ -84,6 +93,15 @@ interface RedactContext {
   rules: RedactionRule[];
   counts: Record<string, number>;
   envToolUseIds: Set<string>;
+  /**
+   * Mutable: a transcript names its own working directory on every record, so a
+   * caller that did not pass one still gets repository-relative paths. The
+   * first record that carries one wins — a session that wanders between
+   * directories is judged from where it started.
+   */
+  roots: PreparedRoots;
+  /** Whether the working directory was given rather than read off a record. */
+  rootGiven: boolean;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -173,7 +191,13 @@ function redactValue(value: unknown, context: RedactContext, key?: string): unkn
       count(context, "assignment", 1);
       return marker("assignment");
     }
-    return applyRules(value, context.rules, (type, amount) => count(context, type, amount));
+    const secretsGone = applyRules(value, context.rules, (type, amount) =>
+      count(context, type, amount),
+    );
+    // Paths last: a secret already replaced by its marker must not then be read
+    // as a directory, and `[ISY_REDACTED:…]` carries no slash to be read as one.
+    const mask = key && PATH_KEYS.has(key) ? maskPath : maskPaths;
+    return mask(secretsGone, context.roots, (amount) => count(context, "path", amount));
   }
 
   if (Array.isArray(value)) return value.map((item) => redactValue(item, context));
@@ -189,15 +213,24 @@ function redactValue(value: unknown, context: RedactContext, key?: string): unkn
   return value;
 }
 
+/** The working directory this transcript recorded, before anything is rewritten. */
+function learnRoot(record: Record<string, unknown>, context: RedactContext): void {
+  if (context.rootGiven || context.roots.cwd) return;
+  const cwd = rootOf(record);
+  if (!cwd) return;
+  context.roots = { ...context.roots, ...resolveRoots({ cwd }) };
+}
+
 function redactRecord(
   record: Record<string, unknown>,
   context: RedactContext,
 ): Record<string, unknown> {
+  learnRoot(record, context);
   scanDotenv(record, context);
   return redactValue(record, context) as Record<string, unknown>;
 }
 
-export interface RedactOptions {
+export interface RedactOptions extends MaskRoots {
   extraPatterns?: readonly string[];
 }
 
@@ -206,6 +239,10 @@ function createContext(options: RedactOptions, invalid: string[]): RedactContext
     rules: [...BUILTIN_RULES, ...compileExtraRules(options.extraPatterns, invalid)],
     counts: {},
     envToolUseIds: new Set(),
+    // The home directory is this machine's and is never in the transcript's
+    // gift, so it is read here rather than passed by every caller.
+    roots: resolveRoots({ cwd: options.cwd, home: options.home ?? homedir() }),
+    rootGiven: Boolean(options.cwd),
   };
 }
 
@@ -227,8 +264,11 @@ function redactOneLine(line: string, context: RedactContext): { line: string; un
   try {
     parsed = JSON.parse(trimmed);
   } catch {
+    const secretsGone = applyRules(trimmed, context.rules, (type, amount) =>
+      count(context, type, amount),
+    );
     return {
-      line: applyRules(trimmed, context.rules, (type, amount) => count(context, type, amount)),
+      line: maskPaths(secretsGone, context.roots, (amount) => count(context, "path", amount)),
       unparsed: true,
     };
   }

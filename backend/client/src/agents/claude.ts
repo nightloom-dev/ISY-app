@@ -51,7 +51,10 @@ export const claudeAgent: Agent = {
     options: { extraPatterns?: readonly string[]; cwd?: string },
   ): Promise<string[]> {
     // Streams the file rather than loading it: real transcripts reach tens of MB.
-    const { lines } = await redactTranscriptFile(path, { extraPatterns: options.extraPatterns });
+    const { lines } = await redactTranscriptFile(path, {
+      extraPatterns: options.extraPatterns,
+      cwd: options.cwd,
+    });
     return lines;
   },
 

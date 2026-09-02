@@ -227,6 +227,50 @@ test("every builtin rule replaces with the shared marker prefix", () => {
   }
 });
 
+test("masks absolute paths in a record, learning the root from the record itself", () => {
+  const record = {
+    type: "assistant",
+    cwd: "/home/alice/work/isy",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "tool_use", name: "Edit", input: { file_path: "/home/alice/work/isy/src/a.ts" } },
+        { type: "tool_use", name: "Bash", input: { command: "cd /home/alice/work/isy && npm test" } },
+      ],
+    },
+  };
+
+  const { lines, summary } = redactLines([JSON.stringify(record)]);
+  const parsed = JSON.parse(lines[0]!) as typeof record;
+
+  // The working directory is the one thing every record repeats, so it is the
+  // root even when the hook did not say where the session ran.
+  assert.equal(parsed.cwd, ".");
+  assert.equal((parsed.message.content[0] as { input: { file_path: string } }).input.file_path, "src/a.ts");
+  assert.equal(
+    (parsed.message.content[1] as { input: { command: string } }).input.command,
+    "cd . && npm test",
+  );
+  assert.ok((summary.counts.path ?? 0) >= 3);
+});
+
+test("the working directory the caller names wins over the one on the record", () => {
+  const record = { type: "user", cwd: "/home/alice/elsewhere", message: { role: "user", content: "/home/alice/work/isy/src/a.ts" } };
+  const { lines } = redactLines([JSON.stringify(record)], { cwd: "/home/alice/work/isy" });
+  const parsed = JSON.parse(lines[0]!) as { message: { content: string } };
+  assert.equal(parsed.message.content, "src/a.ts");
+});
+
+test("masks a home path in a transcript that never says where it ran", () => {
+  const out = redactOne("failed to open /Users/dave/Library/Caches/pnpm/store");
+  assert.equal(out, "failed to open ~/Library/Caches/pnpm/store");
+});
+
+test("a secret and a path in one string do not interfere", () => {
+  const out = redactOne("wrote sk-abcdefghij0123456789XYZ to /home/alice/.netrc");
+  assert.equal(out, `wrote ${marker("openai_key")} to ~/.netrc`);
+});
+
 test("leaves ordinary source code untouched", () => {
   const code = "const total = items.reduce((sum, item) => sum + item.price, 0);";
   assert.equal(applyRules(code, BUILTIN_RULES), code);
