@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { structuredPatch } from "diff";
 
 import type { ContentBlock, ParsedSession, ToolUse, TranscriptRecord } from "isy/types";
@@ -338,6 +340,64 @@ function labelOfTool(use: ToolUse, cwd: string | undefined): string {
 }
 
 /**
+ * What a block is, for telling a second copy of a moment from a second moment.
+ *
+ * A call is its tool-use id: every adapter carries over the id the CLI issued
+ * (`agents/*-records.ts`), and no two calls share one. A message is its words
+ * at its millisecond. `undefined` means the block has nothing that could
+ * identify it — a `tool_result`, or a record that arrived without a clock —
+ * and is never treated as a copy of anything.
+ */
+function identityOf(block: ContentBlock): string | undefined {
+  if (block.type === "tool_use") {
+    return typeof block.raw.id === "string" ? `use:${block.raw.id}` : undefined;
+  }
+  if (block.type !== "text" && block.type !== "thinking") return undefined;
+  if (!block.timestamp || !block.text) return undefined;
+
+  // Hashed rather than kept: a transcript is tens of megabytes, and holding a
+  // second copy of every message to key a Set on is most of that again.
+  const digest = createHash("sha1").update(block.text).digest("base64");
+  return `${block.type}:${block.isSidechain ? "side" : "main"}:${block.timestamp}:${digest}`;
+}
+
+/**
+ * The session's blocks with every moment appearing once, each keeping the
+ * position it holds in the transcript.
+ *
+ * A transcript can carry the same moment twice, and none of the ways it
+ * happens are ISY's to prevent: an agent that writes a turn both as it streams
+ * and again when it lands in its context, a rewind whose discarded branch is
+ * grafted back into the file (`agents/kimi-records.ts`), a session file handed
+ * a copy of its own history when it was resumed. The upload path cannot fix it
+ * either — it is byte-faithful by design, and the server stores what it was
+ * sent — so the view is where a duplicate has to stop, or the feed tells the
+ * reader the agent did the work twice.
+ *
+ * Not fixed in the parser: it is deliberately one record per line, and the
+ * record indices it hands out are what a `commits` mark counts against
+ * (`routes/sessions.ts`), so dropping one there would move a session's history
+ * out from under its commits. The index kept here is the original one, so the
+ * ids built from it — which the drawer's anchors are (FRONT-BACK D6) — are the
+ * same ids whether or not anything was dropped.
+ */
+export function distinctBlocks(session: ParsedSession): { block: ContentBlock; index: number }[] {
+  const seen = new Set<string>();
+  const kept: { block: ContentBlock; index: number }[] = [];
+
+  for (const [index, block] of session.blocks.entries()) {
+    const identity = identityOf(block);
+    if (identity !== undefined) {
+      if (seen.has(identity)) continue;
+      seen.add(identity);
+    }
+    kept.push({ block, index });
+  }
+
+  return kept;
+}
+
+/**
  * Seconds from the origin the caller passes in, negative included: a block that
  * sits before it is a fact about the origin being provisional, not about the
  * block. Nothing when the record carried no usable time.
@@ -360,6 +420,8 @@ function secondsSince(base: number, timestamp: string | undefined): number | und
  * which every agent's transcript carries once its adapter is done with it. Only
  * `extractPauses` wants it, and a node ships to the browser as it stands, so it
  * is handed back on the side rather than hung on the node.
+ *
+ * A moment the transcript recorded twice gets one node (`distinctBlocks`).
  */
 export function feedNodes(
   session: ParsedSession,
@@ -372,7 +434,7 @@ export function feedNodes(
   // A record with no timestamp keeps the time of the one before it: the feed is
   // in transcript order, and a missing clock must not throw the node to the top.
   let last = 0;
-  for (const [index, block] of session.blocks.entries()) {
+  for (const { block, index } of distinctBlocks(session)) {
     if (block.type !== "tool_use" && block.type !== "text" && block.type !== "thinking") continue;
 
     const record = session.records[block.recordIndex];
@@ -738,7 +800,10 @@ export function transcriptMessages(session: ParsedSession): TranscriptMessageDat
   const messages: TranscriptMessageData[] = [];
   const useById = new Map(session.toolUses.map((use) => [use.id, use]));
 
-  for (const [index, block] of session.blocks.entries()) {
+  // The same list the feed walks, so a row and the message it opens keep the
+  // same id — and a moment the transcript recorded twice is one message here
+  // too, not two.
+  for (const { block, index } of distinctBlocks(session)) {
     const id = block.uuid ? `${block.uuid}-${index}` : `b${index}`;
 
     if (block.type === "text") {
@@ -1006,8 +1071,11 @@ export function buildReportView(source: ReportSource): ReportViewData {
   // Active time, since that is what a section already reports: a pull request
   // whose sessions sat open overnight did not take fourteen hours of work.
   const durationSec = sessions.reduce((total, session) => total + session.durationSec, 0);
+  // Counted by id, not by row: a transcript that recorded a call twice
+  // (`distinctBlocks`) must not report the agent as having worked twice as hard.
   const iterations = ordered.reduce(
-    (total, session) => total + (session.parsed?.toolUses.length ?? 0),
+    (total, session) =>
+      total + new Set((session.parsed?.toolUses ?? []).map((use) => use.id)).size,
     0,
   );
 

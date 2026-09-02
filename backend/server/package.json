@@ -12,6 +12,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "prune-transcripts": "tsx src/scripts/prune-transcripts.ts",
+    "inspect-transcript": "tsx src/scripts/inspect-transcript.ts",
     "backfill-pr-state": "tsx src/scripts/backfill-pr-state.ts",
     "eval:triage": "tsx src/scripts/eval-triage.ts",
     "measure:stage2": "tsx src/scripts/measure-stage2.ts"

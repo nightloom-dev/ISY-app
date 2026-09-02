@@ -1023,3 +1023,76 @@ test("the row budget is spent on rows, and every session keeps its share", () =>
   // What the tail session actually has, not what the budget had left over.
   assert.equal(second!.items.length, 3);
 });
+
+test("a moment the transcript recorded twice is one row, not two", () => {
+  // A turn, and the same turn grafted back into the file further down: same
+  // call ids, same words, same clock. What a rewind's discarded branch, a
+  // resumed session's copied history and a double-writing agent log all leave.
+  const turn = [
+    user("u1", 0, "Run the tests."),
+    assistant("a1", 4, [{ type: "text", text: "Running them now." }]),
+    assistant("a2", 6, [use("t1", "Bash", { command: "npm test" })]),
+    toolResult("r1", 8, "t1", "ok"),
+    assistant("a3", 10, [use("t2", "Bash", { command: "npm run lint" })]),
+    toolResult("r2", 12, "t2", "ok"),
+  ];
+  const session = parseLines([...turn, ...turn]);
+
+  assert.deepEqual(
+    feedNodes(session, Date.parse(START)).map((node) => node.label),
+    ["User message", "Assistant message", "npm test", "npm run lint"],
+  );
+  // The drawer walks the same list, or a row would open the wrong message.
+  assert.deepEqual(
+    transcriptMessages(session).map((message) => message.toolName ?? message.role),
+    ["user", "assistant", "Bash", "Bash"],
+  );
+});
+
+test("work that really happened twice keeps both rows", () => {
+  const session = parseLines([
+    user("u1", 0, "Try again."),
+    // The same command, run a second time: a call of its own, with its own id.
+    assistant("a1", 4, [use("t1", "Bash", { command: "npm test" })]),
+    toolResult("r1", 6, "t1", "1 failing"),
+    assistant("a2", 10, [use("t2", "Bash", { command: "npm test" })]),
+    toolResult("r2", 12, "t2", "ok"),
+    // The same words, said again later.
+    assistant("a3", 20, [{ type: "text", text: "Done." }]),
+    assistant("a4", 30, [{ type: "text", text: "Done." }]),
+  ]);
+
+  assert.deepEqual(
+    feedNodes(session, Date.parse(START)).map((node) => node.label),
+    ["User message", "npm test", "npm test", "Assistant message", "Assistant message"],
+  );
+});
+
+test("a duplicated transcript does not double the iteration count", () => {
+  const turn = [
+    user("u1", 0, "Ship it."),
+    assistant("a1", 4, [use("t1", "Bash", { command: "npm test" })]),
+    toolResult("r1", 6, "t1", "ok"),
+  ];
+
+  const report = buildReportView({
+    analysisId: "an3",
+    repoFullName: "acme/api",
+    prNumber: 9,
+    prTitle: "Twice",
+    signals: [],
+    tokens: 0,
+    sessions: [
+      {
+        id: "s1",
+        claudeSessionId: "sess-1",
+        agent: "claude",
+        startedAt: new Date(START),
+        endedAt: new Date(Date.parse(START) + 6_000),
+        parsed: parseLines([...turn, ...turn]),
+      },
+    ],
+  });
+
+  assert.equal(report.friction.iterations, 1);
+});
