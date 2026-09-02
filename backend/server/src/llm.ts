@@ -24,6 +24,14 @@ export interface LlmResponse {
   tokensIn: number;
   tokensOut: number;
   costUsd: number;
+  /**
+   * What the model thought before answering, when the gateway hands it back.
+   * Nothing in the pipeline reads it — it exists so a signal can be argued with
+   * after the fact, and it is dumped next to the answer it produced. Note this
+   * is the reasoning of the model ISY runs, not the `thinking` blocks of the
+   * agent under analysis: those never leave the transcript (§11).
+   */
+  reasoning?: string;
 }
 
 export interface LlmProvider {
@@ -57,7 +65,8 @@ export function costUsd(model: string, tokensIn: number, tokensOut: number): num
 }
 
 interface ChatCompletion {
-  choices?: { message?: { content?: string } }[];
+  /** `reasoning` is an OpenRouter extension; a gateway without it simply omits it. */
+  choices?: { message?: { content?: string; reasoning?: string } }[];
   /** `cost` is an OpenRouter extension; DeepSeek and the Zen gateway omit it. */
   usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
 }
@@ -81,6 +90,7 @@ export function parseCompletion(body: ChatCompletion, model: string): LlmRespons
     throw new Error(`the model did not return JSON: ${content.slice(0, 200)}`);
   }
 
+  const reasoning = body.choices?.[0]?.message?.reasoning;
   const tokensIn = body.usage?.prompt_tokens ?? 0;
   const tokensOut = body.usage?.completion_tokens ?? 0;
   // A gateway that bills the call knows the price better than the table below.
@@ -90,6 +100,7 @@ export function parseCompletion(body: ChatCompletion, model: string): LlmRespons
     tokensIn,
     tokensOut,
     costUsd: typeof billed === "number" ? billed : costUsd(model, tokensIn, tokensOut),
+    ...(typeof reasoning === "string" && reasoning.length > 0 ? { reasoning } : {}),
   };
 }
 
@@ -176,6 +187,20 @@ function formatField(format: ResponseFormat, req: LlmRequest): Record<string, un
 }
 
 /**
+ * Asks the gateway to return the model's reasoning along with the answer.
+ *
+ * Off unless `ISY_LLM_REASONING=1`, and asked for by name rather than always:
+ * `reasoning` is an OpenRouter extension, and this file already met a gateway
+ * that answers 400 to an extension it does not know. A 400 is permanent
+ * (`PERMANENT_STATUS`), so sending it blind would kill every analysis on such a
+ * gateway rather than lose one field. Reading the answer is unconditional —
+ * a gateway that returns reasoning without being asked is logged either way.
+ */
+function reasoningField(): Record<string, unknown> {
+  return process.env.ISY_LLM_REASONING === "1" ? { reasoning: { enabled: true } } : {};
+}
+
+/**
  * The schema reaches the model as text once the provider will not enforce it,
  * so a weaker mode still answers in the right shape.
  */
@@ -210,6 +235,7 @@ export function deepseekProvider(): LlmProvider {
               { role: "system", content: systemFor(format, req) },
               { role: "user", content: req.user },
             ],
+            ...reasoningField(),
             ...formatField(format, req),
           }),
           signal: AbortSignal.timeout(timeout),
@@ -316,6 +342,7 @@ export function loggingProvider(inner: LlmProvider, ctx: LlmLogContext): LlmProv
         const result = await inner.complete(req);
         await dump(ctx, req, startedAt, {
           response: result.json,
+          ...(result.reasoning === undefined ? {} : { reasoning: result.reasoning }),
           tokensIn: result.tokensIn,
           tokensOut: result.tokensOut,
           costUsd: result.costUsd,
