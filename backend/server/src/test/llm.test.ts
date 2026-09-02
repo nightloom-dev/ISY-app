@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   costUsd,
   deepseekProvider,
+  isPermanentLlmFailure,
   loggingProvider,
   parseCompletion,
   resetNegotiatedFormat,
@@ -305,6 +306,43 @@ test("a failure that is not about the format is raised, not stepped down", async
     delete process.env.ISY_LLM_URL;
     resetNegotiatedFormat();
   }
+});
+
+test("a rejected request carries its status, and the refusal counts as permanent", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response('{"error":{"message":"18+ age confirmation"}}', { status: 403 })) as typeof fetch;
+
+  process.env.DEEPSEEK_API_KEY = "test-key";
+  process.env.ISY_LLM_URL = "https://example.test/v1/chat/completions";
+
+  let thrown: unknown;
+  try {
+    await deepseekProvider().complete({
+      model: "deepseek-v4-pro",
+      system: "system",
+      user: "user",
+      responseSchema: { type: "object" },
+    });
+  } catch (cause) {
+    thrown = cause;
+  } finally {
+    globalThis.fetch = original;
+    delete process.env.ISY_LLM_URL;
+    resetNegotiatedFormat();
+  }
+
+  assert.equal((thrown as { status?: number }).status, 403);
+  assert.equal(isPermanentLlmFailure(thrown), true);
+  // Wrapped on its way up by CascadeError, and still recognised.
+  assert.equal(isPermanentLlmFailure(new Error("stage 2 failed", { cause: thrown })), true);
+});
+
+test("a rate limit, a gateway fault and a dropped socket stay retryable", () => {
+  assert.equal(isPermanentLlmFailure(Object.assign(new Error("slow down"), { status: 429 })), false);
+  assert.equal(isPermanentLlmFailure(Object.assign(new Error("bad gateway"), { status: 502 })), false);
+  // Nothing carries a status: a timeout or a socket error retries as it always did.
+  assert.equal(isPermanentLlmFailure(new Error("fetch failed")), false);
 });
 
 test("no cap is sent when the caller asks for none, so nothing truncates the answer", async () => {

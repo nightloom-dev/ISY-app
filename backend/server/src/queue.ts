@@ -14,7 +14,7 @@ import {
   prCommitShas,
   prDiff,
 } from "./github.js";
-import { deepseekProvider, loggingProvider } from "./llm.js";
+import { deepseekProvider, isPermanentLlmFailure, loggingProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderNoSignals, renderReport, renderStarted } from "./report.js";
@@ -43,6 +43,19 @@ export interface Job {
  */
 export function retryDelayMs(attempts: number): number | undefined {
   return RETRY_DELAYS_MS[attempts - 1];
+}
+
+/**
+ * Whether the run that just failed was this job's last: the backoff table is
+ * spent, or the failure is one no repeat can fix (`isPermanentLlmFailure`).
+ *
+ * Both places that ask have to agree. The queue reads it to stop retrying, and
+ * `analyzePr` reads it to decide whether this is the moment to record the error
+ * and take down the "analysis in progress" comment — if only one of them
+ * shortened the run, a rejected key would leave that comment standing.
+ */
+export function isFinalAttempt(cause: unknown, attempts: number): boolean {
+  return isPermanentLlmFailure(cause) || retryDelayMs(attempts) === undefined;
 }
 
 /**
@@ -582,7 +595,7 @@ async function analyzePr(
     // Only the last attempt is worth a row: earlier ones are still going to run.
     // ponytail: overwrite the in-progress body on the last attempt — leaving
     // "Analysis in progress" stuck is worse than a neutral no-signals wording.
-    if (retryDelayMs(attempts) === undefined) {
+    if (isFinalAttempt(cause, attempts)) {
       const stage = cause instanceof CascadeError ? cause.stage : "heuristics";
       const message = cause instanceof Error ? cause.message : String(cause);
       const analysisId = await recordAnalysis(
@@ -622,7 +635,7 @@ async function runJob(job: Job, log: FastifyBaseLogger): Promise<void> {
     });
   } catch (cause) {
     const lastError = cause instanceof Error ? cause.message : String(cause);
-    const delay = retryDelayMs(job.attempts);
+    const delay = isFinalAttempt(cause, job.attempts) ? undefined : retryDelayMs(job.attempts);
     await prisma.job.update({
       where: { id: job.id },
       data:

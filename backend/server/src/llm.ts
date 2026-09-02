@@ -114,6 +114,35 @@ export function parseCompletion(body: ChatCompletion, model: string): LlmRespons
 const FORMATS = ["json_schema", "json_object", "none"] as const;
 type ResponseFormat = (typeof FORMATS)[number];
 
+/**
+ * Statuses a repeat cannot fix: the gateway is refusing this account or this
+ * request, not having a bad minute. Rate limits and anything 5xx are absent on
+ * purpose — those are what the backoff is for.
+ *
+ * One pull request paid for this list. A 403 asking for an age confirmation and
+ * a 402 asking for credits both need a person, and the 1/5/25-minute backoff
+ * only bought three more identical rejections each time a trigger arrived: nine
+ * of its thirteen stage 2 calls were spent on failures already known to be
+ * final.
+ */
+const PERMANENT_STATUS = new Set([400, 401, 402, 403, 404, 422]);
+
+/**
+ * Whether a failure is worth repeating at all. Walks the `cause` chain, so a
+ * provider error the cascade has wrapped is still recognised.
+ *
+ * Permanent is about this job, not this pull request: the next webhook or
+ * upload queues a fresh one, so a key or a balance fixed by hand is picked up
+ * on the next trigger.
+ */
+export function isPermanentLlmFailure(cause: unknown): boolean {
+  for (let err: unknown = cause; err instanceof Error; err = err.cause) {
+    const status = (err as { status?: unknown }).status;
+    if (typeof status === "number") return PERMANENT_STATUS.has(status);
+  }
+  return false;
+}
+
 function configuredFormat(): ResponseFormat {
   const chosen = process.env.ISY_LLM_RESPONSE_FORMAT;
   return FORMATS.includes(chosen as ResponseFormat) ? (chosen as ResponseFormat) : "json_schema";
@@ -195,7 +224,11 @@ export function deepseekProvider(): LlmProvider {
         const detail = (await response.text()).slice(0, 500);
         const next = FORMATS[FORMATS.indexOf(format) + 1];
         if (!next || !rejectsFormat(response.status, detail)) {
-          throw new Error(`llm request failed: ${response.status} ${detail}`);
+          // Carried as a field as well as in the text, the way Octokit errors do
+          // it: `isPermanentLlmFailure` reads the number, not the message.
+          throw Object.assign(new Error(`llm request failed: ${response.status} ${detail}`), {
+            status: response.status,
+          });
         }
         format = next;
         negotiated = next;
