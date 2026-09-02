@@ -153,6 +153,10 @@ The transcripts are compacted before they reach you. Each record is one JSON lin
   is what matters; read the manifest edit beside it for what was added.
 - {"isError":true,"output":…} — a call that failed. Never clipped, because this is usually
   where a signal starts.
+- {"gap":N} — N records that did not fit. A session arrives in pieces: the budget buys the
+  records the candidates point at, a few either side of each, and the end of the session.
+  Two records across a gap did not happen one after the other, and nothing about the time
+  or the reasoning between them can be read from their being printed next to each other.
 Anything else missing from a record was stripped as noise. Absence is never evidence.
 
 "context" is code from the repository that the agent never opened. Each entry is
@@ -169,6 +173,9 @@ records is the agent standing still, and what it knew before that gap may no lon
 
 Signal categories:
 - abandoned_approach: the agent built something, then reverted it after errors or dead ends.
+  Work the developer asked it to undo is not this, however much of it there was: a revert on
+  instruction is the session doing its job, and the reviewer already knows about it. Code
+  that passed its tests and was then removed on request is the plainest case of this.
 - unverified_assumption: the agent concluded something about the system without checking it.
 - known_gap: the agent named a scenario the shipped code does not cover, and the diff
   still does not cover it.
@@ -206,7 +213,9 @@ Answer with JSON only, matching the schema. No prose outside the JSON. Rules:
    normal case: what they describe is work that was dropped, destroyed or never made.
 5. An empty "signals" array is a correct and expected answer. Report routine work as nothing.
    A dependency the task obviously required, or a test edited alongside the feature it
-   covers, is not a signal.
+   covers, is not a signal. Neither is anything the developer asked for: work they told the
+   agent to undo, drop or leave out is a decision they have already made, and a note about
+   it tells them what they said.
 6. The agent's commentary about its own work is not a finding. A mistake it announced,
    admitted or called out in its own message — and, nearly always, fixed in the next call —
    is the transcript working as intended: the reviewer gains nothing from hearing it again.
@@ -258,7 +267,7 @@ export interface DeepSession {
   /** When the session began, spelled out: the records carry a clock, not a date. */
   startedAt?: string;
   transcript: string;
-  /** Characters cut from the head of the transcript to fit the budget. */
+  /** Characters of the records the budget could not hold, wherever they fell. */
   charsOmitted?: number;
   candidates: DeepCandidate[];
 }
@@ -284,16 +293,84 @@ export interface DeepInputSource {
   candidates: readonly Candidate[];
 }
 
-/** Keeps the end of a session: the later work is the work the diff came from. */
-function keepTail(
-  text: string,
+/** Records kept either side of a candidate's own, so an anchor arrives readable. */
+const ANCHOR_WINDOW = 3;
+
+/**
+ * The slice of a session the deep stage reads.
+ *
+ * The tail alone used to be the whole rule, and on a real pull request it cut
+ * away everything stage 0 had pointed at: three sessions, 4781 records between
+ * them, 156 sent, and not one of the thirteen candidates among those. The model
+ * was handed a list of records to anchor its signals on and then shown a
+ * different part of the session.
+ *
+ * So the candidates are paid for first, strongest first, each with a few records
+ * either side — an anchor without its neighbours says what happened but not what
+ * it followed. The tail takes what is left, because the work the diff came from
+ * is still there. A {"gap":N} line stands where records were dropped: without it
+ * the model reads a jump as one thing happening after another.
+ */
+export function selectRecords(
+  records: readonly string[],
+  anchors: readonly number[],
   limit: number,
 ): { transcript: string; charsOmitted?: number } {
-  if (text.length <= limit) return { transcript: text };
-  return {
-    transcript: text.slice(text.length - limit),
-    charsOmitted: text.length - limit,
+  const total = records.reduce((sum, record) => sum + record.length + 1, 0);
+  const keep = new Set<number>();
+  let chars = 0;
+
+  /** False once the budget will not hold the record asked for; true if it did. */
+  const take = (i: number): boolean => {
+    if (i < 0 || i >= records.length || keep.has(i)) return true;
+    const cost = records[i]!.length + 1;
+    if (chars + cost > limit) return false;
+    keep.add(i);
+    chars += cost;
+    return true;
   };
+
+  for (const anchor of anchors) {
+    // The window is worth nothing without the record it surrounds, so a budget
+    // that cannot hold the anchor itself stops here rather than half-filling.
+    if (!take(anchor)) break;
+    for (let step = 1; step <= ANCHOR_WINDOW; step += 1) {
+      take(anchor - step);
+      take(anchor + step);
+    }
+  }
+
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    if (!take(i)) break;
+  }
+
+  // One record wider than the entire budget, which is what a transcript the
+  // filter could not parse looks like. Sending nothing reads as a session with
+  // no work in it, so the end of the text goes instead.
+  if (keep.size === 0) {
+    const text = records.join("\n");
+    return text.length <= limit
+      ? { transcript: text }
+      : { transcript: text.slice(text.length - limit), charsOmitted: text.length - limit };
+  }
+
+  const lines: string[] = [];
+  let previous = -1;
+  for (const i of [...keep].sort((a, b) => a - b)) {
+    if (i - previous > 1) lines.push(JSON.stringify({ gap: i - previous - 1 }));
+    lines.push(records[i]!);
+    previous = i;
+  }
+  if (previous < records.length - 1) {
+    lines.push(JSON.stringify({ gap: records.length - 1 - previous }));
+  }
+
+  // ponytail: the gap lines themselves are not charged to the budget. A dozen of
+  // them is a few hundred characters against tens of thousands; charge them if
+  // the windows ever get small enough for that to matter.
+  return chars < total
+    ? { transcript: lines.join("\n"), charsOmitted: total - chars }
+    : { transcript: lines.join("\n") };
 }
 
 /**
@@ -559,6 +636,8 @@ function at(base: string | undefined, timestamp: string | undefined): { at?: str
 
 export interface TrimmedTranscript {
   transcript: string;
+  /** The same records, unjoined, so `selectRecords` can spend a budget on them. */
+  records: string[];
   /** The first record's timestamp, readable, or nothing if none carried one. */
   startedAt?: string;
   /** Model-facing index to the uuid it stands for. Never sent. */
@@ -597,7 +676,7 @@ export function trimForModel(raw: string): TrimmedTranscript {
   // A transcript this filter empties is one it does not understand. Sending the
   // model nothing at all reads as a clean session, so hand over the original.
   if (records.length === 0)
-    return { transcript: raw, uuids: [], byUuid: new Map() };
+    return { transcript: raw, records: raw.split("\n"), uuids: [], byUuid: new Map() };
 
   // The clock every record is read against: one date on the session instead of
   // a date repeated on each of a few thousand lines.
@@ -668,7 +747,7 @@ export function trimForModel(raw: string): TrimmedTranscript {
     uuids.push(uuid);
   }
 
-  return { transcript: kept.join("\n"), startedAt: stamp(base), uuids, byUuid };
+  return { transcript: kept.join("\n"), records: kept, startedAt: stamp(base), uuids, byUuid };
 }
 
 /**
@@ -700,19 +779,30 @@ export function buildDeepInput(
       const trimmed = trimForModel(source.raw);
       if (source.sessionId) uuids.set(source.sessionId, trimmed.uuids);
 
+      const candidates = source.candidates.map(
+        ({ category, filePath, uuid, weight, detail }) => ({
+          category,
+          filePath,
+          weight,
+          detail,
+          i: uuid ? trimmed.byUuid.get(uuid) : undefined,
+        }),
+      );
+
+      // Heaviest first: a budget too small for every window should spend itself
+      // on the candidates stage 0 was surest about rather than on the earliest.
+      const anchors = candidates
+        .filter((candidate): candidate is typeof candidate & { i: number } =>
+          candidate.i !== undefined,
+        )
+        .sort((a, b) => b.weight - a.weight)
+        .map((candidate) => candidate.i);
+
       return {
         sessionId: source.sessionId,
         startedAt: trimmed.startedAt,
-        ...keepTail(trimmed.transcript, perSession),
-        candidates: source.candidates.map(
-          ({ category, filePath, uuid, weight, detail }) => ({
-            category,
-            filePath,
-            weight,
-            detail,
-            i: uuid ? trimmed.byUuid.get(uuid) : undefined,
-          }),
-        ),
+        ...selectRecords(trimmed.records, anchors, perSession),
+        candidates,
       };
     }),
   };

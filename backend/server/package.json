@@ -15,6 +15,7 @@
     "inspect-transcript": "tsx src/scripts/inspect-transcript.ts",
     "backfill-pr-state": "tsx src/scripts/backfill-pr-state.ts",
     "eval:triage": "tsx src/scripts/eval-triage.ts",
+    "eval:stage2": "tsx src/scripts/eval-stage2.ts",
     "measure:stage2": "tsx src/scripts/measure-stage2.ts"
   },
   "dependencies": {
