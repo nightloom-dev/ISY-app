@@ -40,6 +40,18 @@ test("parseCompletion reads the JSON body and the usage", () => {
   assert.ok(result.costUsd > 0);
 });
 
+test("parseCompletion keeps the reasoning the gateway returned", () => {
+  const body = completion('{"ok":true}');
+  const withReasoning = parseCompletion(
+    { choices: [{ message: { ...body.choices![0]!.message, reasoning: "weighed rule 6" } }], usage: body.usage },
+    "deepseek-v4-flash",
+  );
+
+  assert.equal(withReasoning.reasoning, "weighed rule 6");
+  // A gateway that does not send one leaves the field off entirely.
+  assert.equal(parseCompletion(body, "deepseek-v4-flash").reasoning, undefined);
+});
+
 test("parseCompletion prefers the cost the gateway billed", () => {
   const body = completion('{"ok":true}');
   const priced = parseCompletion(
