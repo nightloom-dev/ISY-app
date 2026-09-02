@@ -604,7 +604,20 @@ await mkdir(CODEX_OUT, { recursive: true });
 for (const [name, build] of Object.entries(fixtures)) {
   const session = build();
   await writeFile(join(OUT, `session-${name}.jsonl`), `${session.lines()}\n`);
-  await writeFile(join(KIMI_OUT, `session-${name}.jsonl`), `${session.kimiLines()}\n`);
   await writeFile(join(CODEX_OUT, `session-${name}.jsonl`), `${session.codexLines()}\n`);
+
+  // A Kimi session is a directory, not a file: the transcript says nothing
+  // about where the work happened, and `state.json` beside it is the only place
+  // the working directory is written down. A flat `.jsonl` would be a session
+  // no Kimi ever wrote, and the adapter would have no cwd to relativise paths
+  // against (`kimi.ts:recordedCwd`).
+  const kimiDir = join(KIMI_OUT, `session-${name}`);
+  await mkdir(kimiDir, { recursive: true });
+  await writeFile(join(kimiDir, "context.jsonl"), `${session.kimiLines()}\n`);
+  await writeFile(
+    join(kimiDir, "state.json"),
+    `${JSON.stringify({ id: session.sessionId, cwd: CWD }, null, 2)}\n`,
+  );
+
   console.log(`session-${name}.jsonl  ${session.records.length} records`);
 }

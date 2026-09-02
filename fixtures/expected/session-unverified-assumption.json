@@ -5,7 +5,7 @@
   "candidates": [
     {
       "category": "unverified_assumption",
-      "filePath": "/repo/src/legacy/pricing.ts",
+      "filePath": "src/legacy/pricing.ts",
       "recordIndex": 24,
       "weight": 0.35,
       "detail": "file was edited without ever being read or searched in this session"

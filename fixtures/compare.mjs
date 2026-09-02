@@ -23,7 +23,13 @@ async function analyse(dir) {
   const report = JSON.parse(stdout);
   const byName = new Map();
   for (const session of report.sessions) {
-    byName.set(session.file.replace(/^.*session-/, "").replace(/\.jsonl$/, ""), {
+    // A Kimi session is a directory (`session-<name>/context.jsonl`), the other
+    // two are files, so the name is whichever of the two carries it.
+    const name = session.file
+      .replace(/^.*session-/, "")
+      .replace(/\/[^/]*$/, "")
+      .replace(/\.jsonl$/, "");
+    byName.set(name, {
       eligible: session.eligible,
       reason: session.reason ?? null,
       knownGapReachable: session.knownGapReachable,
@@ -56,10 +62,10 @@ async function analyse(dir) {
  */
 const KNOWN_DETAIL_DIFFERENCES = {
   kimi: {
-    "abandoned-approach": ["abandoned_approach /repo/src/cache.ts"],
+    "abandoned-approach": ["abandoned_approach src/cache.ts"],
   },
   codex: {
-    "abandoned-approach": ["abandoned_approach /repo/src/cache.ts"],
+    "abandoned-approach": ["abandoned_approach src/cache.ts"],
   },
 };
 

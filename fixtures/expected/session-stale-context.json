@@ -5,7 +5,7 @@
   "candidates": [
     {
       "category": "stale_context",
-      "filePath": "/repo/src/dispatch.ts",
+      "filePath": "src/dispatch.ts",
       "recordIndex": 24,
       "weight": 0.4,
       "detail": "work resumed after a 1h37 break and edited dispatch.ts without reading it again"

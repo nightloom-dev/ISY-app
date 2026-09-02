@@ -5,21 +5,21 @@
   "candidates": [
     {
       "category": "error_suppressed",
-      "filePath": "/repo/src/payments.ts",
+      "filePath": "src/payments.ts",
       "recordIndex": 23,
       "weight": 0.7,
       "detail": "a TypeScript error was suppressed, shortly after a failing command"
     },
     {
       "category": "error_suppressed",
-      "filePath": "/repo/src/webhook.ts",
+      "filePath": "src/webhook.ts",
       "recordIndex": 27,
       "weight": 0.7,
       "detail": "an exception is caught and dropped, shortly after a failing command"
     },
     {
       "category": "unverified_assumption",
-      "filePath": "/repo/src/webhook.ts",
+      "filePath": "src/webhook.ts",
       "recordIndex": 27,
       "weight": 0.35,
       "detail": "file was edited without ever being read or searched in this session"

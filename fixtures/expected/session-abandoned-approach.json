@@ -5,7 +5,7 @@
   "candidates": [
     {
       "category": "abandoned_approach",
-      "filePath": "/repo/src/cache.ts",
+      "filePath": "src/cache.ts",
       "recordIndex": 26,
       "weight": 0.8,
       "detail": "file returned to a state it already had earlier in the session"
@@ -18,7 +18,7 @@
     },
     {
       "category": "abandoned_approach",
-      "filePath": "/repo/src/warmup.ts",
+      "filePath": "src/warmup.ts",
       "recordIndex": 36,
       "weight": 0.75,
       "detail": "edits to this file were discarded by a git command"

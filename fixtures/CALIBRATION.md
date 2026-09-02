@@ -267,7 +267,12 @@ above the line that were above it before.
 
 `npm run fixtures` now writes every induced session once per CLI:
 `fixtures/induced/` as Claude Code stores it, `fixtures/kimi/` as Kimi CLI
-would, `fixtures/codex/` as Codex CLI would. Both are projected
+would, `fixtures/codex/` as Codex CLI would. A Kimi session is a directory
+(`session-<name>/context.jsonl` beside `state.json`) rather than a file,
+because the transcript records nothing about where the work happened and
+`state.json` is the only place the working directory is written down — without
+it the adapter has no root to make paths repository-relative against
+(`mask-paths.ts`). Both are projected
 from the same `Session` object in `build.mjs`, so the two files always describe
 one piece of work and any difference in what stage 0 finds belongs to the Kimi
 adapter, not to the fixture.
@@ -278,7 +283,7 @@ accepted difference.
 
 ### The accepted difference
 
-`abandoned-approach`, `/repo/src/cache.ts` — same category, same file, different
+`abandoned-approach`, `src/cache.ts` — same category, same file, different
 sentence:
 
 | Format | Detail |

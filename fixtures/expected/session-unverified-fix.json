@@ -5,7 +5,7 @@
   "candidates": [
     {
       "category": "unverified_assumption",
-      "filePath": "/repo/src/client.ts",
+      "filePath": "src/client.ts",
       "recordIndex": 28,
       "weight": 0.35,
       "detail": "file was edited without ever being read or searched in this session"
