@@ -81,6 +81,30 @@ test("the character budget is shared between sessions and cuts the head", () => 
   assert.ok(input.sessions[1]?.transcript.endsWith("TAIL-2"));
 });
 
+test("a candidate deep in a long session survives the budget, and the gaps are marked", () => {
+  // Sixty records, each about the same size, with the flagged one far from the end:
+  // on the tail rule alone it was the first thing the budget threw away.
+  const raw = Array.from({ length: 60 }, (_, n) =>
+    JSON.stringify({ type: "assistant", uuid: `u${n}`, message: { role: "assistant", content: "x" } }),
+  ).join("\n");
+
+  const flagged: Candidate = { ...candidate(), uuid: "u10", recordIndex: 10 };
+  const input = buildDeepInput([{ sessionId: "s1", raw, candidates: [flagged] }], DIFF, TRIAGE, 900);
+
+  const session = input.sessions[0]!;
+  const shown = [...session.transcript.matchAll(/"i":(\d+)/g)].map((match) => Number(match[1]));
+
+  assert.equal(session.candidates[0]?.i, 10, "the candidate still resolves to its record");
+  assert.ok(shown.includes(10), "and that record is in what the model is shown");
+  // Its neighbours come with it: an anchor alone says what happened, not what it followed.
+  for (const near of [7, 8, 9, 11, 12, 13]) assert.ok(shown.includes(near), `record ${near}`);
+  // The end of the session is still bought with what the anchor left over.
+  assert.ok(shown.includes(59), "the last record survives");
+  // And the jump between the two pieces is declared rather than hidden.
+  assert.match(session.transcript, /\{"gap":\d+\}/);
+  assert.ok((session.charsOmitted ?? 0) > 0);
+});
+
 test("client state and per-record noise never reach the model", () => {
   const raw = [
     '{"type":"file-history-snapshot","messageId":"m1","snapshot":{"trackedFileBackups":{}}}',
