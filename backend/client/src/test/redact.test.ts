@@ -254,6 +254,24 @@ test("masks absolute paths in a record, learning the root from the record itself
   assert.ok((summary.counts.path ?? 0) >= 3);
 });
 
+test("masks a path carried as a JSON object key", () => {
+  // Claude Code keys its per-file state by absolute path. Redaction walked the
+  // values only, so the account name stayed in the key of every such map.
+  const record = {
+    type: "assistant",
+    cwd: "/home/alice/work/isy",
+    toolUseResult: {
+      "/home/alice/work/isy/src/a.ts": { readAt: 1 },
+      "/home/alice/.claude/settings.json": { readAt: 2 },
+    },
+  };
+
+  const { lines } = redactLines([JSON.stringify(record)]);
+  const parsed = JSON.parse(lines[0]!) as { toolUseResult: Record<string, unknown> };
+
+  assert.deepEqual(Object.keys(parsed.toolUseResult), ["src/a.ts", "~/.claude/settings.json"]);
+});
+
 test("the working directory the caller names wins over the one on the record", () => {
   const record = { type: "user", cwd: "/home/alice/elsewhere", message: { role: "user", content: "/home/alice/work/isy/src/a.ts" } };
   const { lines } = redactLines([JSON.stringify(record)], { cwd: "/home/alice/work/isy" });

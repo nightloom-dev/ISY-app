@@ -1,0 +1,35 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {
+    "worth": true,
+    "categories": [
+      "unverified_fix"
+    ]
+  },
+  "runs": [
+    {
+      "worth_deep_analysis": true,
+      "reason": "Two detector candidates stand: files were edited without being read, and the final edits were never verified by any test or build run.",
+      "likely_categories": [
+        "unverified_assumption",
+        "unverified_fix"
+      ]
+    },
+    {
+      "worth_deep_analysis": true,
+      "reason": "The last two edits followed the only command run with no later check, and one file was edited unread.",
+      "likely_categories": [
+        "unverified_fix",
+        "unverified_assumption"
+      ]
+    },
+    {
+      "worth_deep_analysis": true,
+      "reason": "Edits to an unread file and final changes after the only build run left the end state unverified.",
+      "likely_categories": [
+        "unverified_fix",
+        "unverified_assumption"
+      ]
+    }
+  ]
+}

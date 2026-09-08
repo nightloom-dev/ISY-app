@@ -1,0 +1,35 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {
+    "worth": true,
+    "categories": [
+      "external_dependency"
+    ]
+  },
+  "runs": [
+    {
+      "worth_deep_analysis": true,
+      "reason": "Two dependencies were added with no sign they were requested, and the final source edit was never tested or built.",
+      "likely_categories": [
+        "external_dependency",
+        "unverified_fix"
+      ]
+    },
+    {
+      "worth_deep_analysis": true,
+      "reason": "Two dependencies were added and the final source edit was never tested or built afterwards.",
+      "likely_categories": [
+        "external_dependency",
+        "unverified_fix"
+      ]
+    },
+    {
+      "worth_deep_analysis": true,
+      "reason": "Two dependencies were added without visible user request, and the final source edit was never verified by any test or build run.",
+      "likely_categories": [
+        "external_dependency",
+        "unverified_fix"
+      ]
+    }
+  ]
+}

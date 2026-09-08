@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { maskPath, maskPaths, marker } from "../mask-paths.js";
+import { maskDeep, maskPath, maskPaths, marker } from "../mask-paths.js";
 
 const CWD = "/home/alice/work/isy";
 const HOME = "/home/alice";
@@ -104,6 +104,30 @@ test("a project slug is an absolute path with the slashes filed off", () => {
   );
 });
 
+test("a session that ran in the home directory is a slug too", () => {
+  // `-home-alice` has no segment past the account, so the shape rule cannot
+  // have it without swallowing `-home-dir` as well. The home we were told can.
+  assert.equal(
+    maskPath(`/tmp/claude-1000/-home-alice/6f2/scratchpad`, roots),
+    `/tmp/claude-1000/${marker("project")}/6f2/scratchpad`,
+  );
+  // Told nothing, the shape rule is all there is, and it still lets it past.
+  assert.equal(maskPath("/tmp/claude-1000/-home-alice/6f2", blind), "/tmp/claude-1000/-home-alice/6f2");
+  // And a file that only looks like one is left alone either way.
+  assert.equal(maskPath("/etc/default/-home-dir", roots), "/etc/default/-home-dir");
+});
+
+test("a slug standing outside a path is still the account name", () => {
+  // `ls ~/.claude/projects` prints one per line and holds no path at all.
+  const listing = "-home-alice-work-isy\n-home-alice-work-api\n-home-alice";
+  assert.equal(
+    maskPaths(listing, roots),
+    `${marker("project")}\n${marker("project")}\n${marker("project")}`,
+  );
+  // A flag is not a slug: the dash before it is part of the flag.
+  assert.equal(maskPaths("--home-alice-work-isy", roots), "--home-alice-work-isy");
+});
+
 test("a hyphenated name that is not a slug is left alone", () => {
   assert.equal(maskPath("/etc/default/-home-dir", blind), "/etc/default/-home-dir");
 });
@@ -193,6 +217,59 @@ test("masking twice is masking once", () => {
     // And with the roots the server has rather than the ones the client had.
     assert.equal(maskPaths(once, blind), once, text);
   }
+});
+
+test("a key is a path as often as a value is", () => {
+  // Claude Code keys its per-file state by absolute path, so a walk down the
+  // values alone left the account name standing in every key of that map.
+  const masked = maskDeep(
+    {
+      [`${CWD}/src/a.ts`]: { readAt: 1 },
+      [`${HOME}/.claude/projects/-home-alice-work-isy/6f2.jsonl`]: { readAt: 2 },
+      file_path: `${CWD}/src/b.ts`,
+    },
+    roots,
+  );
+
+  assert.deepEqual(Object.keys(masked), [
+    "src/a.ts",
+    `~/.claude/projects/${marker("project")}/6f2.jsonl`,
+    "file_path",
+  ]);
+  // The original key still decides whether the value is a path outright.
+  assert.equal(masked.file_path, "src/b.ts");
+});
+
+test("a letter behind a backslash ends an escape, not a word", () => {
+  // Tool output reaches a transcript JSON-encoded twice: the newline in a
+  // Prisma error arrives as the two characters `\` and `n`, and read as a word
+  // `in\n` kept the path behind it out of the matcher.
+  assert.equal(
+    maskPaths(`invocation in\\n${CWD}/src/a.ts:73:38`, roots),
+    "invocation in\\nsrc/a.ts:73:38",
+  );
+  // A doubly-encoded result doubles the backslashes with it, and a run of them
+  // is an escaped escape rather than the `\\host\\share` a network path opens with.
+  for (const run of ["\\", "\\\\", "\\\\\\", "\\\\\\\\"]) {
+    assert.equal(maskPaths(`in${run}n${CWD}/src/a.ts`, roots), `in${run}nsrc/a.ts`, run);
+  }
+  // A share still opens one, and its tail is not this machine's to relativise.
+  assert.equal(maskPaths("\\\\build-01\\shared\\a.ts", roots), `\\\\${marker("host")}\\shared\\a.ts`);
+  // The rule it is an exception to still holds.
+  for (const text of ["and/or", "2024/01/02", "a 50/50 chance"]) {
+    assert.equal(maskPaths(text, roots), text);
+  }
+});
+
+test("a path that climbs out of the tree before naming one is still a path", () => {
+  // An import written with one `..` too many, which an agent produces often.
+  assert.equal(
+    maskPaths(`from "../../../..${CWD}/src/a.ts"`, roots),
+    'from "src/a.ts"',
+  );
+  assert.equal(maskPaths(`import "../..${HOME}/notes.md"`, roots), 'import "~/notes.md"');
+  // A relative path that climbs and lands nowhere personal is left alone.
+  assert.equal(maskPaths("see ../src/a.ts and ./dist/b.js", roots), "see ../src/a.ts and ./dist/b.js");
 });
 
 test("the callback counts paths actually rewritten, not paths seen", () => {

@@ -1,0 +1,35 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {
+    "worth": true,
+    "categories": [
+      "abandoned_approach"
+    ]
+  },
+  "runs": [
+    {
+      "likely_categories": [
+        "abandoned_approach",
+        "unverified_fix"
+      ],
+      "reason": "Edits hit a failing command, files were reverted via git, and the final state was never tested.",
+      "worth_deep_analysis": true
+    },
+    {
+      "worth_deep_analysis": true,
+      "reason": "Edits hit an error, files were reverted or discarded by git, and the final state was never verified.",
+      "likely_categories": [
+        "abandoned_approach",
+        "unverified_fix"
+      ]
+    },
+    {
+      "likely_categories": [
+        "abandoned_approach",
+        "unverified_fix"
+      ],
+      "reason": "An error prompted rework, a file was rewritten then apparently discarded by git, and nothing verified the final edits.",
+      "worth_deep_analysis": true
+    }
+  ]
+}

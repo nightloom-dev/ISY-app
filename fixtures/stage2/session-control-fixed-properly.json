@@ -1,0 +1,24 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {},
+  "runs": [
+    {
+      "signals": [],
+      "display": [],
+      "publish": false,
+      "costUsd": 0.057770424
+    },
+    {
+      "signals": [],
+      "display": [],
+      "publish": false,
+      "costUsd": 0.0406836
+    },
+    {
+      "signals": [],
+      "display": [],
+      "publish": false,
+      "costUsd": 0.05804768
+    }
+  ]
+}

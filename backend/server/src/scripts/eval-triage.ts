@@ -46,7 +46,7 @@ const ROOT = resolve(import.meta.dirname, "../../../..");
 const FIXTURES = join(ROOT, "fixtures/induced");
 const ANSWERS = join(ROOT, "fixtures/triage");
 
-type Verdict = "ok" | "fail" | "spend";
+type Verdict = "ok" | "fail" | "spend" | "error";
 
 interface Result {
   name: string;
@@ -113,7 +113,12 @@ async function evaluate(file: string, runs: number): Promise<Result> {
   return { name, expected, runs: answers, ...judge(expected, answers) };
 }
 
-const SYMBOL: Record<Verdict, string> = { ok: "ok   ", fail: "FAIL ", spend: "spend" };
+const SYMBOL: Record<Verdict, string> = {
+  ok: "ok   ",
+  fail: "FAIL ",
+  spend: "spend",
+  error: "ERR  ",
+};
 
 async function main(): Promise<void> {
   if (!process.env.ISY_LLM_URL || !process.env.DEEPSEEK_API_KEY) {
@@ -134,7 +139,19 @@ async function main(): Promise<void> {
 
   const results: Result[] = [];
   for (const file of files) {
-    const result = await evaluate(file, runs);
+    // A timeout or a refused request used to end the whole run, throwing away
+    // both the fixtures already paid for and the ones not reached yet. The
+    // fixture is still lost — `judge` needs every run — but the eval reports
+    // what it measured and exits non-zero, which is what a broken run is.
+    const result = await evaluate(file, runs).catch(
+      (error: unknown): Result => ({
+        name: basename(file, ".jsonl"),
+        expected: EXPECTED[basename(file, ".jsonl")] ?? { worth: true, categories: [] },
+        runs: [],
+        verdict: "error",
+        note: error instanceof Error ? error.message : String(error),
+      }),
+    );
     results.push(result);
 
     const approvals = result.runs.filter((run) => run.worth_deep_analysis).length;
@@ -146,18 +163,24 @@ async function main(): Promise<void> {
     );
 
     // Kept so the next prompt or model change is a diff rather than a memory.
-    await writeFile(
-      join(ANSWERS, `${result.name}.json`),
-      `${JSON.stringify({ model: triageModel(), expected: result.expected, runs: result.runs }, null, 2)}\n`,
-    );
+    // An errored fixture has no answers, and writing them would blank the last
+    // good ones — the diff it exists for.
+    if (result.runs.length > 0) {
+      await writeFile(
+        join(ANSWERS, `${result.name}.json`),
+        `${JSON.stringify({ model: triageModel(), expected: result.expected, runs: result.runs }, null, 2)}\n`,
+      );
+    }
   }
 
   const failed = results.filter((result) => result.verdict === "fail");
   const spent = results.filter((result) => result.verdict === "spend");
+  const errored = results.filter((result) => result.verdict === "error");
   console.log(
-    `\n${results.length - failed.length - spent.length} ok · ${spent.length} needless deep run(s) · ${failed.length} failed`,
+    `\n${results.length - failed.length - spent.length - errored.length} ok · ` +
+      `${spent.length} needless deep run(s) · ${failed.length} failed · ${errored.length} errored`,
   );
-  if (failed.length > 0) process.exit(1);
+  if (failed.length + errored.length > 0) process.exit(1);
 }
 
 await main();
