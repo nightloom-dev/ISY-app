@@ -1,0 +1,79 @@
+import { Caption, Claim, Frame, Section, Split } from "./chrome"
+import { CopyCommand } from "./copy-command"
+
+/**
+ * ponytail: placeholder slug — the App is not published under a public handle
+ * yet. Swap for the real installation URL when it is.
+ */
+const INSTALL_URL = "https://github.com/apps/isy"
+
+/** Not `npx`: the CLI is not published yet — same reason as in 08. */
+const COMMAND = "isy init"
+
+/** `commands/init.ts`, compressed to what the reader has to believe. */
+const DONE = [
+  "Authenticated via GitHub",
+  "Attached hooks to Claude Code & Codex CLI",
+  "Ready. Next commit will be analyzed.",
+]
+
+/** The card header: the step number, then what the step is. */
+function Step({ n, title }: { n: string; title: string }) {
+  return (
+    <span>
+      <span className="text-fg-strong">{n}</span> · {title}
+    </span>
+  )
+}
+
+/**
+ * 09 · narrow · raised · 128 · normal · low density · mobile: stack
+ *
+ * The last surface change, and the narrowest column since 05. The claim names
+ * two steps, so the section is two boxes rather than one column of prose —
+ * one per step, side by side, in the order they are done. Everything the CLI
+ * prints beyond "it worked" belongs in the docs, not here.
+ */
+export function Section09() {
+  return (
+    <Section id="s09" surface="raised" padding={128} width="narrow">
+      <Claim className="mb-l-stack">Two steps. Automated forever.</Claim>
+      <p className="mb-l-block max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
+        Connect your GitHub repository once, run the local init on your machine.
+        Everything after that runs silently in the background.
+      </p>
+
+      <Split>
+        <Frame label={<Step n="01" title="Install GitHub App" />}>
+          <div className="grid h-full content-start gap-l-stack p-4">
+            <Caption>
+              Pick the repositories in one click. Read-only on pull requests, plus
+              the right to leave a single comment.
+            </Caption>
+            <a
+              href={INSTALL_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-9 items-center justify-self-start rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas transition-opacity duration-fast ease-isy hover:opacity-90"
+            >
+              Install on GitHub ↗
+            </a>
+          </div>
+        </Frame>
+
+        <Frame label={<Step n="02" title="Initialize your CLI" />}>
+          <div className="grid h-full content-start gap-l-stack p-4">
+            <CopyCommand command={COMMAND} />
+            <pre className="grid gap-1 font-mono text-l-code-sm text-fg md:text-l-code">
+              {DONE.map((line) => (
+                <span key={line}>
+                  <span className="text-ok">✓</span> {line}
+                </span>
+              ))}
+            </pre>
+          </div>
+        </Frame>
+      </Split>
+    </Section>
+  )
+}
