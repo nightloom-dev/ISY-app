@@ -1,0 +1,35 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {
+    "worth": true,
+    "categories": [
+      "unverified_assumption"
+    ]
+  },
+  "runs": [
+    {
+      "likely_categories": [
+        "unverified_assumption",
+        "unverified_fix"
+      ],
+      "reason": "The agent edited a legacy pricing file it never read and finished without running any tests or builds.",
+      "worth_deep_analysis": true
+    },
+    {
+      "worth_deep_analysis": true,
+      "reason": "Two files were edited, one without ever being read, and no test, build, or lint ran afterwards.",
+      "likely_categories": [
+        "unverified_assumption",
+        "unverified_fix"
+      ]
+    },
+    {
+      "likely_categories": [
+        "unverified_assumption",
+        "unverified_fix"
+      ],
+      "reason": "The agent edited a legacy pricing file it never read and finished without running any test, build, or lint.",
+      "worth_deep_analysis": true
+    }
+  ]
+}

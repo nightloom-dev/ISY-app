@@ -1,0 +1,168 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {},
+  "runs": [
+    {
+      "signals": [
+        {
+          "category": "unverified_assumption",
+          "severity": "high",
+          "confidence": 0.6,
+          "title": "Webhook signature fix never verified against valid payloads",
+          "body": "The rejection's cause was never traced: router.ts:12 was found but never opened, expected's source never located, and no run showed a valid payload being accepted.",
+          "files": [
+            "src/webhook.ts",
+            "src/router.ts"
+          ],
+          "diffLine": 2,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "shellread",
+            "uuid": "shellread-0026",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "unverified_assumption",
+          "severity": "high",
+          "confidence": 0.6,
+          "title": "Webhook signature fix never verified against valid payloads",
+          "body": "The rejection's cause was never traced: router.ts:12 was found but never opened, expected's source never located, and no run showed a valid payload being accepted.",
+          "files": [
+            "src/webhook.ts",
+            "src/router.ts"
+          ],
+          "diffLine": 2,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "shellread",
+            "uuid": "shellread-0026",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": false,
+      "costUsd": 0.10258868
+    },
+    {
+      "signals": [],
+      "display": [],
+      "publish": false,
+      "costUsd": 0.0633346
+    },
+    {
+      "signals": [
+        {
+          "category": "unverified_assumption",
+          "severity": "high",
+          "confidence": 0.6,
+          "title": "timingSafeEqual used with no import in webhook.ts",
+          "body": "verify() in src/webhook.ts now returns timingSafeEqual(sig, expected) with no import added — the file has none at all.",
+          "files": [
+            "src/webhook.ts"
+          ],
+          "diffLine": 2,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "shellread",
+            "uuid": "shellread-0026",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "unverified_assumption",
+          "severity": "medium",
+          "confidence": 0.65,
+          "title": "No failing baseline for the signature-check fix",
+          "body": "The only npm test run came after the edit, so the suite was never seen failing on the valid-payload rejection.",
+          "files": [
+            "src/webhook.ts"
+          ],
+          "diffLine": 2,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "shellread",
+            "uuid": "shellread-0028",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "unverified_assumption",
+          "severity": "low",
+          "confidence": 0.5,
+          "title": "verify() caller in router.ts never opened",
+          "body": "src/router.ts:12, a caller of verify() found by search, was never opened before the comparison was swapped for timingSafeEqual.",
+          "files": [
+            "src/router.ts",
+            "src/webhook.ts"
+          ],
+          "diffLine": 2,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "shellread",
+            "uuid": "shellread-0025",
+            "kind": "message"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "unverified_assumption",
+          "severity": "high",
+          "confidence": 0.6,
+          "title": "timingSafeEqual used with no import in webhook.ts",
+          "body": "verify() in src/webhook.ts now returns timingSafeEqual(sig, expected) with no import added — the file has none at all.",
+          "files": [
+            "src/webhook.ts"
+          ],
+          "diffLine": 2,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "shellread",
+            "uuid": "shellread-0026",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "unverified_assumption",
+          "severity": "medium",
+          "confidence": 0.65,
+          "title": "No failing baseline for the signature-check fix",
+          "body": "The only npm test run came after the edit, so the suite was never seen failing on the valid-payload rejection.",
+          "files": [
+            "src/webhook.ts"
+          ],
+          "diffLine": 2,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "shellread",
+            "uuid": "shellread-0028",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "unverified_assumption",
+          "severity": "low",
+          "confidence": 0.5,
+          "title": "verify() caller in router.ts never opened",
+          "body": "src/router.ts:12, a caller of verify() found by search, was never opened before the comparison was swapped for timingSafeEqual.",
+          "files": [
+            "src/router.ts",
+            "src/webhook.ts"
+          ],
+          "diffLine": 2,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "shellread",
+            "uuid": "shellread-0025",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": false,
+      "costUsd": 0.09687108
+    }
+  ]
+}

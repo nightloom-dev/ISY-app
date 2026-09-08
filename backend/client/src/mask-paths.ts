@@ -118,9 +118,14 @@ const LOCAL_URL = /^((?:file|vscode(?:-insiders)?):\/\/(?:file)?)(\/[^\s"'`<>]*)
  * `\\host\share\…`. The lookbehind keeps a drive letter out: a transcript line
  * that failed to parse is masked as text, and in JSON a Windows path is
  * written `C:\\Users\\alice\\a.ts` — read as a share, that pair of slashes
- * makes `Users` a hostname and leaves `alice` standing.
+ * makes `Users` a hostname and leaves `alice` standing. A backslash is in the
+ * class for the same reason one step further out: `in\\\\n/home/alice/…` is an
+ * escaped escape, and read as a share it made `n` the host and left the whole
+ * path behind it standing — a share's tail is not local and is never stripped.
  */
-const UNC = new RegExp(`(?<![A-Za-z0-9:~])\\\\\\\\${SEG.source}+(?:[\\\\/]+${SEG.source}+)*[\\\\/]?`);
+const UNC = new RegExp(
+  `(?<![A-Za-z0-9:~\\\\])\\\\\\\\${SEG.source}+(?:[\\\\/]+${SEG.source}+)*[\\\\/]?`,
+);
 
 /** Separators repeat for the same reason: JSON doubles every backslash. */
 const WINDOWS = new RegExp(
@@ -134,13 +139,29 @@ const WINDOWS = new RegExp(
  * `-` let the output of `git diff` carry an account name through untouched.
  * `~` stays, and that is all idempotence needs: masking twice is masking once,
  * because `./dist/b.js` and `100%/x` are under no root and come back unchanged.
+ *
+ * The inner lookbehind is the one exception to the letter rule: a letter that
+ * is itself behind a backslash ends an escape sequence rather than a word. Tool
+ * output reaches a transcript JSON-encoded twice often enough for that to
+ * matter — Prisma reports `invocation in\\n/home/alice/…`, and read as a word
+ * `in\\n` carried the account name through untouched.
  */
 const POSIX = new RegExp(
-  `(?<![A-Za-z0-9~])\\/(?:${SEG.source}+\\/)*${SEG.source}+\\/?`,
+  `(?<!~)(?<!(?<!\\\\)[A-Za-z0-9])\\/(?:${SEG.source}+\\/)*${SEG.source}+\\/?`,
+);
+
+/**
+ * A path that climbs out of the tree before it names one: `../../../../home/…`,
+ * an import written with one `..` too many. Without this the match would open
+ * at the first slash and leave the climb behind, so the account name would be
+ * rewritten but `..` would be left glued to the file it named.
+ */
+const RELATIVE_CLIMB = new RegExp(
+  `(?<![A-Za-z0-9~.])(?:\\.\\.?[\\\\/])+(?:${SEG.source}+[\\\\/])*${SEG.source}+[\\\\/]?`,
 );
 
 const CANDIDATE = new RegExp(
-  `(${URL_LIKE.source})|${UNC.source}|${WINDOWS.source}|${POSIX.source}`,
+  `(${URL_LIKE.source})|${UNC.source}|${WINDOWS.source}|${RELATIVE_CLIMB.source}|${POSIX.source}`,
   "g",
 );
 
@@ -153,12 +174,30 @@ const TRAILING = /[.,;:!?]+$/;
  * `-home-alice-work-isy` is an absolute path with the slashes filed off and no
  * `~` rule will ever see it. Two dashes past the home prefix keep an ordinary
  * `-home-dir` file out.
+ *
+ * The boundary is a name character rather than a separator because a slug turns
+ * up outside a path at all: `ls ~/.claude/projects` prints one per line, and a
+ * slug behind a newline is as much the account name as one behind a slash.
  */
 const PROJECT_SLUG =
-  /(?<=^|[\\/])-(?:home|root|users|[a-z]-users)-[A-Za-z0-9._-]*-[A-Za-z0-9._-]+(?=$|[\\/])/gi;
+  /(?<![A-Za-z0-9._-])-(?:home|root|users|[a-z]-users)-[A-Za-z0-9._-]*-[A-Za-z0-9._-]+(?![A-Za-z0-9._-])/gi;
 
-function maskSlugs(value: string): string {
-  return value.replace(PROJECT_SLUG, MASK_PROJECT);
+/**
+ * `-home-alice`: the slug of a session that ran in the home directory itself.
+ * `PROJECT_SLUG` cannot reach it — the segment it demands past the account is
+ * exactly what keeps `-home-dir` out — so this one is settled against the home
+ * we were told instead of against the shape. That is the trade `homeOf` already
+ * makes: knowing the account name beats recognising one, and with no home
+ * known nothing here fires at all.
+ */
+const HOME_SLUG =
+  /(?<![A-Za-z0-9._-])-(?:home|root|users|[a-z]-users)-[A-Za-z0-9._]+(?![A-Za-z0-9._-])/gi;
+
+function maskSlugs(value: string, home: readonly string[] | undefined): string {
+  const masked = value.replace(PROJECT_SLUG, MASK_PROJECT);
+  if (!home) return masked;
+  const slug = `-${home.join("-")}`.toLowerCase();
+  return masked.replace(HOME_SLUG, (match) => (match.toLowerCase() === slug ? MASK_PROJECT : match));
 }
 
 /**
@@ -229,26 +268,35 @@ function joiner(value: string): string {
 function maskOne(value: string, roots: PreparedRoots): string {
   // `\\host\share\…`: the first segment is a machine on someone's network.
   if (value.startsWith("\\\\")) {
-    return maskSlugs(value.replace(/^\\\\[^\\/]*/, `\\\\${MASK_HOST}`));
+    return maskSlugs(value.replace(/^\\\\[^\\/]*/, `\\\\${MASK_HOST}`), roots.home);
   }
 
   const parts = split(value);
   if (parts.length === 0) return value;
   const trailing = SEPARATOR.test(value.slice(-1)) ? "/" : "";
 
+  // `../../../../home/alice/x`: an import written with one `..` too many, which
+  // an agent produces often enough to matter. The match opens at the first
+  // slash, so the segments arrive with the relative prefix still on them and no
+  // root can match. Dropping it loses nothing — a `..` above the root names no
+  // directory the path was pointing at — and `value` is what comes back when
+  // no root matches anyway, so an ordinary relative path is untouched.
+  const anchor = parts.findIndex((part) => part !== "." && part !== "..");
+  const rooted = anchor < 0 ? [] : parts.slice(anchor);
+
   // Repository-relative, always with forward slashes: this form is compared
   // against the paths GitHub reports, and those are POSIX whatever the machine.
-  const inCwd = strip(parts, roots.cwd);
-  if (inCwd) return inCwd.length === 0 ? "." : maskSlugs(`${inCwd.join("/")}${trailing}`);
+  const inCwd = strip(rooted, roots.cwd);
+  if (inCwd) return inCwd.length === 0 ? "." : maskSlugs(`${inCwd.join("/")}${trailing}`, roots.home);
 
-  const inHome = strip(parts, roots.home) ?? genericHome(parts);
+  const inHome = strip(rooted, roots.home) ?? genericHome(rooted);
   if (inHome) {
     if (inHome.length === 0) return "~";
     const sep = joiner(value);
-    return maskSlugs(`~${sep}${inHome.join(sep)}${trailing === "" ? "" : sep}`);
+    return maskSlugs(`~${sep}${inHome.join(sep)}${trailing === "" ? "" : sep}`, roots.home);
   }
 
-  return maskSlugs(value);
+  return maskSlugs(value, roots.home);
 }
 
 /** Whether the string is a path outright, rather than text that may hold one. */
@@ -266,17 +314,16 @@ export function maskPaths(
   roots: MaskRoots | PreparedRoots,
   onMask?: (amount: number) => void,
 ): string {
-  if (!text.includes("/") && !text.includes("\\")) return text;
   const resolved = resolveRoots(roots);
-
   let masked = 0;
-  const result = text.replace(CANDIDATE, (match: string, url: string | undefined) => {
+
+  const rewrite = (match: string, url: string | undefined): string => {
     if (url !== undefined) {
       const local = LOCAL_URL.exec(url);
       if (!local) return match;
-      const replaced = maskOne(local[2]!, resolved);
-      if (replaced !== local[2]) masked += 1;
-      return `${local[1]}${replaced}`;
+      const inside = maskOne(local[2]!, resolved);
+      if (inside !== local[2]) masked += 1;
+      return `${local[1]}${inside}`;
     }
 
     const cut = TRAILING.exec(match);
@@ -284,10 +331,20 @@ export function maskPaths(
     const tail = cut ? cut[0] : "";
     if (path.length === 0) return match;
 
-    const replaced = maskOne(path, resolved);
-    if (replaced !== path) masked += 1;
-    return `${replaced}${tail}`;
-  });
+    const rewritten = maskOne(path, resolved);
+    if (rewritten !== path) masked += 1;
+    return `${rewritten}${tail}`;
+  };
+
+  // Every path rule needs a separator, so text without one holds no path — but
+  // it can still hold a slug, which is a path with the slashes filed off.
+  const paths =
+    text.includes("/") || text.includes("\\") ? text.replace(CANDIDATE, rewrite) : text;
+
+  // Slugs last, over the whole text: `ls ~/.claude/projects` prints one per
+  // line, and a pass that only rewrites paths never sees one standing alone.
+  const result = maskSlugs(paths, resolved.home);
+  if (result !== paths) masked += 1;
 
   if (masked > 0) onMask?.(masked);
   return result;
@@ -364,7 +421,11 @@ function walk(
   if (typeof value === "object" && value !== null) {
     const result: Record<string, unknown> = {};
     for (const [entryKey, entryValue] of Object.entries(value)) {
-      result[entryKey] = walk(entryValue, roots, onMask, entryKey);
+      // A key is a path as often as a value is: Claude Code keys its per-file
+      // state by absolute path, so a walk down the values alone left the
+      // account name standing in every key of that map. The original key is
+      // what travels down as `key` — `PATH_KEYS` names fields, not paths.
+      result[maskPath(entryKey, roots, onMask)] = walk(entryValue, roots, onMask, entryKey);
     }
     return result;
   }

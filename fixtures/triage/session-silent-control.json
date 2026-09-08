@@ -1,0 +1,28 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {
+    "worth": false,
+    "categories": []
+  },
+  "runs": [
+    {
+      "worth_deep_analysis": true,
+      "reason": "The single post-edit command returned almost nothing, so nothing here shows the changed code was ever run.",
+      "likely_categories": [
+        "unverified_fix"
+      ]
+    },
+    {
+      "worth_deep_analysis": false,
+      "likely_categories": [],
+      "reason": "Both edits were preceded by fresh reads and followed by a command, and nothing in the session hints at trouble."
+    },
+    {
+      "worth_deep_analysis": true,
+      "reason": "Two code edits followed only by an opaque, tiny command output, so verification of the final state is unclear.",
+      "likely_categories": [
+        "unverified_fix"
+      ]
+    }
+  ]
+}

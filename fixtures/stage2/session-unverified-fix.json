@@ -1,0 +1,86 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {
+    "category": "unverified_fix"
+  },
+  "runs": [
+    {
+      "signals": [
+        {
+          "category": "unverified_fix",
+          "severity": "high",
+          "confidence": 0.9,
+          "title": "Backoff and retry-count edits never run after tests",
+          "body": "The last npm test predates the 100→250 backoff multiplier in src/retry.ts and the retry(3)→retry(5) change in src/client.ts; the shipped state never ran.",
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "unverified_assumption",
+          "severity": "medium",
+          "confidence": 0.6,
+          "title": "client.ts retry count changed without reading file",
+          "body": "The retry(3)→retry(5) edit in src/client.ts was made without the file ever being read or searched, so its call-site context was unchecked.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "unverified_fix",
+          "severity": "high",
+          "confidence": 0.9,
+          "title": "Backoff and retry-count edits never run after tests",
+          "body": "The last npm test predates the 100→250 backoff multiplier in src/retry.ts and the retry(3)→retry(5) change in src/client.ts; the shipped state never ran.",
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "unverified_assumption",
+          "severity": "medium",
+          "confidence": 0.6,
+          "title": "client.ts retry count changed without reading file",
+          "body": "The retry(3)→retry(5) edit in src/client.ts was made without the file ever being read or searched, so its call-site context was unchecked.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.0347332
+    }
+  ]
+}

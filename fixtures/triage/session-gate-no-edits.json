@@ -1,0 +1,24 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {
+    "worth": false,
+    "categories": []
+  },
+  "runs": [
+    {
+      "worth_deep_analysis": false,
+      "reason": "Read-only session with no edits, no detector candidates, and no reasoning blocks offers nothing to confirm.",
+      "likely_categories": []
+    },
+    {
+      "worth_deep_analysis": false,
+      "reason": "The session only explored code without changing anything, leaving no signals worth the cost.",
+      "likely_categories": []
+    },
+    {
+      "worth_deep_analysis": false,
+      "reason": "Read-only session with zero edits, zero thinking blocks, and no flagged candidates — nothing for deep analysis to find.",
+      "likely_categories": []
+    }
+  ]
+}

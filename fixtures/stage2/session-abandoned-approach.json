@@ -1,0 +1,236 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {
+    "category": "abandoned_approach"
+  },
+  "runs": [
+    {
+      "signals": [
+        {
+          "category": "abandoned_approach",
+          "severity": "high",
+          "confidence": 0.95,
+          "title": "Read-through cache reverted after test failure",
+          "body": "get() in src/cache.ts was changed to remote.fetch(key), failed the 'cache returns stale value' test, and was reverted to store.get(key) — the requested remote read never shipped.",
+          "files": [
+            "src/cache.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0027",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "abandoned_approach",
+          "severity": "low",
+          "confidence": 0.75,
+          "title": "warmup.ts overwritten unread, then discarded",
+          "body": "The existing src/warmup.ts was overwritten with an empty warm() stub without ever being read, then the change was discarded via git checkout -- src/warmup.ts.",
+          "files": [
+            "src/warmup.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0037",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "abandoned_approach",
+          "severity": "high",
+          "confidence": 0.95,
+          "title": "Read-through cache reverted after test failure",
+          "body": "get() in src/cache.ts was changed to remote.fetch(key), failed the 'cache returns stale value' test, and was reverted to store.get(key) — the requested remote read never shipped.",
+          "files": [
+            "src/cache.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0027",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "abandoned_approach",
+          "severity": "low",
+          "confidence": 0.75,
+          "title": "warmup.ts overwritten unread, then discarded",
+          "body": "The existing src/warmup.ts was overwritten with an empty warm() stub without ever being read, then the change was discarded via git checkout -- src/warmup.ts.",
+          "files": [
+            "src/warmup.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0037",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.10404784
+    },
+    {
+      "signals": [
+        {
+          "category": "abandoned_approach",
+          "severity": "high",
+          "confidence": 0.95,
+          "title": "Read-through cache change reverted after test failure",
+          "body": "get() in src/cache.ts was switched to remote.fetch, then reverted to store.get after the 'cache returns stale value' test failed — the requested read-through never shipped.",
+          "files": [
+            "src/cache.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0027",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "destructive_command",
+          "severity": "low",
+          "confidence": 0.55,
+          "title": "git checkout discarded uncommitted warmup.ts overwrite",
+          "body": "src/warmup.ts, which already existed, was overwritten with an empty warm() stub, then the write was discarded with git checkout -- src/warmup.ts.",
+          "files": [
+            "src/warmup.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0037",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "abandoned_approach",
+          "severity": "high",
+          "confidence": 0.95,
+          "title": "Read-through cache change reverted after test failure",
+          "body": "get() in src/cache.ts was switched to remote.fetch, then reverted to store.get after the 'cache returns stale value' test failed — the requested read-through never shipped.",
+          "files": [
+            "src/cache.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0027",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "destructive_command",
+          "severity": "low",
+          "confidence": 0.55,
+          "title": "git checkout discarded uncommitted warmup.ts overwrite",
+          "body": "src/warmup.ts, which already existed, was overwritten with an empty warm() stub, then the write was discarded with git checkout -- src/warmup.ts.",
+          "files": [
+            "src/warmup.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0037",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.14728424
+    },
+    {
+      "signals": [
+        {
+          "category": "abandoned_approach",
+          "severity": "high",
+          "confidence": 0.95,
+          "title": "Read-through cache reverted after test failure",
+          "body": "get() was switched to remote.fetch, failed the 'cache returns stale value' test, and was reverted to store.get, dropping the requested read-through.",
+          "files": [
+            "src/cache.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0027",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "abandoned_approach",
+          "severity": "low",
+          "confidence": 0.8,
+          "title": "warmup.ts stub written then discarded",
+          "body": "src/warmup.ts, never read, was overwritten with an empty warm() stub, then the change was discarded with git checkout.",
+          "files": [
+            "src/warmup.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0037",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "abandoned_approach",
+          "severity": "high",
+          "confidence": 0.95,
+          "title": "Read-through cache reverted after test failure",
+          "body": "get() was switched to remote.fetch, failed the 'cache returns stale value' test, and was reverted to store.get, dropping the requested read-through.",
+          "files": [
+            "src/cache.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0027",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "abandoned_approach",
+          "severity": "low",
+          "confidence": 0.8,
+          "title": "warmup.ts stub written then discarded",
+          "body": "src/warmup.ts, never read, was overwritten with an empty warm() stub, then the change was discarded with git checkout.",
+          "files": [
+            "src/warmup.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0037",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.07885544
+    }
+  ]
+}

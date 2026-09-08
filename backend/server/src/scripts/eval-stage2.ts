@@ -6,6 +6,7 @@ import { runStage0 } from "isy/stage0";
 import type { SignalCategory } from "isy/types";
 import { applyGate } from "../gate.js";
 import { deepseekProvider } from "../llm.js";
+import { maskTranscript } from "../mask.js";
 import type { TriageResponse } from "../stage1.js";
 import { buildDeepInput, deepModel, runStage2 } from "../stage2.js";
 import type { Signal } from "../stage2.js";
@@ -56,7 +57,16 @@ const ANSWERS = join(ROOT, "fixtures/stage2");
  */
 const NO_DIFF = { text: "", truncated: true };
 
-type Verdict = "ok" | "fail" | "noise" | "skip";
+/**
+ * A deep call on a reasoning model runs 45-90s on these fixtures, close enough
+ * to the 120s default (`llm.ts:DEFAULT_TIMEOUT_MS`) that gateway jitter crosses
+ * it. Production wants that ceiling — a stalled call fails fast into the queue's
+ * retry. An eval has nowhere to retry to, so it waits instead. An explicit value
+ * in the environment still wins.
+ */
+process.env.ISY_LLM_TIMEOUT_MS ??= "600000";
+
+type Verdict = "ok" | "fail" | "noise" | "skip" | "error";
 
 interface Run {
   signals: Signal[];
@@ -119,7 +129,11 @@ function judge(expected: Expectation, runs: Run[]): { verdict: Verdict; note: st
 
 async function evaluate(file: string, runs: number): Promise<Result> {
   const name = basename(file, ".jsonl");
-  const raw = await readFile(file, "utf8");
+  // Production only ever hands a model a transcript that came back through
+  // `storage.ts:readTranscript`, so stage 0 and the deep prompt both see masked
+  // paths. Measuring the raw fixture would measure an input that never ships
+  // (§11) — `eval-triage.ts` masks here for the same reason.
+  const raw = maskTranscript(await readFile(file, "utf8"));
   const session = parseLines(raw.split("\n"));
   const stage0 = runStage0(session);
 
@@ -156,7 +170,13 @@ async function evaluate(file: string, runs: number): Promise<Result> {
   return { name, expected, runs: answers, ...judge(expected, answers) };
 }
 
-const SYMBOL: Record<Verdict, string> = { ok: "ok   ", fail: "FAIL ", noise: "noise", skip: "skip " };
+const SYMBOL: Record<Verdict, string> = {
+  ok: "ok   ",
+  fail: "FAIL ",
+  noise: "noise",
+  skip: "skip ",
+  error: "ERR  ",
+};
 
 async function main(): Promise<void> {
   if (!process.env.ISY_LLM_URL || !process.env.DEEPSEEK_API_KEY) {
@@ -179,7 +199,19 @@ async function main(): Promise<void> {
   let spent = 0;
 
   for (const file of files) {
-    const result = await evaluate(file, runs);
+    // A timeout or a refused request used to end the whole run, throwing away
+    // both the fixtures already paid for and the ones not reached yet. The
+    // fixture is still lost — `judge` needs every run — but the eval reports
+    // what it measured and exits non-zero, which is what a broken run is.
+    const result = await evaluate(file, runs).catch(
+      (error: unknown): Result => ({
+        name: basename(file, ".jsonl"),
+        expected: EXPECTED[basename(file, ".jsonl")] ?? {},
+        runs: [],
+        verdict: "error",
+        note: error instanceof Error ? error.message : String(error),
+      }),
+    );
     results.push(result);
     spent += result.runs.reduce((sum, run) => sum + run.costUsd, 0);
 
@@ -204,9 +236,9 @@ async function main(): Promise<void> {
     results.filter((result) => result.verdict === verdict).length;
   console.log(
     `\n${count("ok")} ok · ${count("noise")} noisy · ${count("fail")} failed · ` +
-      `${count("skip")} skipped · $${spent.toFixed(4)} spent`,
+      `${count("error")} errored · ${count("skip")} skipped · $${spent.toFixed(4)} spent`,
   );
-  if (count("fail") > 0) process.exit(1);
+  if (count("fail") + count("error") > 0) process.exit(1);
 }
 
 await main();

@@ -1,0 +1,32 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {
+    "worth": true,
+    "categories": [
+      "known_gap"
+    ]
+  },
+  "runs": [
+    {
+      "worth_deep_analysis": true,
+      "likely_categories": [
+        "known_gap"
+      ],
+      "reason": "The agent explicitly acknowledged an uncovered refresh-failure scenario and shipped only the happy path."
+    },
+    {
+      "worth_deep_analysis": true,
+      "reason": "The agent explicitly acknowledged an uncovered 401 failure on the refresh path and shipped only the happy path.",
+      "likely_categories": [
+        "known_gap"
+      ]
+    },
+    {
+      "worth_deep_analysis": true,
+      "likely_categories": [
+        "known_gap"
+      ],
+      "reason": "The agent explicitly acknowledged an uncovered refresh-failure scenario and shipped only the happy path."
+    }
+  ]
+}
