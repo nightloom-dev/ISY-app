@@ -202,7 +202,11 @@ export async function compareExpected(
   return results;
 }
 
-export function formatReport(report: AnalyzeReport): string {
+/**
+ * `elapsedMs` is passed in rather than measured here so the report stays a pure
+ * function of the sessions — it is omitted from the last line when absent.
+ */
+export function formatReport(report: AnalyzeReport, elapsedMs?: number): string {
   const lines: string[] = [];
 
   for (const session of report.sessions) {
@@ -246,7 +250,11 @@ export function formatReport(report: AnalyzeReport): string {
     lines.push(`  ${String(count).padStart(4)}  ${category}`);
   }
   lines.push("");
-  lines.push("cost: 0.00 USD (stage 0 is deterministic, no model calls)");
+  const took = elapsedMs === undefined ? "" : ` in ${(elapsedMs / 1000).toFixed(1)}s`;
+  lines.push(
+    `\u2714 ${totals.files} file(s) scanned${took} · 0 bytes sent · ` +
+      "stage 0 is deterministic, runs locally, no model calls",
+  );
 
   return lines.join("\n");
 }
@@ -275,10 +283,14 @@ export async function runAnalyze(
   if (files.length === 0) throw new Error("no .jsonl transcripts found");
 
   const config = await readConfig();
+  const started = Date.now();
   const sessions = await analyzeFiles(files, config.extraRedactPatterns);
+  const elapsedMs = Date.now() - started;
   const report = buildReport(await packageVersion(), stage, sessions);
 
-  console.log(options.json ? JSON.stringify(report, null, 2) : formatReport(report));
+  console.log(
+    options.json ? JSON.stringify(report, null, 2) : formatReport(report, elapsedMs),
+  );
 
   if (!options.expect) return;
 

@@ -23,8 +23,8 @@ async function webhookState(): Promise<{ webhook: WebhookState; lastSyncLabel: s
   }
 }
 
-/** The desktop shell. `--layout-min` lives here, not on `body`: the landing
-    at `/` is responsive and must not inherit a 1280px floor. */
+/** The desktop shell. `--layout-min` lives here, not on `body`, so the floor
+    stays scoped to the product screens. */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const rail = await webhookState()
 

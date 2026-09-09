@@ -2,8 +2,8 @@
  * Route constants safe to import from anywhere.
  *
  * They used to live in `lib/api.ts`, which pulls in `next/headers` and is
- * therefore server-only; the landing's client components need the sign-in path
- * too, so the plain strings moved out of that module's reach.
+ * therefore server-only; client components need the sign-in path too, so the
+ * plain strings moved out of that module's reach.
  */
 
 /**

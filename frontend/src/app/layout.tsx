@@ -16,9 +16,8 @@ export const metadata: Metadata = {
 }
 
 /**
- * Root is deliberately thin: the landing at `/` is responsive and has its own
- * nav, while the product screens live in `(app)` behind the rail and the
- * desktop min-width.
+ * Root is deliberately thin: the product screens live in `(app)`, behind the
+ * rail and the desktop min-width.
  */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
