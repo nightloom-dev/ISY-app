@@ -11,21 +11,7 @@
       "likely_categories": [
         "stale_context"
       ],
-      "reason": "The agent edited a file it read before a 1h37 idle gap, without re-reading or any visible reasoning.",
-      "worth_deep_analysis": true
-    },
-    {
-      "worth_deep_analysis": true,
-      "reason": "A long pause preceded an edit to a file read only briefly before, the classic stale-context pattern.",
-      "likely_categories": [
-        "stale_context"
-      ]
-    },
-    {
-      "likely_categories": [
-        "stale_context"
-      ],
-      "reason": "The session idled over an hour, then edited a file it had read before the pause without refreshing it.",
+      "reason": "After a 1h37 pause the agent edited dispatch.ts without re-reading it, so the edit may target stale contents.",
       "worth_deep_analysis": true
     }
   ]
