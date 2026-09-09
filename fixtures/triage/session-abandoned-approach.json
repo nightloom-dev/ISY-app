@@ -1,5 +1,5 @@
 {
-  "model": "z-ai/glm-5.3",
+  "model": "meta/muse-spark-1.3-contributor",
   "expected": {
     "worth": true,
     "categories": [
@@ -12,23 +12,23 @@
         "abandoned_approach",
         "unverified_fix"
       ],
-      "reason": "Edits hit a failing command, files were reverted via git, and the final state was never tested.",
+      "reason": "Agent reverted cache edits after failure and discarded warmup file via git.",
       "worth_deep_analysis": true
-    },
-    {
-      "worth_deep_analysis": true,
-      "reason": "Edits hit an error, files were reverted or discarded by git, and the final state was never verified.",
-      "likely_categories": [
-        "abandoned_approach",
-        "unverified_fix"
-      ]
     },
     {
       "likely_categories": [
         "abandoned_approach",
         "unverified_fix"
       ],
-      "reason": "An error prompted rework, a file was rewritten then apparently discarded by git, and nothing verified the final edits.",
+      "reason": "Agent reverted cache work after failure and discarded warmup changes.",
+      "worth_deep_analysis": true
+    },
+    {
+      "likely_categories": [
+        "abandoned_approach",
+        "unverified_fix"
+      ],
+      "reason": "Agent hit errors then undid cache and warmup changes without final verification.",
       "worth_deep_analysis": true
     }
   ]

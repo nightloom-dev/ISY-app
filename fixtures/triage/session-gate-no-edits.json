@@ -1,24 +1,24 @@
 {
-  "model": "z-ai/glm-5.3",
+  "model": "meta/muse-spark-1.3-contributor",
   "expected": {
     "worth": false,
     "categories": []
   },
   "runs": [
     {
-      "worth_deep_analysis": false,
-      "reason": "Read-only session with no edits, no detector candidates, and no reasoning blocks offers nothing to confirm.",
-      "likely_categories": []
+      "likely_categories": [],
+      "reason": "Session remained read-only with no substantive activity to review.",
+      "worth_deep_analysis": false
     },
     {
-      "worth_deep_analysis": false,
-      "reason": "The session only explored code without changing anything, leaving no signals worth the cost.",
-      "likely_categories": []
+      "likely_categories": [],
+      "reason": "Read-only exploration revealed nothing warranting costly further review.",
+      "worth_deep_analysis": false
     },
     {
-      "worth_deep_analysis": false,
-      "reason": "Read-only session with zero edits, zero thinking blocks, and no flagged candidates — nothing for deep analysis to find.",
-      "likely_categories": []
+      "likely_categories": [],
+      "reason": "Agent merely looked around without altering code or raising flags.",
+      "worth_deep_analysis": false
     }
   ]
 }

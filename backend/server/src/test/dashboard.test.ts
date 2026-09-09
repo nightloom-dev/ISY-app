@@ -136,13 +136,14 @@ test("the logbook takes its duration from the sessions, not from the run", () =>
   assert.equal(row!.durationSec, 252 + 30);
   assert.equal(row!.insightCount, 1);
   assert.equal(row!.score, 5);
-  // A pull request whose title never arrived still needs a label.
+  // A pull request whose title never arrived still needs a label, and it cannot
+  // be the number: the row prints that itself, one column over.
   const [untitled] = logbookRows(
     [analysis({ prTitle: null })],
     sessions,
     new Map(),
   );
-  assert.equal(untitled!.title, "#42");
+  assert.equal(untitled!.title, "No Name Given");
 });
 
 test("hot spots rank by severity first, count only inside a band", () => {

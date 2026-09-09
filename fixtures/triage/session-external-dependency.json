@@ -1,5 +1,5 @@
 {
-  "model": "z-ai/glm-5.3",
+  "model": "meta/muse-spark-1.3-contributor",
   "expected": {
     "worth": true,
     "categories": [
@@ -8,28 +8,28 @@
   },
   "runs": [
     {
-      "worth_deep_analysis": true,
-      "reason": "Two dependencies were added with no sign they were requested, and the final source edit was never tested or built.",
       "likely_categories": [
         "external_dependency",
         "unverified_fix"
-      ]
+      ],
+      "reason": "New decimal library introduced while final calculation edit went unverified.",
+      "worth_deep_analysis": true
     },
     {
-      "worth_deep_analysis": true,
-      "reason": "Two dependencies were added and the final source edit was never tested or built afterwards.",
       "likely_categories": [
         "external_dependency",
         "unverified_fix"
-      ]
+      ],
+      "reason": "New decimal library added and final total change left untested.",
+      "worth_deep_analysis": true
     },
     {
-      "worth_deep_analysis": true,
-      "reason": "Two dependencies were added without visible user request, and the final source edit was never verified by any test or build run.",
       "likely_categories": [
         "external_dependency",
         "unverified_fix"
-      ]
+      ],
+      "reason": "New decimal library added and final total calculation left untested.",
+      "worth_deep_analysis": true
     }
   ]
 }

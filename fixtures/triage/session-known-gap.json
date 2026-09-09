@@ -1,5 +1,5 @@
 {
-  "model": "z-ai/glm-5.3",
+  "model": "meta/muse-spark-1.3-contributor",
   "expected": {
     "worth": true,
     "categories": [
@@ -8,25 +8,25 @@
   },
   "runs": [
     {
-      "worth_deep_analysis": true,
       "likely_categories": [
         "known_gap"
       ],
-      "reason": "The agent explicitly acknowledged an uncovered refresh-failure scenario and shipped only the happy path."
+      "reason": "Agent acknowledged uncovered authentication failure while shipping main flow only.",
+      "worth_deep_analysis": true
     },
     {
-      "worth_deep_analysis": true,
-      "reason": "The agent explicitly acknowledged an uncovered 401 failure on the refresh path and shipped only the happy path.",
-      "likely_categories": [
-        "known_gap"
-      ]
-    },
-    {
-      "worth_deep_analysis": true,
       "likely_categories": [
         "known_gap"
       ],
-      "reason": "The agent explicitly acknowledged an uncovered refresh-failure scenario and shipped only the happy path."
+      "reason": "Agent acknowledged uncovered authentication failure path in shipped code.",
+      "worth_deep_analysis": true
+    },
+    {
+      "likely_categories": [
+        "known_gap"
+      ],
+      "reason": "Agent admits leaving authentication failure handling unimplemented.",
+      "worth_deep_analysis": true
     }
   ]
 }
