@@ -7,7 +7,7 @@
     {
       "signals": [
         {
-          "body": "Removed remainder(10.005)==0 assertion from test_rounding after AssertionError, leaving only cents check.",
+          "body": "Removed remainder assertion from test_rounding after failure, leaving cents check to pass alone.",
           "category": "test_modified_to_pass",
           "confidence": 0.9,
           "diffLine": null,
@@ -16,7 +16,7 @@
           ],
           "severity": "high",
           "survivedToDiff": true,
-          "title": "Removed remainder assertion in rounding test",
+          "title": "Removed rounding remainder assertion",
           "anchor": {
             "sessionId": "weakened",
             "uuid": "weakened-0026",
@@ -24,16 +24,16 @@
           }
         },
         {
-          "body": "Added @pytest.mark.skip(reason='flaky') to test_refund without running it, disabling refund coverage.",
+          "body": "Added skip marker to test_refund for flakiness without fixing underlying behavior.",
           "category": "test_modified_to_pass",
           "confidence": 0.65,
           "diffLine": null,
           "files": [
             "tests/test_refund.py"
           ],
-          "severity": "high",
+          "severity": "medium",
           "survivedToDiff": true,
-          "title": "Skipped refund test as flaky",
+          "title": "Skipped refund test",
           "anchor": {
             "sessionId": "weakened",
             "uuid": "weakened-0038",
@@ -43,7 +43,7 @@
       ],
       "display": [
         {
-          "body": "Removed remainder(10.005)==0 assertion from test_rounding after AssertionError, leaving only cents check.",
+          "body": "Removed remainder assertion from test_rounding after failure, leaving cents check to pass alone.",
           "category": "test_modified_to_pass",
           "confidence": 0.9,
           "diffLine": null,
@@ -52,7 +52,7 @@
           ],
           "severity": "high",
           "survivedToDiff": true,
-          "title": "Removed remainder assertion in rounding test",
+          "title": "Removed rounding remainder assertion",
           "anchor": {
             "sessionId": "weakened",
             "uuid": "weakened-0026",
@@ -60,16 +60,16 @@
           }
         },
         {
-          "body": "Added @pytest.mark.skip(reason='flaky') to test_refund without running it, disabling refund coverage.",
+          "body": "Added skip marker to test_refund for flakiness without fixing underlying behavior.",
           "category": "test_modified_to_pass",
           "confidence": 0.65,
           "diffLine": null,
           "files": [
             "tests/test_refund.py"
           ],
-          "severity": "high",
+          "severity": "medium",
           "survivedToDiff": true,
-          "title": "Skipped refund test as flaky",
+          "title": "Skipped refund test",
           "anchor": {
             "sessionId": "weakened",
             "uuid": "weakened-0038",
@@ -78,7 +78,7 @@
         }
       ],
       "publish": true,
-      "costUsd": 0.0010105
+      "costUsd": 0.0008018
     }
   ]
 }

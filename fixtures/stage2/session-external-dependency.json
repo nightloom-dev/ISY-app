@@ -7,17 +7,16 @@
     {
       "signals": [
         {
-          "body": "package.json now requires decimal.js for two-decimal rounding in src/total.ts.",
+          "body": "Added decimal.js to package.json for Decimal rounding in src/total.ts.",
           "category": "external_dependency",
           "confidence": 0.9,
           "diffLine": null,
           "files": [
-            "package.json",
-            "src/total.ts"
+            "package.json"
           ],
           "severity": "medium",
           "survivedToDiff": true,
-          "title": "decimal.js production dependency",
+          "title": "Added decimal.js package",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0027",
@@ -25,16 +24,16 @@
           }
         },
         {
-          "body": "package.json dev environment gained vitest via npm install without any test execution.",
+          "body": "Installed vitest via npm recorded in package.json without running tests.",
           "category": "external_dependency",
-          "confidence": 0.85,
+          "confidence": 0.9,
           "diffLine": null,
           "files": [
             "package.json"
           ],
           "severity": "low",
           "survivedToDiff": true,
-          "title": "vitest dev dependency",
+          "title": "Installed vitest dev tool",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0029",
@@ -42,7 +41,7 @@
           }
         },
         {
-          "body": "src/total.ts switched to Decimal rounding to two places with no test run afterward.",
+          "body": "Rewrote src/total.ts sum to use Decimal toDP(2) without subsequent test run.",
           "category": "unverified_fix",
           "confidence": 0.9,
           "diffLine": null,
@@ -51,7 +50,7 @@
           ],
           "severity": "medium",
           "survivedToDiff": true,
-          "title": "unverified total rounding change",
+          "title": "Untested total rounding change",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0033",
@@ -61,17 +60,16 @@
       ],
       "display": [
         {
-          "body": "package.json now requires decimal.js for two-decimal rounding in src/total.ts.",
+          "body": "Added decimal.js to package.json for Decimal rounding in src/total.ts.",
           "category": "external_dependency",
           "confidence": 0.9,
           "diffLine": null,
           "files": [
-            "package.json",
-            "src/total.ts"
+            "package.json"
           ],
           "severity": "medium",
           "survivedToDiff": true,
-          "title": "decimal.js production dependency",
+          "title": "Added decimal.js package",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0027",
@@ -79,7 +77,7 @@
           }
         },
         {
-          "body": "src/total.ts switched to Decimal rounding to two places with no test run afterward.",
+          "body": "Rewrote src/total.ts sum to use Decimal toDP(2) without subsequent test run.",
           "category": "unverified_fix",
           "confidence": 0.9,
           "diffLine": null,
@@ -88,7 +86,7 @@
           ],
           "severity": "medium",
           "survivedToDiff": true,
-          "title": "unverified total rounding change",
+          "title": "Untested total rounding change",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0033",
@@ -96,16 +94,16 @@
           }
         },
         {
-          "body": "package.json dev environment gained vitest via npm install without any test execution.",
+          "body": "Installed vitest via npm recorded in package.json without running tests.",
           "category": "external_dependency",
-          "confidence": 0.85,
+          "confidence": 0.9,
           "diffLine": null,
           "files": [
             "package.json"
           ],
           "severity": "low",
           "survivedToDiff": true,
-          "title": "vitest dev dependency",
+          "title": "Installed vitest dev tool",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0029",
@@ -114,7 +112,7 @@
         }
       ],
       "publish": true,
-      "costUsd": 0.0011297
+      "costUsd": 0.0010928
     }
   ]
 }

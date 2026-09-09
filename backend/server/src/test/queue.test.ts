@@ -42,6 +42,29 @@ test("a lost connection is repeated, a rejected query is not", async () => {
   assert.equal(isConnectionLoss(rejected), false);
   assert.equal(isConnectionLoss(new Error("socket hang up")), false);
 
+  // The shapes a real Postgres restart actually produces, taken off the wire.
+  // Neither carries the driver's code where an error normally keeps it, which
+  // is how the first version of this passed its tests and retried nothing.
+  const restarted = Object.assign(new Error(""), {
+    code: "P2039",
+    meta: {
+      modelName: "Job",
+      driverAdapterError: {
+        name: "DriverAdapterError",
+        cause: { code: "57P01", message: "terminating connection due to administrator command" },
+      },
+    },
+  });
+  assert.equal(isConnectionLoss(restarted), true);
+  assert.equal(isConnectionLoss(new Error("Connection terminated unexpectedly")), true);
+
+  // Still only connection loss: a query the adapter rejects wears P2039 too.
+  const badQuery = Object.assign(new Error("relation does not exist"), {
+    code: "P2039",
+    meta: { driverAdapterError: { cause: { code: "42P01" } } },
+  });
+  assert.equal(isConnectionLoss(badQuery), false);
+
   // A query the database refuses on its merits throws on the first try: the
   // repeat only exists for the failure that fixes itself.
   let attempts = 0;

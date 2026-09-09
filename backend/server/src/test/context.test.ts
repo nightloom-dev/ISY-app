@@ -75,6 +75,28 @@ test("what the model already has is not sent to it again", () => {
   );
 });
 
+test("a symbol named in the documentation is not a place that uses it", () => {
+  const kept = selectSites(
+    [
+      site("AGENTS.md"),
+      site("docs/architecture.rst"),
+      site("notes.txt"),
+      site("package-lock.json"),
+      site("node_modules/pay/index.js"),
+      site("src/never-opened.ts"),
+    ],
+    new Set(),
+    new Set(),
+  );
+
+  // The search indexes the whole branch, so prose that mentions the symbol comes
+  // back shaped like a caller. Nothing here can call anything; the last one can.
+  assert.deepEqual(
+    kept.map((entry) => entry.path),
+    ["src/never-opened.ts"],
+  );
+});
+
 test("one symbol cannot spend the whole block", () => {
   const many = Array.from({ length: 10 }, (_, index) => site(`src/caller-${index}.ts`));
   const kept = selectSites(many, new Set(), new Set());

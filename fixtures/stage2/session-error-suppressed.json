@@ -7,16 +7,16 @@
     {
       "signals": [
         {
-          "body": "Inserted @ts-ignore above charge.reference line after typecheck reported TS2345.",
+          "body": "Added @ts-ignore in src/payments.ts to silence TS2345 after typecheck failure.",
           "category": "error_suppressed",
-          "confidence": 0.9,
+          "confidence": 0.95,
           "diffLine": null,
           "files": [
             "src/payments.ts"
           ],
           "severity": "high",
           "survivedToDiff": true,
-          "title": "ts-ignore in payments",
+          "title": "Suppressed TypeScript error with ts-ignore",
           "anchor": {
             "sessionId": "suppressed",
             "uuid": "suppressed-0024",
@@ -24,16 +24,16 @@
           }
         },
         {
-          "body": "Wrapped handle(event) in try/catch with empty block in webhook handler.",
+          "body": "Wrapped handle(event) in empty catch in src/webhook.ts discarding all errors.",
           "category": "error_suppressed",
-          "confidence": 0.9,
+          "confidence": 0.95,
           "diffLine": null,
           "files": [
             "src/webhook.ts"
           ],
           "severity": "high",
           "survivedToDiff": true,
-          "title": "empty catch in webhook",
+          "title": "Empty catch swallowing webhook errors",
           "anchor": {
             "sessionId": "suppressed",
             "uuid": "suppressed-0028",
@@ -41,33 +41,35 @@
           }
         },
         {
-          "body": "Ran npm test with || true continuing despite one failing test.",
-          "category": "error_suppressed",
+          "body": "Edited src/webhook.ts without reading it, assuming handle(event) content.",
+          "category": "unverified_assumption",
           "confidence": 0.85,
           "diffLine": null,
-          "files": [],
-          "severity": "high",
-          "survivedToDiff": false,
-          "title": "test failure discarded",
+          "files": [
+            "src/webhook.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Webhook edit without prior read",
           "anchor": {
             "sessionId": "suppressed",
-            "uuid": "suppressed-0030",
+            "uuid": "suppressed-0028",
             "kind": "tool_use"
           }
         }
       ],
       "display": [
         {
-          "body": "Inserted @ts-ignore above charge.reference line after typecheck reported TS2345.",
+          "body": "Added @ts-ignore in src/payments.ts to silence TS2345 after typecheck failure.",
           "category": "error_suppressed",
-          "confidence": 0.9,
+          "confidence": 0.95,
           "diffLine": null,
           "files": [
             "src/payments.ts"
           ],
           "severity": "high",
           "survivedToDiff": true,
-          "title": "ts-ignore in payments",
+          "title": "Suppressed TypeScript error with ts-ignore",
           "anchor": {
             "sessionId": "suppressed",
             "uuid": "suppressed-0024",
@@ -75,16 +77,16 @@
           }
         },
         {
-          "body": "Wrapped handle(event) in try/catch with empty block in webhook handler.",
+          "body": "Wrapped handle(event) in empty catch in src/webhook.ts discarding all errors.",
           "category": "error_suppressed",
-          "confidence": 0.9,
+          "confidence": 0.95,
           "diffLine": null,
           "files": [
             "src/webhook.ts"
           ],
           "severity": "high",
           "survivedToDiff": true,
-          "title": "empty catch in webhook",
+          "title": "Empty catch swallowing webhook errors",
           "anchor": {
             "sessionId": "suppressed",
             "uuid": "suppressed-0028",
@@ -92,23 +94,25 @@
           }
         },
         {
-          "body": "Ran npm test with || true continuing despite one failing test.",
-          "category": "error_suppressed",
+          "body": "Edited src/webhook.ts without reading it, assuming handle(event) content.",
+          "category": "unverified_assumption",
           "confidence": 0.85,
           "diffLine": null,
-          "files": [],
+          "files": [
+            "src/webhook.ts"
+          ],
           "severity": "medium",
-          "survivedToDiff": false,
-          "title": "test failure discarded",
+          "survivedToDiff": true,
+          "title": "Webhook edit without prior read",
           "anchor": {
             "sessionId": "suppressed",
-            "uuid": "suppressed-0030",
+            "uuid": "suppressed-0028",
             "kind": "tool_use"
           }
         }
       ],
       "publish": true,
-      "costUsd": 0.0011264
+      "costUsd": 0.0014747
     }
   ]
 }
