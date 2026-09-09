@@ -2,6 +2,8 @@ import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 
+import { Reveal } from "./reveal"
+
 /**
  * Landing primitives. Every value here is a token from `globals.css` or a
  * multiple of `--spacing` (4px); the landing introduces none of its own.
@@ -53,6 +55,7 @@ export function Section({
   surface,
   padding,
   width,
+  still,
   className,
   children,
 }: {
@@ -60,12 +63,21 @@ export function Section({
   surface: Surface
   padding: Padding
   width: Width
+  /**
+   * Opt out of the entrance (`motion.md §1.2`). Two sections take it: 01,
+   * which is the first screen and is drawn in its end state on the first
+   * frame, and 03, whose scene is pinned — a transform on an ancestor of a
+   * `sticky` element is a fight not worth having for 200ms of fade.
+   */
+  still?: boolean
   className?: string
   children: ReactNode
 }) {
   return (
     <section id={id} className={cn("w-full", SURFACE[surface], PADDING[padding])}>
-      <div className={cn("mx-auto w-full", WIDTH[width], className)}>{children}</div>
+      <div className={cn("mx-auto w-full", WIDTH[width], className)}>
+        {still ? children : <Reveal>{children}</Reveal>}
+      </div>
     </section>
   )
 }
@@ -142,7 +154,7 @@ export function Frame({
   return (
     <div
       className={cn(
-        "relative flex min-w-0 flex-col overflow-hidden rounded-landing border border-border-default bg-raised",
+        "group relative flex min-w-0 flex-col overflow-hidden rounded-landing border border-border-default bg-raised",
         className
       )}
     >
@@ -152,7 +164,18 @@ export function Frame({
           {label}
         </div>
       ) : null}
-      <div className={cn("min-h-0 flex-1 overflow-auto", scroll && "max-h-64 md:max-h-none")}>
+      {/* Horizontal only, and no rail: the bar is 10px of real layout box, so on
+          a frame sized by its own content it also pulls a vertical one in after
+          it. Below `md` the cap makes the vertical scroll real, and there it is
+          wanted. */}
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-x-auto scrollbar-none",
+          scroll
+            ? "max-h-64 overflow-y-auto md:max-h-none md:overflow-y-hidden"
+            : "overflow-y-hidden"
+        )}
+      >
         {children}
       </div>
     </div>
@@ -239,21 +262,59 @@ export function Split({
 }
 
 /**
- * ponytail: stub top bar — wordmark and one CTA, no nav, no scroll state, no
- * mobile menu. It is sticky so the CTA survives the nine sections; add real
- * links here when there is a second destination to link to.
+ * ponytail: stub top bar — wordmark, three nav links and one CTA; no scroll
+ * state, no mobile menu, and the nav is hidden below `md` rather than folded
+ * into one. None of the three destinations exists yet, so every href is `#`:
+ * point them at real routes when there are real routes.
  */
+const NAV = [
+  { label: "Pricing", href: "#" },
+  { label: "Docs", href: "#" },
+  { label: "Contact", href: "#" },
+] as const
+
 export function TopBar() {
   return (
     <header className="sticky top-0 z-50 w-full bg-canvas">
+      {/* First focusable on the page, parked above its own top edge until it
+          takes focus. Without it the first Tab lands inside the hero replica. */}
+      <a
+        href="#s01"
+        className="absolute left-l-gutter-sm top-0 z-10 -translate-y-full rounded-b-landing bg-fg-strong px-4 py-2 text-l-caption font-semibold text-canvas transition-transform duration-[var(--duration-fast)] ease-out focus-visible:translate-y-0 md:left-16"
+      >
+        Skip to content
+      </a>
+
       <div className="mx-auto flex h-16 w-full items-center justify-between px-l-gutter-sm md:px-16">
-        <span className="text-l-lead font-semibold tracking-tight text-fg-strong">ISY</span>
         <a
-          href="/dashboard"
-          className="inline-flex h-9 items-center rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas transition-opacity duration-fast ease-isy hover:opacity-90"
+          href="#s01"
+          className="text-l-lead font-semibold tracking-tight text-fg-strong transition-opacity duration-[var(--duration-base)] ease-out hover:opacity-[0.72] hover:duration-[var(--duration-fast)]"
         >
-          Start free beta
+          ISY
         </a>
+        <nav className="flex items-center gap-6">
+          <ul className="hidden items-center gap-6 md:flex">
+            {NAV.map(({ label, href }) => (
+              <li key={label}>
+                <a
+                  href={href}
+                  className="text-l-caption text-fg-muted transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:duration-[var(--duration-fast)]"
+                >
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ul>
+          {/* `background-color`, not `opacity`: the button is already the
+              brightest object on the page, and fading it dims the one thing
+              that should get brighter under the cursor. */}
+          <a
+            href="/dashboard"
+            className="inline-flex h-9 items-center rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas transition-[background-color,scale] duration-[var(--duration-base)] ease-out hover:bg-white hover:duration-[var(--duration-fast)] active:scale-[0.99] active:duration-[80ms]"
+          >
+            Start free beta
+          </a>
+        </nav>
       </div>
     </header>
   )

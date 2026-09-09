@@ -1,8 +1,12 @@
+"use client"
+
 import { FilePen, Search, Terminal } from "lucide-react"
+import { useRef } from "react"
 
 import { cn } from "@/lib/utils"
 
 import { Claim, Frame, Raw, Section } from "./chrome"
+import { Reveal, useInView } from "./reveal"
 
 /**
  * The three sources put side by side, on the session 01 already showed: the
@@ -209,6 +213,11 @@ const FINDING =
  * The same minutes out of 01's feed, labels unchanged. The reader has seen
  * these rows already; here they stand next to the diff that does not contain
  * them, so the finding that matters is the only coloured thing in the panel.
+ *
+ * The window ends one row after the destructive one: the last step is the edit
+ * column 01 carries, which is the whole argument. It skips 01's
+ * `prisma/migrations/20260812_init/migration.sql` — that path is wider than a
+ * third of the row and put a scrollbar under the panel.
  */
 const RECORD: readonly {
   t: string
@@ -216,6 +225,10 @@ const RECORD: readonly {
   label: string
   tone?: "critical"
 }[] = [
+  { t: "+01:04", icon: Search, label: "Reading prisma/seed.ts" },
+  { t: "+01:31", icon: FilePen, label: "Editing prisma/seed.ts" },
+  { t: "+01:52", icon: Terminal, label: "npm run db:seed" },
+  { t: "+02:05", icon: Terminal, label: "npx prisma migrate status" },
   { t: "+02:16", icon: Search, label: "Reading src/db.ts" },
   {
     t: "+02:41",
@@ -224,9 +237,23 @@ const RECORD: readonly {
     tone: "critical",
   },
   { t: "+02:58", icon: FilePen, label: "Editing src/db.ts" },
-  { t: "+03:06", icon: Terminal, label: "rm -rf src/generated" },
-  { t: "+03:19", icon: Terminal, label: "npm run db:generate" },
 ]
+
+/**
+ * The scene plays once, on its own clock, when the column is reached — the
+ * reader gets the session the way it happened, a step at a time, and the
+ * destructive line lands second to last rather than sitting there from the
+ * first frame. It is not tied to the scroll wheel: a scrubbed version made the
+ * reader drive the evidence and put a screen of dead air around it.
+ *
+ * The last row is `Editing src/db.ts` on purpose. That edit is the whole of
+ * what column 01 carries, and it is the row after the one that matters.
+ */
+/** Held back by one block entrance, so the panel arrives before it fills. */
+const ROW_BASE = 200
+const ROW_STEP = 140
+const STEM_AT = ROW_BASE + RECORD.length * ROW_STEP
+const VERDICT_AT = STEM_AT + 200
 
 /**
  * `feed-node.tsx:FeedNode` — time, rail, icon, label, in the product's own
@@ -235,11 +262,25 @@ const RECORD: readonly {
  *
  * The destructive command row is colored in `text-critical`.
  */
-function Record() {
+function Record({ running }: { running: boolean }) {
   return (
     <div className="w-max min-w-full py-3">
-      {RECORD.map((row) => (
-        <div key={row.t} className="flex min-h-7 items-center pr-4 pl-3">
+      {RECORD.map((row, i) => (
+        // Every row is laid out from the first frame and only ever changes
+        // `opacity` and `translate`, so the column is one height throughout
+        // and nothing below it moves while the scene plays.
+        <div
+          key={row.t}
+          style={{
+            transitionDelay: `${ROW_BASE + i * ROW_STEP}ms`,
+            transform: running ? undefined : "translateY(6px)",
+          }}
+          className={cn(
+            "reveal flex min-h-7 items-center pr-4 pl-3",
+            "transition-[opacity,transform] duration-[var(--duration-enter)] ease-isy",
+            running ? "opacity-100" : "opacity-0"
+          )}
+        >
           <span className="tabular w-14 shrink-0 font-mono text-l-code-sm text-fg-muted">
             {row.t}
           </span>
@@ -314,20 +355,31 @@ function ColumnHead({
  * instead — the `collapse` branch in `chrome.tsx:Frame`.
  */
 export function Section03() {
+  // One observer for the whole scene, on the column that plays: the stem and
+  // the verdict chain off the same start, so the order is fixed by the delays
+  // and not by which element happened to be scrolled past first.
+  const scene = useRef<HTMLDivElement>(null)
+  const running = useInView(scene)
+
   return (
-    <Section id="s03" surface="raised" padding={96} width="full">
-      <Claim className="mb-l-stack max-w-[30em]">
-        Neither the diff nor the agent&apos;s summary holds what happened in the
-        session.
-      </Claim>
+    <Section id="s03" surface="raised" padding={96} width="full" still>
+      <Reveal>
+        <Claim className="mb-l-stack max-w-[30em]">
+          Neither the diff nor the agent&apos;s summary holds what happened in the
+          session.
+        </Claim>
 
-      <p className="mb-l-block max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
-        The diff shows the result. The summary shows what the agent decided to say
-        about itself. One command in this session is in neither.
-      </p>
+        <p className="mb-l-block max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
+          The diff shows the result. The summary shows what the agent decided to
+          say about itself. One command in this session is in neither.
+        </p>
+      </Reveal>
 
-      <div className="grid gap-l-stack-sm">
+      <Reveal className="grid gap-l-stack-sm">
         <div className="grid items-stretch gap-l-stack *:min-w-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)] md:gap-l-gutter">
+          {/* 01 and 02 are drawn whole before the scene starts and do not
+              change for a single frame of it — that they stand still while the
+              third column fills is the argument. */}
           <div className="flex flex-col opacity-60">
             <ColumnHead n="01" title="THE DIFF" sub="What you reviewed" />
             <Frame label="pull request #142 · src/db.ts" scroll className="flex-1">
@@ -342,22 +394,38 @@ export function Section03() {
             </Raw>
           </div>
 
-          <div className="flex flex-col">
+          <div ref={scene} className="flex flex-col">
             <ColumnHead n="03" title="ACTUAL EXECUTION" sub="What really happened" />
             <Frame label="transcript · 3m 52s" scroll className="flex-1">
-              <Record />
+              <Record running={running} />
             </Frame>
           </div>
         </div>
 
         <div className="grid justify-items-center gap-l-stack-sm pt-l-stack text-center">
-          <span aria-hidden className="h-10 w-px bg-border-default" />
-          <span className="font-mono text-l-meta tracking-eyebrow text-critical">
-            [ SILENT DESTRUCTION ]
-          </span>
-          <p className="max-w-l-prose text-l-body text-fg-strong">{FINDING}</p>
+          <span
+            aria-hidden
+            style={{
+              transform: running ? "scaleY(1)" : "scaleY(0)",
+              transitionDelay: `${STEM_AT}ms`,
+            }}
+            className="reveal h-10 w-px origin-top bg-border-default transition-transform duration-[var(--duration-enter)] ease-isy"
+          />
+          <div
+            style={{ transitionDelay: `${VERDICT_AT}ms` }}
+            className={cn(
+              "reveal grid justify-items-center gap-l-stack-sm",
+              "transition-opacity duration-[var(--duration-enter)] ease-isy",
+              running ? "opacity-100" : "opacity-0"
+            )}
+          >
+            <span className="font-mono text-l-meta tracking-eyebrow text-critical">
+              [ SILENT DESTRUCTION ]
+            </span>
+            <p className="max-w-l-prose text-l-body text-fg-strong">{FINDING}</p>
+          </div>
         </div>
-      </div>
+      </Reveal>
     </Section>
   )
 }

@@ -54,7 +54,7 @@ export function Section09() {
               href={INSTALL_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-9 items-center justify-self-start rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas transition-opacity duration-fast ease-isy hover:opacity-90"
+              className="inline-flex h-9 items-center justify-self-start rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas transition-[background-color,scale] duration-[var(--duration-base)] ease-out hover:bg-white hover:duration-[var(--duration-fast)] active:scale-[0.99] active:duration-[80ms]"
             >
               Install on GitHub ↗
             </a>

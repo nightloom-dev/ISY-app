@@ -23,14 +23,16 @@ export function CopyButton({ text, className }: { text: string; className?: stri
       onClick={() => {
         void navigator.clipboard.writeText(text).then(() => {
           setCopied(true)
-          setTimeout(() => setCopied(false), 1600)
+          setTimeout(() => setCopied(false), 1200)
         })
       }}
       aria-label={`Copy ${text}`}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-sm border border-border-subtle bg-raised px-2 py-1",
-        "font-mono text-l-code-sm text-fg-muted transition-colors duration-fast ease-isy",
-        "hover:border-border-default hover:text-fg-strong",
+        // `copy-reveal` is the container-hover rule in `globals.css`; the
+        // button's own hover moves colour and nothing else.
+        "copy-reveal inline-flex items-center gap-1.5 rounded-sm border border-border-subtle bg-raised px-2 py-1",
+        "font-mono text-l-code-sm text-fg-muted transition-[color,opacity] duration-[var(--duration-base)] ease-out",
+        "hover:text-fg-strong hover:duration-[var(--duration-fast)]",
         className
       )}
     >
@@ -47,7 +49,7 @@ export function CopyButton({ text, className }: { text: string; className?: stri
  */
 export function CopyCommand({ command }: { command: string }) {
   return (
-    <div className="flex items-center gap-4 rounded-landing border border-border-default bg-raised px-4 py-3">
+    <div className="group flex items-center gap-4 rounded-landing border border-border-default bg-raised px-4 py-3">
       <code className="min-w-0 flex-1 overflow-x-auto whitespace-pre font-mono text-l-code-sm text-fg md:text-l-code">
         <span className="select-none text-fg-muted">$ </span>
         {command}

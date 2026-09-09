@@ -33,6 +33,12 @@ export const metadata: Metadata = {
 export default function LandingPage() {
   return (
     <main className="w-full">
+      {/* The entrance leaves a block at `opacity: 0` until an observer runs.
+          Without a script there is no observer and no page. */}
+      <noscript>
+        <style>{".reveal{opacity:1!important;translate:none!important}"}</style>
+      </noscript>
+
       <TopBar />
       <Section01 />
       <Section02 />

@@ -85,7 +85,7 @@ const FEED = [
  */
 export function Section01() {
   return (
-    <Section id="s01" surface="base" padding={96} width="full">
+    <Section id="s01" surface="base" padding={96} width="full" still>
       <div className="mb-l-block md:mb-24">
         <Claim scale="pinnacle" className="mb-l-stack max-w-[16em] md:mb-8">
           The diff shows what shipped. Not what happened.

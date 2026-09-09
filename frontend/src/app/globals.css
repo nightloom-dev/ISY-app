@@ -130,6 +130,9 @@
   --ease-isy: cubic-bezier(0.4, 0, 0.2, 1);
   --duration-fast: 120ms;
   --duration-base: 160ms;
+  /* Landing entrance only (`motion.md`): 120/160 are shorter than the floor a
+     block-sized fade reads at, and every other landing beat is scrubbed. */
+  --duration-enter: 200ms;
 
   --animate-pulse-slow: isy-pulse 1.6s var(--ease-isy) infinite;
   /* Плейсхолдер, который ждёт своей очереди: `both` держит его невидимым всю
@@ -353,11 +356,59 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+
+  /* The landing entrances start at `opacity: 0` and wait for an observer.
+     Killing the duration alone would still hold them invisible until they were
+     scrolled to; `reduce` asks for the end state, so give it. Every element
+     with an entrance carries `reveal`, including the rows the 03 scene plays
+     one at a time — the class is the marker for exactly this rule.
+
+     The offset it cancels is written as `transform` and never as Tailwind's
+     `translate-*`: those set the independent `translate` property, and the
+     minifier folds any `translate` declaration sitting next to a `transform`
+     one into the `transform`, which cancels nothing. */
+  .reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/*
+ * The copy button keeps out of the way while the command is being read and
+ * appears with the container under the cursor. Gated on `hover: hover`, so a
+ * touch device — which has no hover state to reveal it with — gets it always.
+ *
+ * Plain CSS rather than a `group-hover:` utility: the base `opacity: 0` has to
+ * live inside the media query too, and a variant ordering that put it after
+ * the reveal would hide the button on every device.
+ */
+@media (hover: hover) {
+  .copy-reveal {
+    opacity: 0;
+  }
+
+  .group:hover .copy-reveal,
+  .group:focus-within .copy-reveal {
+    opacity: 1;
+  }
 }
 
 /* =============================================================================
    UTILITIES
    ========================================================================== */
+
+/*
+ * A scrollable box whose bar is not part of the picture. The global bar is
+ * 10px of real layout box, so on a frame sized by its own content it steals a
+ * row and pulls a second, vertical bar in after it. Wheel, trackpad, touch and
+ * keyboard still scroll — only the rail is gone.
+ */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
 
 @utility eyebrow {
   font-size: var(--text-meta);

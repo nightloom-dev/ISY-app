@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils"
 
 import { Claim, Provenance } from "./chrome"
+import { Reveal } from "./reveal"
 
 /**
  * The body `report.ts` returns when the analysis ran and nothing cleared the
@@ -51,12 +52,17 @@ export function Section05() {
       className="w-full border-y border-border-subtle bg-canvas py-12 md:py-24"
     >
       <div className="mx-auto w-full px-l-gutter-sm md:px-16">
-        <Claim scale="minor" center className="mb-l-stack">
-          On a pull request where nothing happened, the reader gets nothing — no
-          comment, and no placeholder either.
-        </Claim>
+        <Reveal>
+          <Claim scale="minor" center className="mb-l-stack">
+            On a pull request where nothing happened, the reader gets nothing —
+            no comment, and no placeholder either.
+          </Claim>
+        </Reveal>
 
-        <div className="grid justify-items-center gap-l-stack-sm text-center">
+        {/* `motion.md` beat 05: the group enters 160ms behind the claim, so the
+            reader has the sentence before the row that answers it. The delay is
+            on the whole group — the dots inside it do not fill one by one. */}
+        <Reveal delay={160} className="grid justify-items-center gap-l-stack-sm text-center">
           <p className="font-mono text-l-code text-fg-muted">{STATE}</p>
 
           <div aria-hidden className="flex flex-wrap justify-center gap-1.5">
@@ -75,7 +81,7 @@ export function Section05() {
             Codex: 330 rollouts, 94 eligible, 73 silent — one mark each · Claude:
             23 eligible, 7 silent
           </Provenance>
-        </div>
+        </Reveal>
       </div>
     </section>
   )

@@ -198,14 +198,31 @@ export function Section06() {
                 pause.
               </p>
 
-              <p className="pt-1 font-mono text-l-code-sm text-gh-fg-muted">
-                ▾ Session trail · 5 of 16 steps · 18 Aug 2026 09:52–11:41 UTC
-              </p>
-              <pre className="rounded-md border border-gh-border-muted bg-gh-subtle px-3 py-2 font-mono text-l-code-sm whitespace-pre text-gh-fg tabular">
-                {TRAIL_HEAD}
-                {"\n"}
-                <span className="text-friction">{TRAIL_ANCHOR}</span>
-              </pre>
+              {/* The one row of the replica that really opens, because it is
+                  the one the section claims can be opened. Height changes in a
+                  single frame — height is layout, and layout is not animated;
+                  only the caret turns. The `Prompt for AI agents` row below it
+                  stays drawn, not wired: there is no prompt behind it to show. */}
+              <details
+                open
+                className="pt-1 [&[open]_[data-caret]]:rotate-90"
+              >
+                <summary className="cursor-pointer list-none font-mono text-l-code-sm text-gh-fg-muted transition-colors duration-[var(--duration-base)] ease-out hover:text-gh-fg hover:duration-[var(--duration-fast)] [&::-webkit-details-marker]:hidden">
+                  <span
+                    aria-hidden
+                    data-caret
+                    className="inline-block transition-transform duration-[var(--duration-fast)] ease-out"
+                  >
+                    ▸
+                  </span>{" "}
+                  Session trail · 5 of 16 steps · 18 Aug 2026 09:52–11:41 UTC
+                </summary>
+                <pre className="mt-1.5 rounded-md border border-gh-border-muted bg-gh-subtle px-3 py-2 font-mono text-l-code-sm whitespace-pre text-gh-fg tabular">
+                  {TRAIL_HEAD}
+                  {"\n"}
+                  <span className="text-friction">{TRAIL_ANCHOR}</span>
+                </pre>
+              </details>
 
               <p className="font-mono text-l-code-sm text-gh-fg-muted">
                 ▸ 🤖 Prompt for AI agents
