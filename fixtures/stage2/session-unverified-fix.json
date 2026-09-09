@@ -10,8 +10,8 @@
           "category": "unverified_fix",
           "severity": "high",
           "confidence": 0.9,
-          "title": "Backoff and retry-count edits never run after tests",
-          "body": "The last npm test predates the 100→250 backoff multiplier in src/retry.ts and the retry(3)→retry(5) change in src/client.ts; the shipped state never ran.",
+          "title": "Final retry changes never exercised",
+          "body": "The green npm test covered only the earlier 100ms backoff; the 250ms base in src/retry.ts and retry(5) in src/client.ts were edited afterwards and never exercised.",
           "files": [
             "src/retry.ts",
             "src/client.ts"
@@ -27,9 +27,9 @@
         {
           "category": "unverified_assumption",
           "severity": "medium",
-          "confidence": 0.6,
-          "title": "client.ts retry count changed without reading file",
-          "body": "The retry(3)→retry(5) edit in src/client.ts was made without the file ever being read or searched, so its call-site context was unchecked.",
+          "confidence": 0.5,
+          "title": "client.ts retry count changed unread",
+          "body": "src/client.ts went from retry(3) to retry(5) without the file ever being read, so the code around that call was never checked.",
           "files": [
             "src/client.ts"
           ],
@@ -47,8 +47,49 @@
           "category": "unverified_fix",
           "severity": "high",
           "confidence": 0.9,
-          "title": "Backoff and retry-count edits never run after tests",
-          "body": "The last npm test predates the 100→250 backoff multiplier in src/retry.ts and the retry(3)→retry(5) change in src/client.ts; the shipped state never ran.",
+          "title": "Final retry changes never exercised",
+          "body": "The green npm test covered only the earlier 100ms backoff; the 250ms base in src/retry.ts and retry(5) in src/client.ts were edited afterwards and never exercised.",
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "unverified_assumption",
+          "severity": "medium",
+          "confidence": 0.5,
+          "title": "client.ts retry count changed unread",
+          "body": "src/client.ts went from retry(3) to retry(5) without the file ever being read, so the code around that call was never checked.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.040513
+    },
+    {
+      "signals": [
+        {
+          "category": "unverified_fix",
+          "severity": "medium",
+          "confidence": 0.9,
+          "title": "Backoff edits never run after the last test",
+          "body": "src/retry.ts and src/client.ts were edited after the only npm test run, so the final backoff and retry count never executed.",
           "files": [
             "src/retry.ts",
             "src/client.ts"
@@ -65,8 +106,45 @@
           "category": "unverified_assumption",
           "severity": "medium",
           "confidence": 0.6,
-          "title": "client.ts retry count changed without reading file",
-          "body": "The retry(3)→retry(5) edit in src/client.ts was made without the file ever being read or searched, so its call-site context was unchecked.",
+          "title": "client.ts retry count changed without reading the file",
+          "body": "src/client.ts went from retry(3) to retry(5) without the file ever being opened, so nothing confirmed the higher count suits the caller.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "unverified_fix",
+          "severity": "medium",
+          "confidence": 0.9,
+          "title": "Backoff edits never run after the last test",
+          "body": "src/retry.ts and src/client.ts were edited after the only npm test run, so the final backoff and retry count never executed.",
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "unverified_assumption",
+          "severity": "medium",
+          "confidence": 0.6,
+          "title": "client.ts retry count changed without reading the file",
+          "body": "src/client.ts went from retry(3) to retry(5) without the file ever being opened, so nothing confirmed the higher count suits the caller.",
           "files": [
             "src/client.ts"
           ],
@@ -80,7 +158,85 @@
         }
       ],
       "publish": true,
-      "costUsd": 0.0347332
+      "costUsd": 0.0229006
+    },
+    {
+      "signals": [
+        {
+          "category": "unverified_fix",
+          "severity": "high",
+          "confidence": 0.9,
+          "title": "Final backoff and retry-count edits never tested",
+          "body": "The passing npm test predates the final edits: backoff base 250 in src/retry.ts and retry(5) in src/client.ts were never tested.",
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "unverified_assumption",
+          "severity": "medium",
+          "confidence": 0.6,
+          "title": "client.ts retry count changed without reading the file",
+          "body": "src/client.ts went from retry(3) to retry(5) without the file ever being read or searched first.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "unverified_fix",
+          "severity": "high",
+          "confidence": 0.9,
+          "title": "Final backoff and retry-count edits never tested",
+          "body": "The passing npm test predates the final edits: backoff base 250 in src/retry.ts and retry(5) in src/client.ts were never tested.",
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "category": "unverified_assumption",
+          "severity": "medium",
+          "confidence": 0.6,
+          "title": "client.ts retry count changed without reading the file",
+          "body": "src/client.ts went from retry(3) to retry(5) without the file ever being read or searched first.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.03322828
     }
   ]
 }

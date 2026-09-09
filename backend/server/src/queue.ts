@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { FastifyBaseLogger } from "fastify";
 import type { Octokit } from "@octokit/rest";
 import { CascadeError, prCandidateDigest, runCascade } from "./cascade.js";
@@ -29,6 +30,59 @@ const ANALYZE_PR = "analyze_pr";
 const RETRY_DELAYS_MS = [1, 5, 25].map((minutes) => minutes * 60_000);
 const STALE_LOCK_MS = 15 * 60_000;
 const POLL_MS = 2000;
+
+/**
+ * Codes that mean the connection went away rather than the query being wrong:
+ * Postgres restarting on the other side, a socket dropped mid-flight. Prisma
+ * hands the pg driver's own code straight through the adapter, so the driver
+ * spellings sit here beside Prisma's.
+ */
+const CONNECTION_LOST = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EPIPE",
+  "ENOTFOUND",
+  "P1001",
+  "P1002",
+  "P1017",
+]);
+
+const FINISH_RETRIES = 3;
+const FINISH_RETRY_MS = 5_000;
+
+export function isConnectionLoss(cause: unknown): boolean {
+  const code = (cause as { code?: unknown } | null)?.code;
+  return typeof code === "string" && CONNECTION_LOST.has(code);
+}
+
+/**
+ * For the one write in a tick that cannot wait for the next one. A job that
+ * finishes but fails to record it stays `running`, and `reclaimStale` hands it
+ * back fifteen minutes later to a cascade that has already paid for both LLM
+ * stages — 0.39 USD on the run that prompted this, with the analysis row from
+ * the first run already on disk, so the repeat bought nothing.
+ *
+ * Only a lost connection is repeated, because it is the only failure here that
+ * fixes itself; anything else throws to the caller as before. The stale reclaim
+ * stays the net under both.
+ *
+ * ponytail: three tries, fixed wait, no jitter — one worker, one row. Add
+ * backoff if a second instance ever contends for these.
+ */
+export async function withConnectionRetry<T>(
+  operation: () => Promise<T>,
+  waitMs: number = FINISH_RETRY_MS,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation();
+    } catch (cause) {
+      if (attempt >= FINISH_RETRIES || !isConnectionLoss(cause)) throw cause;
+      await sleep(waitMs);
+    }
+  }
+}
 
 export interface Job {
   id: string;
@@ -629,25 +683,29 @@ async function handle(job: Job, log: FastifyBaseLogger): Promise<void> {
 async function runJob(job: Job, log: FastifyBaseLogger): Promise<void> {
   try {
     await handle(job, log);
-    await prisma.job.update({
-      where: { id: job.id },
-      data: { status: "done", lockedAt: null, lastError: null },
-    });
+    await withConnectionRetry(() =>
+      prisma.job.update({
+        where: { id: job.id },
+        data: { status: "done", lockedAt: null, lastError: null },
+      }),
+    );
   } catch (cause) {
     const lastError = cause instanceof Error ? cause.message : String(cause);
     const delay = isFinalAttempt(cause, job.attempts) ? undefined : retryDelayMs(job.attempts);
-    await prisma.job.update({
-      where: { id: job.id },
-      data:
-        delay === undefined
-          ? { status: "failed", lockedAt: null, lastError }
-          : {
-              status: "pending",
-              lockedAt: null,
-              lastError,
-              runAfter: new Date(Date.now() + delay),
-            },
-    });
+    await withConnectionRetry(() =>
+      prisma.job.update({
+        where: { id: job.id },
+        data:
+          delay === undefined
+            ? { status: "failed", lockedAt: null, lastError }
+            : {
+                status: "pending",
+                lockedAt: null,
+                lastError,
+                runAfter: new Date(Date.now() + delay),
+              },
+      }),
+    );
     log.error({ err: cause, jobId: job.id, attempts: job.attempts, retryInMs: delay }, "job failed");
   }
 }

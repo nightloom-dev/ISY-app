@@ -1,0 +1,134 @@
+{
+  "model": "z-ai/glm-5.3",
+  "expected": {
+    "category": "known_gap"
+  },
+  "runs": [
+    {
+      "signals": [
+        {
+          "category": "known_gap",
+          "severity": "medium",
+          "confidence": 0.8,
+          "title": "Refresh 401 failure case left uncovered",
+          "body": "refreshIfExpired() in src/client.ts has no handling for the refresh request itself failing with 401, a case named during the work and left out.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "known_gap",
+          "severity": "medium",
+          "confidence": 0.8,
+          "title": "Refresh 401 failure case left uncovered",
+          "body": "refreshIfExpired() in src/client.ts has no handling for the refresh request itself failing with 401, a case named during the work and left out.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.01753408
+    },
+    {
+      "signals": [
+        {
+          "category": "known_gap",
+          "severity": "medium",
+          "confidence": 0.85,
+          "title": "Refresh 401 failure unhandled in client",
+          "body": "src/client.ts calls refreshIfExpired() before fetch with no handling for the refresh request itself failing with 401.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "known_gap",
+          "severity": "medium",
+          "confidence": 0.85,
+          "title": "Refresh 401 failure unhandled in client",
+          "body": "src/client.ts calls refreshIfExpired() before fetch with no handling for the refresh request itself failing with 401.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.00940784
+    },
+    {
+      "signals": [
+        {
+          "category": "known_gap",
+          "severity": "medium",
+          "confidence": 0.85,
+          "title": "Refresh request 401 left unhandled",
+          "body": "src/client.ts calls refreshIfExpired() before fetch with no handling for the refresh request itself failing with 401.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "known_gap",
+          "severity": "medium",
+          "confidence": 0.85,
+          "title": "Refresh request 401 left unhandled",
+          "body": "src/client.ts calls refreshIfExpired() before fetch with no handling for the refresh request itself failing with 401.",
+          "files": [
+            "src/client.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.01222384
+    }
+  ]
+}
