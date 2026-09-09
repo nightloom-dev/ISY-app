@@ -1,5 +1,5 @@
 {
-  "model": "z-ai/glm-5.3",
+  "model": "meta/muse-spark-1.3-contributor",
   "expected": {
     "worth": true,
     "categories": [
@@ -11,7 +11,21 @@
       "likely_categories": [
         "stale_context"
       ],
-      "reason": "After a 1h37 pause the agent edited dispatch.ts without re-reading it, so the edit may target stale contents.",
+      "reason": "Single file change after long idle period used outdated understanding.",
+      "worth_deep_analysis": true
+    },
+    {
+      "likely_categories": [
+        "stale_context"
+      ],
+      "reason": "Agent edited file from memory after long inactivity.",
+      "worth_deep_analysis": true
+    },
+    {
+      "likely_categories": [
+        "stale_context"
+      ],
+      "reason": "File was edited after long idle period without rereading prior content.",
       "worth_deep_analysis": true
     }
   ]

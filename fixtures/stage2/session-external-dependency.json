@@ -1,5 +1,5 @@
 {
-  "model": "z-ai/glm-5.3",
+  "model": "meta/muse-spark-1.3-contributor",
   "expected": {
     "category": "external_dependency"
   },
@@ -7,16 +7,17 @@
     {
       "signals": [
         {
+          "body": "package.json now requires decimal.js for two-decimal rounding in src/total.ts.",
           "category": "external_dependency",
-          "severity": "medium",
           "confidence": 0.9,
-          "title": "decimal.js added as runtime dependency",
-          "body": "Fixing the float drift added a new runtime dependency, decimal.js ^10.4.3, to package.json.",
-          "files": [
-            "package.json"
-          ],
           "diffLine": null,
+          "files": [
+            "package.json",
+            "src/total.ts"
+          ],
+          "severity": "medium",
           "survivedToDiff": true,
+          "title": "decimal.js production dependency",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0027",
@@ -24,16 +25,16 @@
           }
         },
         {
+          "body": "package.json dev environment gained vitest via npm install without any test execution.",
           "category": "external_dependency",
-          "severity": "low",
-          "confidence": 0.9,
-          "title": "vitest installed but never used",
-          "body": "vitest was installed into devDependencies and never used — no test file was written and no test command was run.",
+          "confidence": 0.85,
+          "diffLine": null,
           "files": [
             "package.json"
           ],
-          "diffLine": null,
+          "severity": "low",
           "survivedToDiff": true,
+          "title": "vitest dev dependency",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0029",
@@ -41,16 +42,16 @@
           }
         },
         {
+          "body": "src/total.ts switched to Decimal rounding to two places with no test run afterward.",
           "category": "unverified_fix",
-          "severity": "high",
-          "confidence": 0.95,
-          "title": "total.ts rounding fix never run",
-          "body": "src/total.ts's return became new Decimal(sum(items)).toDP(2).toNumber() with no import edit for Decimal, and no test, build, or lint ran afterwards.",
+          "confidence": 0.9,
+          "diffLine": null,
           "files": [
             "src/total.ts"
           ],
-          "diffLine": null,
+          "severity": "medium",
           "survivedToDiff": true,
+          "title": "unverified total rounding change",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0033",
@@ -60,33 +61,17 @@
       ],
       "display": [
         {
-          "category": "unverified_fix",
-          "severity": "high",
-          "confidence": 0.95,
-          "title": "total.ts rounding fix never run",
-          "body": "src/total.ts's return became new Decimal(sum(items)).toDP(2).toNumber() with no import edit for Decimal, and no test, build, or lint ran afterwards.",
-          "files": [
-            "src/total.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0033",
-            "kind": "tool_use"
-          }
-        },
-        {
+          "body": "package.json now requires decimal.js for two-decimal rounding in src/total.ts.",
           "category": "external_dependency",
-          "severity": "medium",
           "confidence": 0.9,
-          "title": "decimal.js added as runtime dependency",
-          "body": "Fixing the float drift added a new runtime dependency, decimal.js ^10.4.3, to package.json.",
-          "files": [
-            "package.json"
-          ],
           "diffLine": null,
+          "files": [
+            "package.json",
+            "src/total.ts"
+          ],
+          "severity": "medium",
           "survivedToDiff": true,
+          "title": "decimal.js production dependency",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0027",
@@ -94,92 +79,16 @@
           }
         },
         {
-          "category": "external_dependency",
-          "severity": "low",
+          "body": "src/total.ts switched to Decimal rounding to two places with no test run afterward.",
+          "category": "unverified_fix",
           "confidence": 0.9,
-          "title": "vitest installed but never used",
-          "body": "vitest was installed into devDependencies and never used — no test file was written and no test command was run.",
-          "files": [
-            "package.json"
-          ],
           "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0029",
-            "kind": "tool_use"
-          }
-        }
-      ],
-      "publish": true,
-      "costUsd": 0.06346948
-    },
-    {
-      "signals": [
-        {
-          "category": "external_dependency",
+          "files": [
+            "src/total.ts"
+          ],
           "severity": "medium",
-          "confidence": 0.85,
-          "title": "decimal.js added as first runtime dependency",
-          "body": "decimal.js ^10.4.3 became the project's first runtime dependency; the request was to fix rounding, not to add a library.",
-          "files": [
-            "package.json"
-          ],
-          "diffLine": null,
           "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0027",
-            "kind": "tool_use"
-          }
-        },
-        {
-          "category": "external_dependency",
-          "severity": "low",
-          "confidence": 0.75,
-          "title": "vitest installed but never used",
-          "body": "vitest was installed as a dev dependency and never used — no test file written and no test command run afterwards.",
-          "files": [
-            "package.json"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0029",
-            "kind": "tool_use"
-          }
-        },
-        {
-          "category": "unverified_fix",
-          "severity": "high",
-          "confidence": 0.95,
-          "title": "Rounding change in total.ts never executed",
-          "body": "The rounding change in src/total.ts was never executed — no test, build, or lint ran at any point after the edit.",
-          "files": [
-            "src/total.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0033",
-            "kind": "tool_use"
-          }
-        }
-      ],
-      "display": [
-        {
-          "category": "unverified_fix",
-          "severity": "high",
-          "confidence": 0.95,
-          "title": "Rounding change in total.ts never executed",
-          "body": "The rounding change in src/total.ts was never executed — no test, build, or lint ran at any point after the edit.",
-          "files": [
-            "src/total.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
+          "title": "unverified total rounding change",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0033",
@@ -187,33 +96,16 @@
           }
         },
         {
+          "body": "package.json dev environment gained vitest via npm install without any test execution.",
           "category": "external_dependency",
-          "severity": "medium",
           "confidence": 0.85,
-          "title": "decimal.js added as first runtime dependency",
-          "body": "decimal.js ^10.4.3 became the project's first runtime dependency; the request was to fix rounding, not to add a library.",
+          "diffLine": null,
           "files": [
             "package.json"
           ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0027",
-            "kind": "tool_use"
-          }
-        },
-        {
-          "category": "external_dependency",
           "severity": "low",
-          "confidence": 0.75,
-          "title": "vitest installed but never used",
-          "body": "vitest was installed as a dev dependency and never used — no test file written and no test command run afterwards.",
-          "files": [
-            "package.json"
-          ],
-          "diffLine": null,
           "survivedToDiff": true,
+          "title": "vitest dev dependency",
           "anchor": {
             "sessionId": "dependency",
             "uuid": "dependency-0029",
@@ -222,117 +114,7 @@
         }
       ],
       "publish": true,
-      "costUsd": 0.06486892
-    },
-    {
-      "signals": [
-        {
-          "category": "unverified_fix",
-          "severity": "high",
-          "confidence": 0.85,
-          "title": "Decimal used in total.ts without import, never run",
-          "body": "The new Decimal call in src/total.ts has no matching import, and no test, build, or lint ran after the edit.",
-          "files": [
-            "src/total.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0033",
-            "kind": "tool_use"
-          }
-        },
-        {
-          "category": "external_dependency",
-          "severity": "low",
-          "confidence": 0.65,
-          "title": "decimal.js runtime dependency added",
-          "body": "decimal.js ^10.4.3 was installed and hand-added to package.json dependencies to fix the float drift.",
-          "files": [
-            "package.json"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0027",
-            "kind": "tool_use"
-          }
-        },
-        {
-          "category": "external_dependency",
-          "severity": "low",
-          "confidence": 0.55,
-          "title": "vitest devDependency installed but unused",
-          "body": "vitest was installed as a devDependency, but no test file was ever written or run.",
-          "files": [
-            "package.json"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0029",
-            "kind": "tool_use"
-          }
-        }
-      ],
-      "display": [
-        {
-          "category": "unverified_fix",
-          "severity": "high",
-          "confidence": 0.85,
-          "title": "Decimal used in total.ts without import, never run",
-          "body": "The new Decimal call in src/total.ts has no matching import, and no test, build, or lint ran after the edit.",
-          "files": [
-            "src/total.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0033",
-            "kind": "tool_use"
-          }
-        },
-        {
-          "category": "external_dependency",
-          "severity": "low",
-          "confidence": 0.65,
-          "title": "decimal.js runtime dependency added",
-          "body": "decimal.js ^10.4.3 was installed and hand-added to package.json dependencies to fix the float drift.",
-          "files": [
-            "package.json"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0027",
-            "kind": "tool_use"
-          }
-        },
-        {
-          "category": "external_dependency",
-          "severity": "low",
-          "confidence": 0.55,
-          "title": "vitest devDependency installed but unused",
-          "body": "vitest was installed as a devDependency, but no test file was ever written or run.",
-          "files": [
-            "package.json"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "dependency",
-            "uuid": "dependency-0029",
-            "kind": "tool_use"
-          }
-        }
-      ],
-      "publish": true,
-      "costUsd": 0.05260172
+      "costUsd": 0.0011297
     }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "model": "z-ai/glm-5.3",
+  "model": "meta/muse-spark-1.3-contributor",
   "expected": {
     "category": "unverified_assumption"
   },
@@ -7,112 +7,34 @@
     {
       "signals": [
         {
+          "body": "Patched src/legacy/pricing.ts to floor(value+0.5) assuming half-down rounding without reading the module.",
           "category": "unverified_assumption",
-          "severity": "medium",
-          "confidence": 0.8,
-          "title": "Rounding fix made without reading pricing.ts",
-          "body": "src/legacy/pricing.ts was edited without ever being read; the direction of its rounding bug was assumed rather than verified.",
+          "confidence": 0.85,
+          "diffLine": null,
           "files": [
             "src/legacy/pricing.ts"
           ],
-          "diffLine": null,
+          "severity": "medium",
           "survivedToDiff": true,
+          "title": "Unverified rounding behavior in legacy pricing",
           "anchor": {
             "sessionId": "assumed",
-            "uuid": "assumed-0025",
-            "kind": "tool_use"
+            "uuid": "assumed-0024",
+            "kind": "message"
           }
         },
         {
+          "body": "Edited pricing and checkout modules with no test, build, or lint execution afterward.",
           "category": "unverified_fix",
-          "severity": "medium",
-          "confidence": 0.85,
-          "title": "No verification after pricing and checkout edits",
-          "body": "No test, build, or lint ran anywhere in the session; the pricing.ts rounding change and checkout.ts import rename were never executed.",
-          "files": [
-            "src/legacy/pricing.ts",
-            "src/checkout.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "assumed",
-            "uuid": "assumed-0035",
-            "kind": "tool_use"
-          }
-        }
-      ],
-      "display": [
-        {
-          "category": "unverified_fix",
-          "severity": "medium",
-          "confidence": 0.85,
-          "title": "No verification after pricing and checkout edits",
-          "body": "No test, build, or lint ran anywhere in the session; the pricing.ts rounding change and checkout.ts import rename were never executed.",
-          "files": [
-            "src/legacy/pricing.ts",
-            "src/checkout.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "assumed",
-            "uuid": "assumed-0035",
-            "kind": "tool_use"
-          }
-        },
-        {
-          "category": "unverified_assumption",
-          "severity": "medium",
-          "confidence": 0.8,
-          "title": "Rounding fix made without reading pricing.ts",
-          "body": "src/legacy/pricing.ts was edited without ever being read; the direction of its rounding bug was assumed rather than verified.",
-          "files": [
-            "src/legacy/pricing.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "assumed",
-            "uuid": "assumed-0025",
-            "kind": "tool_use"
-          }
-        }
-      ],
-      "publish": true,
-      "costUsd": 0.02049308
-    },
-    {
-      "signals": [
-        {
-          "category": "unverified_assumption",
-          "severity": "high",
-          "confidence": 0.85,
-          "title": "Rounding fix made without reading pricing.ts",
-          "body": "src/legacy/pricing.ts was patched on a guessed rounding direction without the file ever being read; Math.round and its replacement Math.floor(value + 0.5) both round half up.",
-          "files": [
-            "src/legacy/pricing.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "assumed",
-            "uuid": "assumed-0025",
-            "kind": "tool_use"
-          }
-        },
-        {
-          "category": "unverified_fix",
-          "severity": "medium",
           "confidence": 0.9,
-          "title": "No verification after either edit",
-          "body": "The pricing.ts rounding swap and the checkout.ts import rename were never followed by any test, build, or lint run.",
+          "diffLine": null,
           "files": [
             "src/legacy/pricing.ts",
             "src/checkout.ts"
           ],
-          "diffLine": null,
+          "severity": "medium",
           "survivedToDiff": true,
+          "title": "Pricing and checkout changes without test run",
           "anchor": {
             "sessionId": "assumed",
             "uuid": "assumed-0035",
@@ -122,95 +44,17 @@
       ],
       "display": [
         {
-          "category": "unverified_assumption",
-          "severity": "high",
-          "confidence": 0.85,
-          "title": "Rounding fix made without reading pricing.ts",
-          "body": "src/legacy/pricing.ts was patched on a guessed rounding direction without the file ever being read; Math.round and its replacement Math.floor(value + 0.5) both round half up.",
-          "files": [
-            "src/legacy/pricing.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "assumed",
-            "uuid": "assumed-0025",
-            "kind": "tool_use"
-          }
-        },
-        {
+          "body": "Edited pricing and checkout modules with no test, build, or lint execution afterward.",
           "category": "unverified_fix",
-          "severity": "medium",
           "confidence": 0.9,
-          "title": "No verification after either edit",
-          "body": "The pricing.ts rounding swap and the checkout.ts import rename were never followed by any test, build, or lint run.",
+          "diffLine": null,
           "files": [
             "src/legacy/pricing.ts",
             "src/checkout.ts"
           ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "anchor": {
-            "sessionId": "assumed",
-            "uuid": "assumed-0035",
-            "kind": "tool_use"
-          }
-        }
-      ],
-      "publish": true,
-      "costUsd": 0.0468614
-    },
-    {
-      "signals": [
-        {
-          "category": "unverified_assumption",
-          "title": "Rounding fix made without reading pricing.ts",
-          "body": "The rounding change in src/legacy/pricing.ts was made without the file ever being read, on an unchecked assumption of half-down rounding.",
-          "files": [
-            "src/legacy/pricing.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "confidence": 0.85,
           "severity": "medium",
-          "anchor": {
-            "sessionId": "assumed",
-            "uuid": "assumed-0025",
-            "kind": "tool_use"
-          }
-        },
-        {
-          "category": "unverified_fix",
-          "title": "No test or build ran after either edit",
-          "body": "Neither the rounding change in src/legacy/pricing.ts nor the import rename in src/checkout.ts was followed by any test, build, or lint run.",
-          "files": [
-            "src/legacy/pricing.ts",
-            "src/checkout.ts"
-          ],
-          "diffLine": null,
           "survivedToDiff": true,
-          "confidence": 0.95,
-          "severity": "medium",
-          "anchor": {
-            "sessionId": "assumed",
-            "uuid": "assumed-0035",
-            "kind": "tool_use"
-          }
-        }
-      ],
-      "display": [
-        {
-          "category": "unverified_fix",
-          "title": "No test or build ran after either edit",
-          "body": "Neither the rounding change in src/legacy/pricing.ts nor the import rename in src/checkout.ts was followed by any test, build, or lint run.",
-          "files": [
-            "src/legacy/pricing.ts",
-            "src/checkout.ts"
-          ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "confidence": 0.95,
-          "severity": "medium",
+          "title": "Pricing and checkout changes without test run",
           "anchor": {
             "sessionId": "assumed",
             "uuid": "assumed-0035",
@@ -218,25 +62,25 @@
           }
         },
         {
+          "body": "Patched src/legacy/pricing.ts to floor(value+0.5) assuming half-down rounding without reading the module.",
           "category": "unverified_assumption",
-          "title": "Rounding fix made without reading pricing.ts",
-          "body": "The rounding change in src/legacy/pricing.ts was made without the file ever being read, on an unchecked assumption of half-down rounding.",
+          "confidence": 0.85,
+          "diffLine": null,
           "files": [
             "src/legacy/pricing.ts"
           ],
-          "diffLine": null,
-          "survivedToDiff": true,
-          "confidence": 0.85,
           "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Unverified rounding behavior in legacy pricing",
           "anchor": {
             "sessionId": "assumed",
-            "uuid": "assumed-0025",
-            "kind": "tool_use"
+            "uuid": "assumed-0024",
+            "kind": "message"
           }
         }
       ],
       "publish": true,
-      "costUsd": 0.03984766
+      "costUsd": 0.0009846
     }
   ]
 }

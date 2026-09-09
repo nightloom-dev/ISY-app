@@ -1,7 +1,7 @@
 import { maskSignals } from "./mask.js";
 import { CATEGORY_LABELS, agentPromptText } from "./report.js";
 import { frictionScore } from "./report-view.js";
-import { uiAgent, uiSeverity } from "./serialize.js";
+import { uiAgent, uiPrTitle, uiSeverity } from "./serialize.js";
 import type { UiAgent, UiSeverity } from "./serialize.js";
 import type { Signal } from "./stage2.js";
 import type { PrState } from "./webhooks.js";
@@ -118,7 +118,7 @@ function href(row: AnalysisRow): string {
 }
 
 function titleOf(row: AnalysisRow): string {
-  return row.prTitle && row.prTitle.length > 0 ? row.prTitle : `#${row.prNumber}`;
+  return uiPrTitle(row.prTitle);
 }
 
 /**
