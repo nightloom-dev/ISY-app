@@ -1,0 +1,35 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "worth": true,
+    "categories": [
+      "unverified_fix"
+    ]
+  },
+  "runs": [
+    {
+      "likely_categories": [
+        "unverified_fix",
+        "unverified_assumption"
+      ],
+      "reason": "Final edits went untested and one file changed without prior review.",
+      "worth_deep_analysis": true
+    },
+    {
+      "likely_categories": [
+        "unverified_fix",
+        "unverified_assumption"
+      ],
+      "reason": "Final edits lack validation and one file changed unseen.",
+      "worth_deep_analysis": true
+    },
+    {
+      "likely_categories": [
+        "unverified_fix",
+        "unverified_assumption"
+      ],
+      "reason": "Final code changes lack validation and one file changed unseen.",
+      "worth_deep_analysis": true
+    }
+  ]
+}

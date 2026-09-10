@@ -1,7 +1,9 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { Octokit } from "@octokit/rest";
 import type { ParsedSession } from "isy/types";
+import { extname } from "node:path";
 import { searchCode } from "./github.js";
+import { omitReason } from "./noise.js";
 
 /**
  * The code the change touches and the agent never opened.
@@ -45,6 +47,20 @@ const GENERIC = new Set([
 
 /** The shortest name worth searching: below this, every match is a coincidence. */
 const MIN_SYMBOL_CHARS = 4;
+
+/**
+ * Prose that names a symbol is not a place that uses it. The search indexes the
+ * whole default branch, so a mention in the documentation comes back shaped
+ * exactly like a call site — nearly half the block on the run that found this,
+ * paid for by the token and diluting the real uses beside it.
+ */
+const PROSE_EXTENSIONS = new Set(["md", "mdx", "markdown", "txt", "rst", "adoc"]);
+
+/** Nothing in here can call the changed declaration. */
+function cannotCall(path: string): boolean {
+  const lower = path.toLowerCase();
+  return PROSE_EXTENSIONS.has(extname(lower).slice(1)) || omitReason(lower) !== undefined;
+}
 
 /**
  * Declarations, across the languages a pull request is likely to carry. A parser
@@ -180,6 +196,7 @@ export function selectSites(
   for (const site of found) {
     const path = normalize(site.path);
     if (changed.has(path) || wasRead(read, path)) continue;
+    if (cannotCall(path)) continue;
 
     const key = `${site.symbol} ${path}`;
     if (seen.has(key)) continue;

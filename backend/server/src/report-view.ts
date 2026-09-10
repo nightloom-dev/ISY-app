@@ -5,7 +5,7 @@ import { structuredPatch } from "diff";
 import type { ContentBlock, ParsedSession, ToolUse, TranscriptRecord } from "isy/types";
 import { EDIT_TOOLS } from "isy/parser";
 import { detailOf } from "./evidence.js";
-import { uiAgent, uiSeverity } from "./serialize.js";
+import { uiAgent, uiPrTitle, uiSeverity } from "./serialize.js";
 import type { UiAgent, UiSeverity } from "./serialize.js";
 import type { Signal } from "./stage2.js";
 
@@ -1080,7 +1080,7 @@ export function buildReportView(source: ReportSource): ReportViewData {
   return {
     analysisId: source.analysisId,
     pr: {
-      title: source.prTitle ?? `#${source.prNumber}`,
+      title: uiPrTitle(source.prTitle),
       repo: source.repoFullName,
       number: source.prNumber,
       url: `https://github.com/${owner}/${repo}/pull/${source.prNumber}`,

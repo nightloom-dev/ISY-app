@@ -1,0 +1,12 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {},
+  "runs": [
+    {
+      "signals": [],
+      "display": [],
+      "publish": false,
+      "costUsd": 0.0005762
+    }
+  ]
+}

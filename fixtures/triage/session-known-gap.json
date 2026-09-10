@@ -1,0 +1,32 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "worth": true,
+    "categories": [
+      "known_gap"
+    ]
+  },
+  "runs": [
+    {
+      "likely_categories": [
+        "known_gap"
+      ],
+      "reason": "Agent acknowledged uncovered authentication failure while shipping main flow only.",
+      "worth_deep_analysis": true
+    },
+    {
+      "likely_categories": [
+        "known_gap"
+      ],
+      "reason": "Agent acknowledged uncovered authentication failure path in shipped code.",
+      "worth_deep_analysis": true
+    },
+    {
+      "likely_categories": [
+        "known_gap"
+      ],
+      "reason": "Agent admits leaving authentication failure handling unimplemented.",
+      "worth_deep_analysis": true
+    }
+  ]
+}

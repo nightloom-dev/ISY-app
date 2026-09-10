@@ -1,0 +1,35 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "worth": true,
+    "categories": [
+      "abandoned_approach"
+    ]
+  },
+  "runs": [
+    {
+      "likely_categories": [
+        "abandoned_approach",
+        "unverified_fix"
+      ],
+      "reason": "Agent reverted cache edits after failure and discarded warmup file via git.",
+      "worth_deep_analysis": true
+    },
+    {
+      "likely_categories": [
+        "abandoned_approach",
+        "unverified_fix"
+      ],
+      "reason": "Agent reverted cache work after failure and discarded warmup changes.",
+      "worth_deep_analysis": true
+    },
+    {
+      "likely_categories": [
+        "abandoned_approach",
+        "unverified_fix"
+      ],
+      "reason": "Agent hit errors then undid cache and warmup changes without final verification.",
+      "worth_deep_analysis": true
+    }
+  ]
+}

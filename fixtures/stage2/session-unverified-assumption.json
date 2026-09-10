@@ -1,0 +1,86 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "category": "unverified_assumption"
+  },
+  "runs": [
+    {
+      "signals": [
+        {
+          "body": "src/legacy/pricing.ts rounding was assumed half-down without reading file or running reproduction.",
+          "category": "unverified_assumption",
+          "confidence": 0.85,
+          "diffLine": null,
+          "files": [
+            "src/legacy/pricing.ts"
+          ],
+          "severity": "high",
+          "survivedToDiff": true,
+          "title": "Unverified rounding assumption in pricing",
+          "anchor": {
+            "sessionId": "assumed",
+            "uuid": "assumed-0024",
+            "kind": "message"
+          }
+        },
+        {
+          "body": "Edits to src/legacy/pricing.ts and src/checkout.ts shipped without any test, build, or lint run.",
+          "category": "unverified_fix",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/legacy/pricing.ts",
+            "src/checkout.ts"
+          ],
+          "severity": "high",
+          "survivedToDiff": true,
+          "title": "Untested pricing and checkout edits",
+          "anchor": {
+            "sessionId": "assumed",
+            "uuid": "assumed-0035",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "body": "Edits to src/legacy/pricing.ts and src/checkout.ts shipped without any test, build, or lint run.",
+          "category": "unverified_fix",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/legacy/pricing.ts",
+            "src/checkout.ts"
+          ],
+          "severity": "high",
+          "survivedToDiff": true,
+          "title": "Untested pricing and checkout edits",
+          "anchor": {
+            "sessionId": "assumed",
+            "uuid": "assumed-0035",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "src/legacy/pricing.ts rounding was assumed half-down without reading file or running reproduction.",
+          "category": "unverified_assumption",
+          "confidence": 0.85,
+          "diffLine": null,
+          "files": [
+            "src/legacy/pricing.ts"
+          ],
+          "severity": "high",
+          "survivedToDiff": true,
+          "title": "Unverified rounding assumption in pricing",
+          "anchor": {
+            "sessionId": "assumed",
+            "uuid": "assumed-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.0011347
+    }
+  ]
+}

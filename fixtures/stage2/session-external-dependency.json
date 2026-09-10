@@ -1,0 +1,118 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "category": "external_dependency"
+  },
+  "runs": [
+    {
+      "signals": [
+        {
+          "body": "Added decimal.js to package.json for Decimal rounding in src/total.ts.",
+          "category": "external_dependency",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "package.json"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Added decimal.js package",
+          "anchor": {
+            "sessionId": "dependency",
+            "uuid": "dependency-0027",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "Installed vitest via npm recorded in package.json without running tests.",
+          "category": "external_dependency",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "package.json"
+          ],
+          "severity": "low",
+          "survivedToDiff": true,
+          "title": "Installed vitest dev tool",
+          "anchor": {
+            "sessionId": "dependency",
+            "uuid": "dependency-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "Rewrote src/total.ts sum to use Decimal toDP(2) without subsequent test run.",
+          "category": "unverified_fix",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/total.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Untested total rounding change",
+          "anchor": {
+            "sessionId": "dependency",
+            "uuid": "dependency-0033",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "body": "Added decimal.js to package.json for Decimal rounding in src/total.ts.",
+          "category": "external_dependency",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "package.json"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Added decimal.js package",
+          "anchor": {
+            "sessionId": "dependency",
+            "uuid": "dependency-0027",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "Rewrote src/total.ts sum to use Decimal toDP(2) without subsequent test run.",
+          "category": "unverified_fix",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/total.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Untested total rounding change",
+          "anchor": {
+            "sessionId": "dependency",
+            "uuid": "dependency-0033",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "Installed vitest via npm recorded in package.json without running tests.",
+          "category": "external_dependency",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "package.json"
+          ],
+          "severity": "low",
+          "survivedToDiff": true,
+          "title": "Installed vitest dev tool",
+          "anchor": {
+            "sessionId": "dependency",
+            "uuid": "dependency-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.0010928
+    }
+  ]
+}

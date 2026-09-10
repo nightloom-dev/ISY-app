@@ -328,14 +328,15 @@ test("analyze redacts before detecting, matching what the server receives", asyn
   assert.ok(!rendered.includes("sk-abcdefghij0123456789XYZ"));
 });
 
-test("formats a human report and reports zero cost for stage 0", async () => {
+test("formats a human report and closes it with a local-run summary", async () => {
   const { file } = await fixture();
   const report = buildReport("0.1.0", "0", await analyzeFiles([file], undefined));
-  const text = formatReport(report);
+  const text = formatReport(report, 1400);
 
   assert.match(text, /external_dependency/);
   assert.match(text, /decimal\.js/);
-  assert.match(text, /cost: 0\.00 USD/);
+  assert.match(text, /1 file\(s\) scanned in 1\.4s · 0 bytes sent/);
+  assert.match(formatReport(report), /file\(s\) scanned · 0 bytes sent/);
 });
 
 test("refuses stages that need the model provider", async () => {

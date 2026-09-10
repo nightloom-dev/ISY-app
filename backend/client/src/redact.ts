@@ -205,7 +205,11 @@ function redactValue(value: unknown, context: RedactContext, key?: string): unkn
   if (isObject(value)) {
     const result: Record<string, unknown> = {};
     for (const [entryKey, entryValue] of Object.entries(value)) {
-      result[entryKey] = redactValue(entryValue, context, entryKey);
+      // A key holds a path too — Claude Code keys its per-file state by
+      // absolute path — and `maskDeep` masks keys for the same reason. Only
+      // the path rules run on it: a secret is a value, never a field name.
+      const masked = maskPath(entryKey, context.roots, (amount) => count(context, "path", amount));
+      result[masked] = redactValue(entryValue, context, entryKey);
     }
     return result;
   }

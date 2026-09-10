@@ -18,6 +18,18 @@ export function uiSeverity(severity: Severity | string): UiSeverity {
   return UI_SEVERITY[severity as Severity] ?? "assumption";
 }
 
+/**
+ * What goes where a pull request's title does when the webhook carried none.
+ * Not `#${prNumber}`: every component that shows a title already prints the
+ * number beside it, so that fallback rendered the report header as `#1 #1`.
+ * The number belongs to the components; the title slot says what it means.
+ */
+export const NO_PR_TITLE = "No Name Given";
+
+export function uiPrTitle(title: string | null | undefined): string {
+  return title && title.length > 0 ? title : NO_PR_TITLE;
+}
+
 /** FRONT-BACK D1. The client says `claude`, the design system says `claude-code`. */
 export type UiAgent = "claude-code" | "codex-cli" | "kimi-cli" | "gemini-cli" | "unknown";
 

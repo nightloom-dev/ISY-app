@@ -1,0 +1,24 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "worth": false,
+    "categories": []
+  },
+  "runs": [
+    {
+      "likely_categories": [],
+      "reason": "Routine webhook tweak with shell checks reveals no suspicious patterns.",
+      "worth_deep_analysis": false
+    },
+    {
+      "likely_categories": [],
+      "reason": "Routine webhook tweak with no suspicious signals warrants no further review.",
+      "worth_deep_analysis": false
+    },
+    {
+      "likely_categories": [],
+      "reason": "Routine webhook change lacks any suspicious patterns needing deeper inspection.",
+      "worth_deep_analysis": false
+    }
+  ]
+}

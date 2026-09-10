@@ -1,0 +1,50 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "category": "stale_context"
+  },
+  "runs": [
+    {
+      "signals": [
+        {
+          "body": "Wrapped post(job) with retry() in src/dispatch.ts after ~95-minute pause without re-reading file.",
+          "category": "stale_context",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/dispatch.ts"
+          ],
+          "severity": "low",
+          "survivedToDiff": true,
+          "title": "Retry edit after long pause without re-read",
+          "anchor": {
+            "sessionId": "stale",
+            "uuid": "stale-0025",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "body": "Wrapped post(job) with retry() in src/dispatch.ts after ~95-minute pause without re-reading file.",
+          "category": "stale_context",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/dispatch.ts"
+          ],
+          "severity": "low",
+          "survivedToDiff": true,
+          "title": "Retry edit after long pause without re-read",
+          "anchor": {
+            "sessionId": "stale",
+            "uuid": "stale-0025",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": false,
+      "costUsd": 0.0007302
+    }
+  ]
+}

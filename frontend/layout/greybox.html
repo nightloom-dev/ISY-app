@@ -1,0 +1,398 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ISY landing — greybox</title>
+
+<!--
+=========================================================================
+ СТРУКТУРНАЯ КАРТА, 1440px
+ контейнеры:  full   64…1376   (1312, gutter 64)
+              split  152…1288  (1136 = 552 + 32 + 552, контейнер 1200)
+              narrow 292…1148  (856, контейнер 920)
+ масса:       xs 24 · sm 44 · md 120 · lg 240 · hero 220 · xl 340
+=========================================================================
+
+┌ 01 · base · pad 160/160 · full · claim CENTER · pinnacle ─────────────────
+│  x64 ┌────────────────────── 1312 ──────────────────────┐ x1376
+│      │                       01                         │  id, по центру
+│      │        claim 56px · по центру · max 20em         │  ПИК: кегль ×1.9
+│      │                                                  │
+│      │  ██████████████████████████████████████████████  │  h220 · w1312
+│      │  строка терминала — самый широкий объект стр.    │
+│      │            ▁▁▁▁▁▁▁▁▁▁  ▁▁▁▁▁▁▁                   │  подписи, центр
+│      └──────────────────────────────────────────────────┘
+└ разрыв 256 ──────────────────────────────────────────────────────────────
+
+┌ 02 · raised ← смена · pad 96/96 · narrow · claim x292 · normal ───────────
+│         x292 ┌───────────── 856 ─────────────┐ x1148
+│              │ 02                            │  узкая колонка после пика:
+│              │ claim 30px                    │  ширина падает вдвое
+│              │ ▁▁▁▁▁▁ sm  █████ md  ▁▁ ▁▁    │  случай 1
+│              │ ▁▁▁▁▁▁ sm  █████ md  ▁▁ ▁▁    │  случай 2
+│              │ ▁▁▁▁▁▁ sm  █████ md  ▁▁ ▁▁    │  случай 3
+│              └───────────────────────────────┘
+└ разрыв 192 (тесно: 02 и 03 — один смысловой блок) ───────────────────────
+
+┌ 03 · raised · pad 96/96 · full · claim ШИРОКАЯ КОЛОНКА x64 · normal ──────
+│  x64 ┌────────────────────── 1312 ──────────────────────┐ x1376
+│      │ 03                                               │
+│      │ claim 30px · max 960 · прижат к левому краю full │  x64 ≠ x152 ≠ x292
+│      │  ████████████████████████████████████████████    │  снапшот, md 1312
+│      │  ▁▁▁▁ ▁▁▁▁ ▁▁▁▁ ▁▁▁▁ ▁▁▁▁                       │  10 ярлыков, 5×2
+│      │  ▁▁▁▁ ▁▁▁▁ ▁▁▁▁ ▁▁▁▁ ▁▁▁▁                       │
+│      │  ████ ████ ████ ████                            │  4 приора, md
+│      └──────────────────────────────────────────────────┘
+└ разрыв 256 ──────────────────────────────────────────────────────────────
+
+┌ 04 · raised · pad 160/160 · split · claim x152 · normal ──────────────────
+│    x152 ┌──────────── 1136 ────────────┐ x1288
+│         │ 04                           │
+│         │ claim 30px · max 34em        │
+│         │ ┌─── 552 ───┐ ┌─── 552 ───┐  │
+│         │ │  lg 240   │ │  lg 240   │  │  терминал | комментарий в PR
+│         │ │  терминал │ │  PR       │  │
+│         │ └───────────┘ └───────────┘  │
+│         └──────────────────────────────┘
+└ РАЗРЫВ 320 · результат → оборона · surface обязан смениться ══════════════
+
+┌ 05 · sunken ← смена · pad 160/160 · narrow · claim x292 · MINOR ──────────
+│         x292 ┌───────────── 856 ─────────────┐ x1148
+│              │ 05                            │  самая лёгкая секция:
+│              │ claim 22px                    │  кегль минимальный,
+│              │ ▁▁▁▁▁▁▁▁▁▁▁▁▁▁ sm             │  масса минимальная —
+│              │ ▁▁▁▁▁▁▁▁▁▁▁▁▁▁ sm             │  секция про молчание
+│              │ ▁▁▁▁▁▁▁▁▁▁▁▁▁▁ sm             │  и выглядит тихо
+│              │ ▁▁▁▁ ▁▁▁▁ xs                  │
+│              └───────────────────────────────┘
+└ разрыв 256 ──────────────────────────────────────────────────────────────
+
+┌ 06 · sunken · pad 96/96 · full · claim ПРАВАЯ КОЛОНКА x744 · normal ──────
+│  x64 ┌───────── 632 ─────────┐ x696  x744 ┌──── 632 ────┐ x1376
+│      │ ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ │            │ 06          │  порядок перевёрнут:
+│      │ ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ │            │ claim 30px  │  доказательство слева,
+│      │ ▁▁▁▁▁▁▁▁▁ 14 строк   │            │ (sticky)    │  claim справа
+│      │ ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ │            │ ████ md     │
+│      │ ████ md (json)       │            │             │
+│      └──────────────────────┘            └─────────────┘
+└ разрыв 192 (тесно) ──────────────────────────────────────────────────────
+
+┌ 07 · base ← смена · pad 96/96 · split · claim x152 · normal ──────────────
+│    x152 ┌──────────── 1136 ────────────┐ x1288
+│         │ 07 · claim 30px              │
+│         │ ┌─── 552 ───┐ ┌─── 552 ───┐  │
+│         │ │ ▁▁ до     │ │ ▁▁ после  │  │
+│         │ │  lg 240   │ │  lg 240   │  │
+│         │ └───────────┘ └───────────┘  │
+│         └──────────────────────────────┘
+└ разрыв 224 ──────────────────────────────────────────────────────────────
+
+┌ 08 · base · pad 128/128 · split · claim x152 · MINOR ─────────────────────
+│    x152 ┌──────────── 1136 ────────────┐ x1288
+│         │ 08 · claim 22px              │  кегль вспомогательный —
+│         │ ┌─── 552 ───┐ ┌─── 552 ───┐  │  вес несут числа, не фраза
+│         │ │  lg 240   │ │ ██ ██ md  │  │
+│         │ │  отчёт    │ │ ██ ██ md  │  │
+│         │ │ ▁▁ ▁▁ xs  │ │ ▁▁▁▁ xs   │  │
+│         │ └───────────┘ └───────────┘  │
+│         └──────────────────────────────┘
+└ разрыв 256 ──────────────────────────────────────────────────────────────
+
+┌ 09 · raised ← смена · pad 128/128 · narrow · claim x292 · normal ─────────
+│         x292 ┌───────────── 856 ─────────────┐ x1148
+│              │ 09 · claim 30px               │
+│              │ ████████ md (вывод isy init)  │
+│              │ ▁▁▁▁▁▁ xs   ▁▁▁ sm            │
+│              └───────────────────────────────┘
+└──────────────────────────────────────────────────────────────────────────
+
+width:   full · narrow · full · split · narrow · full · split · split · narrow
+surface: base · raised · raised · raised · sunken · sunken · base · base · raised
+-->
+
+<style>
+/* Токены скопированы значение-в-значение из src/app/globals.css (@theme),
+   кроме --text-l-hero: пиковый кегль claim в globals.css пока нет.
+   Здесь только то, что использует раскладка. */
+:root {
+  --color-canvas: #08080a;
+  --color-panel: #111113;
+  --color-drawer: #0b0b0d;
+  --color-raised: #16161a;
+  --color-border-subtle: rgba(255, 255, 255, 0.06);
+  --color-border-default: rgba(255, 255, 255, 0.1);
+  --color-fg-strong: #f5f6f8;
+  --color-fg-muted: #83868b;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-l-h2-sm: 23px;
+  --text-l-h2-sm--line-height: 1.22;
+  --text-l-h2: 30px;
+  --text-l-h2--line-height: 1.2;
+  --text-l-h1-sm: 24px;
+  --text-l-h1: 40px;
+  --text-l-hero: 56px;              /* новый: только для scale: pinnacle */
+  --text-l-hero--line-height: 1.08;
+
+  --spacing-l-block: 64px;
+  --spacing-l-stack-lg: 32px;
+  --spacing-l-stack: 20px;
+  --spacing-l-stack-sm: 12px;
+  --spacing-l-gutter: 32px;
+  --spacing-l-gutter-sm: 20px;
+  --spacing-l-gutter-lg: 48px;
+
+  --container-l: 1200px;
+  --container-l-narrow: 920px;
+  --container-l-bleed: 64px;        /* боковой отступ full-секции */
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: var(--color-canvas);
+  color: var(--color-fg-strong);
+  font-family: var(--font-sans);
+}
+
+/* --- секция = поверхность + вертикальный паддинг из rhythm.md ------------ */
+.s { padding-block: calc(var(--pad) / 2); }
+.s--base   { background: var(--color-canvas); }
+.s--raised { background: var(--color-panel); }
+.s--sunken { background: var(--color-drawer); }
+
+/* --- ширины: full шире split, split шире narrow ------------------------- */
+.wrap {
+  width: 100%;
+  max-width: var(--w);
+  margin-inline: auto;
+  padding-inline: var(--spacing-l-gutter-sm);
+}
+.w--narrow { --w: var(--container-l-narrow); }
+.w--split  { --w: var(--container-l); }
+.w--full   { --w: none; }
+
+/* --- якорь claim -------------------------------------------------------- */
+.a--center { text-align: center; }
+.a--center .claim { margin-inline: auto; }
+.a--wide .claim { max-width: 30em; }
+
+.id {
+  font-family: var(--font-mono);
+  font-size: var(--text-l-h1-sm);
+  color: var(--color-fg-muted);
+  margin-bottom: var(--spacing-l-stack-sm);
+}
+/* --- три кегля claim ---------------------------------------------------- */
+.claim {
+  font-size: var(--text-l-h2-sm);
+  line-height: var(--text-l-h2-sm--line-height);
+  font-weight: 500;
+  max-width: 24em;
+  margin-bottom: var(--spacing-l-block);
+}
+.claim--pinnacle { max-width: 20em; }
+.claim--minor    { max-width: 26em; }
+
+/* --- плейсхолдеры: плотность = число и размер ---------------------------- */
+.ph {
+  background: var(--color-raised);
+  border: 1px solid var(--color-border-subtle);
+}
+.ph--xs   { height: 24px; }
+.ph--sm   { height: 44px; }
+.ph--md   { height: 120px; }
+.ph--lg   { height: 240px; }
+.ph--xl   { height: 340px; }
+.ph--hero { height: 220px; border-color: var(--color-border-default); }
+.ph--w60  { width: 60%; }
+.ph--w40  { width: 40%; }
+
+.stack   { display: grid; gap: var(--spacing-l-stack); }
+.stack-lg{ display: grid; gap: var(--spacing-l-stack-lg); }
+.grid    { display: grid; gap: var(--spacing-l-gutter-sm); grid-template-columns: 1fr; }
+.rows    { display: grid; gap: var(--spacing-l-stack-sm); }
+.inline  { display: flex; gap: var(--spacing-l-stack); justify-content: center; }
+.inline > .ph { width: 180px; }
+
+/* mobile: collapse — плотные блоки сплющиваются в строки, а не тянутся */
+.m--collapse .ph--lg,
+.m--collapse .ph--md { height: 56px; }
+.m--collapse .grid { gap: var(--spacing-l-stack-sm); }
+
+@media (min-width: 900px) {
+  .s { padding-block: var(--pad); }
+  .wrap { padding-inline: var(--spacing-l-gutter); }
+  .w--full { padding-inline: var(--container-l-bleed); }
+  .id { font-size: var(--text-l-h1); }
+  .claim {
+    font-size: var(--text-l-h2);
+    line-height: var(--text-l-h2--line-height);
+  }
+  .claim--pinnacle {
+    font-size: var(--text-l-hero);
+    line-height: var(--text-l-hero--line-height);
+    margin-bottom: calc(var(--spacing-l-block) * 1.5);
+  }
+  .claim--minor {
+    font-size: var(--text-l-h2-sm);
+    line-height: var(--text-l-h2-sm--line-height);
+  }
+  .grid { gap: var(--spacing-l-gutter); }
+  .g--2 { grid-template-columns: 1fr 1fr; }
+  .g--3 { grid-template-columns: repeat(3, 1fr); }
+  .g--4 { grid-template-columns: repeat(4, 1fr); }
+  .g--5 { grid-template-columns: repeat(5, 1fr); }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-l-gutter); }
+  .w--full .split { gap: var(--spacing-l-gutter-lg); }
+  .m--collapse .ph--lg { height: 240px; }
+  .m--collapse .ph--md { height: 120px; }
+  .sticky-col { position: sticky; top: var(--spacing-l-block); align-self: start; }
+  /* 06: claim первым в DOM, справа на десктопе */
+  .flip > :first-child { grid-column: 2; grid-row: 1; }
+  .flip > :last-child  { grid-column: 1; grid-row: 1; }
+}
+</style>
+
+<!-- 01 · full · low · fast · base · stack · 160 · pinnacle · claim: center -->
+<section class="s s--base" style="--pad: 160px">
+  <div class="wrap w--full a--center">
+    <p class="id">01</p>
+    <h2 class="claim claim--pinnacle">Из закончившейся сессии агента возвращается одна проверяемая фраза о том, что в ней произошло — с файлом и с моментом.</h2>
+    <div class="stack-lg">
+      <div class="ph ph--hero"></div>
+      <div class="inline">
+        <div class="ph ph--xs"></div>
+        <div class="ph ph--xs"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 02 · narrow · high · fast · raised · stack · 96 · normal · claim: x292 -->
+<section class="s s--raised" style="--pad: 96px">
+  <div class="wrap w--narrow">
+    <p class="id">02</p>
+    <h2 class="claim">Не названное в сессии отклонение доезжает до main и стоит дней поиска вместо одной строки в комментарии.</h2>
+    <div class="stack-lg">
+      <div class="rows"><div class="ph ph--xs ph--w40"></div><div class="ph ph--md"></div><div class="ph ph--xs"></div><div class="ph ph--xs ph--w60"></div></div>
+      <div class="rows"><div class="ph ph--xs ph--w40"></div><div class="ph ph--md"></div><div class="ph ph--xs"></div><div class="ph ph--xs ph--w60"></div></div>
+      <div class="rows"><div class="ph ph--xs ph--w40"></div><div class="ph ph--md"></div><div class="ph ph--xs"></div><div class="ph ph--xs ph--w60"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 · full · high · fast · raised · collapse · 96 · normal · claim: широкая колонка x64 -->
+<section class="s s--raised m--collapse" style="--pad: 96px">
+  <div class="wrap w--full a--wide">
+    <p class="id">03</p>
+    <h2 class="claim">Таких фраз десять родов, и в одной сессии их бывает несколько.</h2>
+    <div class="stack-lg">
+      <div class="ph ph--md"></div>
+      <div class="grid g--5">
+        <div class="ph ph--sm"></div><div class="ph ph--sm"></div><div class="ph ph--sm"></div>
+        <div class="ph ph--sm"></div><div class="ph ph--sm"></div><div class="ph ph--sm"></div>
+        <div class="ph ph--sm"></div><div class="ph ph--sm"></div><div class="ph ph--sm"></div>
+        <div class="ph ph--sm"></div>
+      </div>
+      <div class="grid g--4">
+        <div class="ph ph--md"></div><div class="ph ph--md"></div>
+        <div class="ph ph--md"></div><div class="ph ph--md"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 04 · split · low · fast · raised · stack · 160 · normal · claim: x152 -->
+<section class="s s--raised" style="--pad: 160px">
+  <div class="wrap w--split">
+    <p class="id">04</p>
+    <h2 class="claim">Находки приходят в два места, где разработчик уже находится: в терминал — по коммиту, в один комментарий — по событию PR.</h2>
+    <div class="split">
+      <div class="rows"><div class="ph ph--lg"></div><div class="ph ph--xs ph--w60"></div></div>
+      <div class="rows"><div class="ph ph--lg"></div><div class="ph ph--xs ph--w60"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ПОВОРОТ: результат → оборона. Разрыв 160 + 160 = 320, surface base/raised → sunken -->
+
+<!-- 05 · narrow · low · fast · sunken · stack · 160 · minor · claim: x292 -->
+<section class="s s--sunken" style="--pad: 160px">
+  <div class="wrap w--narrow">
+    <p class="id">05</p>
+    <h2 class="claim claim--minor">На PR, где ничего не произошло, читатель не получает ничего — ни комментария, ни заглушки.</h2>
+    <div class="stack">
+      <div class="ph ph--sm"></div>
+      <div class="ph ph--sm"></div>
+      <div class="ph ph--sm"></div>
+      <div class="ph ph--xs ph--w40"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 · full · high · sticky · sunken · collapse · 96 · normal · claim: правая колонка x744 -->
+<section class="s s--sunken m--collapse" style="--pad: 96px">
+  <div class="wrap w--full">
+    <div class="split flip">
+      <div class="sticky-col">
+        <p class="id">06</p>
+        <h2 class="claim">Каждая опубликованная фраза указывает на конкретный момент сессии, который можно открыть и посмотреть.</h2>
+        <div class="ph ph--md"></div>
+      </div>
+      <div class="rows">
+        <div class="ph ph--xs"></div><div class="ph ph--xs"></div><div class="ph ph--xs ph--w60"></div>
+        <div class="ph ph--xs"></div><div class="ph ph--xs"></div><div class="ph ph--xs ph--w40"></div>
+        <div class="ph ph--xs"></div><div class="ph ph--xs"></div><div class="ph ph--xs ph--w60"></div>
+        <div class="ph ph--xs"></div><div class="ph ph--xs"></div><div class="ph ph--xs"></div>
+        <div class="ph ph--xs ph--w40"></div>
+        <div class="ph ph--xs ph--w60"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 07 · split · low · fast · base · stack · 96 · normal · claim: x152 -->
+<section class="s s--base" style="--pad: 96px">
+  <div class="wrap w--split">
+    <p class="id">07</p>
+    <h2 class="claim">Секреты, содержимое .env и промпты разработчика не покидают его машину.</h2>
+    <div class="split">
+      <div class="rows"><div class="ph ph--xs ph--w40"></div><div class="ph ph--lg"></div></div>
+      <div class="rows"><div class="ph ph--xs ph--w40"></div><div class="ph ph--lg"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 08 · split · high · fast · base · collapse · 128 · minor · claim: x152 -->
+<section class="s s--base m--collapse" style="--pad: 128px">
+  <div class="wrap w--split">
+    <p class="id">08</p>
+    <h2 class="claim claim--minor">Находки на собственных прошлых сессиях можно увидеть до того, как подключён хоть один репозиторий.</h2>
+    <div class="split">
+      <div class="rows">
+        <div class="ph ph--lg"></div>
+        <div class="ph ph--xs"></div><div class="ph ph--xs ph--w60"></div>
+      </div>
+      <div class="stack">
+        <div class="grid g--2">
+          <div class="ph ph--md"></div><div class="ph ph--md"></div>
+          <div class="ph ph--md"></div><div class="ph ph--md"></div>
+        </div>
+        <div class="ph ph--xs ph--w60"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 09 · narrow · low · fast · raised · stack · 128 · normal · claim: x292 -->
+<section class="s s--raised" style="--pad: 128px">
+  <div class="wrap w--narrow">
+    <p class="id">09</p>
+    <h2 class="claim">Чтобы находки начали приходить сами, достаточно одной команды на машине и подключения репозитория.</h2>
+    <div class="stack">
+      <div class="ph ph--md"></div>
+      <div class="ph ph--xs ph--w60"></div>
+      <div class="ph ph--sm ph--w40"></div>
+    </div>
+  </div>
+</section>

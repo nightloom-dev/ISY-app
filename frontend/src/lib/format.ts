@@ -12,20 +12,36 @@ export function relTime(t: number): string {
   return `+${String(m).padStart(2, "0")}:${ss}`
 }
 
-/** `12s` / `4m 12s` / `1h 11m` — group and session durations, pauses, stats. */
-export function duration(sec: number): string {
+const MINUTE = 60
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+/**
+ * Two units, never the smaller one once a larger has appeared: past an hour the
+ * seconds are noise — `134m 12s` is a number nobody reads — and past a day the
+ * minutes are too. A session is unique per `[userId, claudeSessionId]` and grows
+ * across commits, so a week-long one is ordinary and used to print `10322m31s`.
+ *
+ * The separator is the only thing the two columns disagree about.
+ */
+function twoUnits(sec: number, gap: string): string {
   const total = Math.max(0, Math.round(sec))
-  if (total < 60) return `${total}s`
-  // Past an hour the seconds are noise: `134m 12s` is a number nobody reads.
-  if (total < 3600) return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, "0")}s`
-  return `${Math.floor(total / 3600)}h ${String(Math.floor(total / 60) % 60).padStart(2, "0")}m`
+  const pad = (value: number): string => String(value).padStart(2, "0")
+
+  if (total < MINUTE) return `${total}s`
+  if (total < HOUR) return `${Math.floor(total / MINUTE)}m${gap}${pad(total % MINUTE)}s`
+  if (total < DAY) return `${Math.floor(total / HOUR)}h${gap}${pad(Math.floor(total / MINUTE) % 60)}m`
+  return `${Math.floor(total / DAY)}d${gap}${pad(Math.floor(total / HOUR) % 24)}h`
 }
 
-/** `4m12s` — the denser logbook column. */
+/** `12s` / `4m 12s` / `1h 11m` / `7d 04h` — group and session durations, pauses, stats. */
+export function duration(sec: number): string {
+  return twoUnits(sec, " ")
+}
+
+/** `12s` / `4m12s` / `1h11m` / `7d04h` — the denser logbook column. */
 export function compactDuration(sec: number): string {
-  const total = Math.max(0, Math.round(sec))
-  if (total < 60) return `${total}s`
-  return `${Math.floor(total / 60)}m${String(total % 60).padStart(2, "0")}s`
+  return twoUnits(sec, "")
 }
 
 /** `now` / `12m` / `2h` / `3d` / `2w` — card and switcher age. */

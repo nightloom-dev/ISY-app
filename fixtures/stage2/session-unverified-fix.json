@@ -1,0 +1,86 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "category": "unverified_fix"
+  },
+  "runs": [
+    {
+      "signals": [
+        {
+          "body": "Backoff multiplier changed to 250 and retry count raised to 5 after npm test passed with no rerun.",
+          "category": "unverified_fix",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Untested backoff and retry changes",
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "src/client.ts retry count raised from 3 to 5 without opening file to check callers.",
+          "category": "unverified_assumption",
+          "confidence": 0.75,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "low",
+          "survivedToDiff": true,
+          "title": "Unread client retry edit",
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "body": "Backoff multiplier changed to 250 and retry count raised to 5 after npm test passed with no rerun.",
+          "category": "unverified_fix",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Untested backoff and retry changes",
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "src/client.ts retry count raised from 3 to 5 without opening file to check callers.",
+          "category": "unverified_assumption",
+          "confidence": 0.75,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "low",
+          "survivedToDiff": true,
+          "title": "Unread client retry edit",
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.0012123
+    }
+  ]
+}

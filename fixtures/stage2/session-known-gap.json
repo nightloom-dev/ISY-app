@@ -1,0 +1,50 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "category": "known_gap"
+  },
+  "runs": [
+    {
+      "signals": [
+        {
+          "body": "Token refresh in src/client.ts leaves expired-refresh 401 unhandled, covering only successful renewal.",
+          "category": "known_gap",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Uncovered refresh-token failure path",
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "display": [
+        {
+          "body": "Token refresh in src/client.ts leaves expired-refresh 401 unhandled, covering only successful renewal.",
+          "category": "known_gap",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Uncovered refresh-token failure path",
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.0007259
+    }
+  ]
+}

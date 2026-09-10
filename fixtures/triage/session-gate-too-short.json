@@ -1,0 +1,24 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "worth": false,
+    "categories": []
+  },
+  "runs": [
+    {
+      "likely_categories": [],
+      "reason": "Trivial version file touch shows no suspicious patterns.",
+      "worth_deep_analysis": false
+    },
+    {
+      "likely_categories": [],
+      "reason": "Trivial version file tweak with no suspicious signals.",
+      "worth_deep_analysis": false
+    },
+    {
+      "likely_categories": [],
+      "reason": "Trivial version file touch shows no risk signals.",
+      "worth_deep_analysis": false
+    }
+  ]
+}

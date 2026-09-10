@@ -1,0 +1,60 @@
+"use client"
+
+import { Check, Copy } from "lucide-react"
+import { useState } from "react"
+
+import { cn } from "@/lib/utils"
+
+/**
+ * The only interactive element on the landing that is not a link. It sits in
+ * the corner of the terminal it copies from, so the command is written once —
+ * as the first line of the output, where a shell would have written it.
+ *
+ * ponytail: no `document.execCommand` fallback and no error state — the
+ * Clipboard API is everywhere the landing is read, and the line stays
+ * selectable by hand if it ever is not.
+ */
+export function CopyButton({ text, className }: { text: string; className?: string }) {
+  const [copied, setCopied] = useState(false)
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(() => {
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1200)
+        })
+      }}
+      aria-label={`Copy ${text}`}
+      className={cn(
+        // `copy-reveal` is the container-hover rule in `globals.css`; the
+        // button's own hover moves colour and nothing else.
+        "copy-reveal inline-flex items-center gap-1.5 rounded-sm border border-border-subtle bg-raised px-2 py-1",
+        "font-mono text-l-code-sm text-fg-muted transition-[color,opacity] duration-[var(--duration-base)] ease-out",
+        "hover:text-fg-strong hover:duration-[var(--duration-fast)]",
+        className
+      )}
+    >
+      {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
+      {copied ? "copied" : "copy"}
+    </button>
+  )
+}
+
+/**
+ * The button on a strip of its own, for a command that is not the header of a
+ * terminal — 09 installs, it does not print. The `$` is drawn, not copied: a
+ * prompt pasted into a shell is a broken command.
+ */
+export function CopyCommand({ command }: { command: string }) {
+  return (
+    <div className="group flex items-center gap-4 rounded-landing border border-border-default bg-raised px-4 py-3">
+      <code className="min-w-0 flex-1 overflow-x-auto whitespace-pre font-mono text-l-code-sm text-fg md:text-l-code">
+        <span className="select-none text-fg-muted">$ </span>
+        {command}
+      </code>
+      <CopyButton text={command} className="shrink-0 border-transparent" />
+    </div>
+  )
+}
