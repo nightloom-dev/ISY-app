@@ -14,8 +14,12 @@
 /** Codex runs shell commands under several tool names across builds. */
 const SHELL_TOOLS = new Set(["exec_command", "shell", "shell_command", "local_shell_call"]);
 
-/** `tools.exec_command({cmd:"…"})` inside an `exec` harness script — bare or quoted key. */
-const EXEC_CMD = /exec_command\(\s*\{[^}]*?(?:\bcmd|"cmd")\s*:\s*("(?:[^"\\]|\\.)*")/s;
+/** A call into the `exec` harness's own tools, inside the JS snippet Codex runs. */
+const HARNESS_CALL = /tools\.(exec_command|apply_patch)\s*\(/g;
+/** `({cmd:"…"` — bare or quoted key — and nothing glued onto the literal after it. */
+const CMD_ARGUMENT = /^\s*\{[^}]*?(?:\bcmd|"cmd")\s*:\s*("(?:[^"\\]|\\.)*")\s*[,}]/s;
+/** `("*** Begin Patch…")` — one string literal and nothing glued onto it. */
+const PATCH_ARGUMENT = /^\s*("(?:[^"\\]|\\.)*")\s*[,)]/s;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -173,6 +177,47 @@ export function parseApplyPatch(patch: string): PatchEdit[] {
 }
 
 
+/** A JS string literal as its text, when it is also valid JSON. */
+function literalText(literal: string): string | undefined {
+  try {
+    const text: unknown = JSON.parse(literal);
+    return typeof text === "string" ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Every tool call an `exec` harness script makes, in order: each
+ * `tools.exec_command` as a Bash call and each `tools.apply_patch` as the edits
+ * it applies. Newer Codex builds route nearly everything through this harness,
+ * so reading only its first command left their edits invisible to stage 0.
+ *
+ * `opaque` says a call was there whose argument is not one plain literal —
+ * `{cmd: "sed -n '" + range + "p' a.ts"}`, a variable, a patch that parsed to
+ * nothing. Half a command would lie to the shell detectors, so such a call is
+ * left out, and the script keeps its own name beside what was read.
+ *
+ * ponytail: literal arguments only; reading the rest means running the snippet.
+ */
+function harnessCalls(script: string): { calls: PatchEdit[]; opaque: boolean } {
+  const calls: PatchEdit[] = [];
+  let opaque = false;
+
+  for (const match of script.matchAll(HARNESS_CALL)) {
+    const rest = script.slice(match.index + match[0].length);
+    const shell = match[1] === "exec_command";
+    const literal = (shell ? CMD_ARGUMENT : PATCH_ARGUMENT).exec(rest)?.[1];
+    const text = literal === undefined ? undefined : literalText(literal);
+    const read: PatchEdit[] =
+      text === undefined ? [] : shell ? [{ tool: "Bash", input: { command: text } }] : parseApplyPatch(text);
+
+    if (read.length === 0) opaque = true;
+    calls.push(...read);
+  }
+  return { calls, opaque };
+}
+
 /** JSON arguments, whether Codex sent an object or a serialised string. */
 function toolArguments(payload: Record<string, unknown>): Record<string, unknown> {
   const raw = payload.arguments ?? payload.input;
@@ -219,20 +264,7 @@ function shellCommand(name: string, payload: Record<string, unknown>): string | 
     return argv ? argvCommand(argv) : undefined;
   }
 
-  if (name !== "exec") return undefined;
-
-  // The `exec` harness is a JS snippet; the shell command sits inside it.
-  const script = asString(payload.input);
-  if (!script) return undefined;
-
-  const match = EXEC_CMD.exec(script);
-  if (!match) return undefined;
-  try {
-    const command: unknown = JSON.parse(match[1]!);
-    return typeof command === "string" ? command : undefined;
-  } catch {
-    return undefined;
-  }
+  return undefined;
 }
 
 /** Claude-shaped tool_use blocks for one Codex tool call. */
@@ -241,6 +273,20 @@ function toolUseBlocks(payload: Record<string, unknown>): Record<string, unknown
   const name = asString(payload.name) ?? (payload.type === "local_shell_call" ? "local_shell_call" : undefined);
   const callId = asString(payload.call_id) ?? asString(payload.id);
   if (!name || !callId) return [];
+
+  if (name === "exec") {
+    const { calls, opaque } = harnessCalls(asString(payload.input) ?? "");
+    // Nothing read, or not all of it: the harness stays in view under its own
+    // name, which parser.ts counts as a tool that may have edited a file.
+    if (calls.length === 0 || opaque) calls.push({ tool: "exec", input: { script: payload.input } });
+    // The first call keeps the bare id so the script's output still lands on it.
+    return calls.map((call, index) => ({
+      type: "tool_use",
+      id: index === 0 ? callId : `${callId}#${index}`,
+      name: call.tool,
+      input: call.input,
+    }));
+  }
 
   const command = shellCommand(name, payload);
   if (command !== undefined) {
@@ -262,10 +308,9 @@ function toolUseBlocks(payload: Record<string, unknown>): Record<string, unknown
     }
   }
 
-  // Anything else — update_plan, MCP calls, a JS-only `exec` script — is kept
-  // under its own name so it still counts as a tool use.
-  const input = name === "exec" ? { script: payload.input } : toolArguments(payload);
-  return [{ type: "tool_use", id: callId, name, input }];
+  // Anything else — update_plan, MCP calls — is kept under its own name so it
+  // still counts as a tool use.
+  return [{ type: "tool_use", id: callId, name, input: toolArguments(payload) }];
 }
 
 /** The text of a tool result, whichever output shape Codex used. */

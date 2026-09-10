@@ -130,7 +130,7 @@ async function run(
       if (values.hook) {
         try {
           const report = await runUpload(
-            { silent: true, agent: values.agent, all: values.all },
+            { silent: true, agent: values.agent, all: values.all, hook: true },
             process.cwd(),
           );
           const alert = formatUploadAlert(report);

@@ -341,7 +341,7 @@ not be passed off as one.
 | Codex | ISY sees |
 |---|---|
 | `function_call` `exec_command` / `shell` / `local_shell_call` | `Bash` |
-| `custom_tool_call` `exec` (a JS harness) | `Bash`, when a `tools.exec_command({cmd:…})` is in the script |
+| `custom_tool_call` `exec` (a JS harness) | every call in the script, in order: `Bash` per `tools.exec_command({cmd:…})`, `Write`/`MultiEdit`/`Edit` per `tools.apply_patch("…")`; the script itself stays as `exec` when it calls nothing readable or an argument is not one plain literal (`"sed -n '" + range`) |
 | `custom_tool_call` `apply_patch`, `*** Update File` | `MultiEdit`, one `edits[]` entry per hunk |
 | `apply_patch`, `*** Add File` | `Write` |
 | `apply_patch`, `*** Delete File` | `Edit` with no diff — nothing records what the file held |
