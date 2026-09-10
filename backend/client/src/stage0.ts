@@ -25,7 +25,7 @@ export interface Stage0Result {
 
 export function eligibility(session: ParsedSession): IneligibleReason | undefined {
   if (session.meta.assistantRecords < MIN_ASSISTANT_RECORDS) return "too-short";
-  if (session.meta.editToolUses === 0) return "no-file-edits";
+  if (!session.meta.hasFileEdits) return "no-file-edits";
   return undefined;
 }
 

@@ -10,6 +10,7 @@ import {
   parseLines,
   parseTranscriptFile,
   shellReadPaths,
+  shellWrites,
   withoutHeredocs,
 } from "../parser.js";
 
@@ -316,4 +317,44 @@ test("a command splits the way a shell would, not the way a regex does", () => {
     "node run.js  ",
     'grep -rl "DROP TABLE" .',
   ]);
+});
+
+test("tells a shell command that writes a file from one that only looks", () => {
+  for (const command of [
+    "sed -i 's/old/new/' src/a.ts",
+    "perl -pi -e 's/a/b/' src/a.ts",
+    "python3 - <<'PY'\nopen('src/a.ts', 'w').write('x')\nPY",
+    "cat <<'EOF' > src/a.ts\nbody\nEOF",
+    "echo x >> src/a.ts",
+    "npm run gen && printf ok | tee src/out.txt",
+    "git apply fix.patch",
+    "mv src/a.ts src/b.ts",
+  ]) {
+    assert.equal(shellWrites(command), true, command);
+  }
+  for (const command of [
+    "rg -n 'drain' src 2>/dev/null",
+    "npm test 2>&1 | tail -20",
+    "grep -n \"=> \" src/a.ts",
+    "sed -n '1,40p' src/a.ts",
+    "cat src/a.ts > /dev/null",
+    "git diff > /tmp/p.diff",
+    "ls src",
+  ]) {
+    assert.equal(shellWrites(command), false, command);
+  }
+});
+
+test("a session counts as editing files however the files were edited", () => {
+  const call = (id: string, name: string, input: object) =>
+    assistant(id, null, [{ type: "tool_use", id: `toolu_${id}`, name, input }]);
+  const hasEdits = (...records: unknown[]) => parseLines(jsonl(records)).meta.hasFileEdits;
+
+  assert.equal(hasEdits(call("a", "Edit", { file_path: "/repo/a.ts", old_string: "a", new_string: "b" })), true);
+  assert.equal(hasEdits(call("a", "Bash", { command: "sed -i 's/a/b/' src/a.ts" })), true);
+  // Kimi and whatever comes next: an editor under a name nobody told the parser about.
+  assert.equal(hasEdits(call("a", "Grep", { pattern: "x" }), call("b", "StrReplaceFile", { path: "a.ts" })), true);
+
+  assert.equal(hasEdits(call("a", "Read", { file_path: "/repo/a.ts" }), call("b", "Bash", { command: "rg -n x src" })), false);
+  assert.equal(hasEdits(assistant("a", null, [{ type: "text", text: "nothing to do" }])), false);
 });

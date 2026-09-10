@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
-import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
@@ -13,6 +13,7 @@ import { formatCommit, runCommit } from "../commands/commit.js";
 import { runUpload } from "../commands/upload.js";
 import {
   COMMIT_COMMAND,
+  autoInstallGitHook,
   gitHookInstalled,
   installGitHook,
   postCommitPath,
@@ -390,4 +391,32 @@ test("a candidate keeps its identity as the session grows", () => {
   assert.notEqual(candidateKey(candidate), candidateKey({ ...candidate, recordIndex: 8 }));
   assert.deepEqual(unseen({ shown: [candidateKey(candidate)] }, [candidate]), []);
   assert.deepEqual(unseen({ shown: [] }, [candidate]), [candidate]);
+});
+
+test("the session hook wires a repository's commit hook without isy init", async () => {
+  const fresh = await newRepo("isy-hook-auto-");
+  assert.equal(await autoInstallGitHook(fresh), "installed");
+  assert.equal(await gitHookInstalled(fresh), true);
+  assert.equal(await autoInstallGitHook(fresh), "already-present");
+
+  // Created without templates: no .git/hooks, still a repository to wire.
+  const bare = await newRepo("isy-hook-auto-nodir-");
+  await rm(join(bare, ".git", "hooks"), { recursive: true, force: true });
+  assert.equal(await autoInstallGitHook(bare), "installed");
+
+  const plain = await mkdtemp(join(tmpdir(), "isy-hook-auto-plain-"));
+  assert.equal(await autoInstallGitHook(plain), "not-a-repository");
+});
+
+test("leaves a committed hooks directory to isy init", async () => {
+  const fresh = await newRepo("isy-hook-auto-shared-");
+  await mkdir(join(fresh, ".husky"), { recursive: true });
+  await run("git", ["config", "core.hooksPath", ".husky"], { cwd: fresh });
+
+  assert.equal(await autoInstallGitHook(fresh), "shared-hooks");
+  await assert.rejects(() => stat(join(fresh, ".husky", "post-commit")));
+
+  // Once the developer put it there on purpose, it counts as present.
+  await installGitHook(fresh);
+  assert.equal(await autoInstallGitHook(fresh), "already-present");
 });

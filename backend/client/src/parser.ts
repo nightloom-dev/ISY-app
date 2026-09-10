@@ -39,6 +39,8 @@ interface ParseState {
   skipped: SkipStats;
   thinkingBlocks: number;
   editToolUses: number;
+  shellWrote: boolean;
+  sawUnknownTool: boolean;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -60,6 +62,8 @@ function createState(): ParseState {
     skipped: { lines: 0, blank: 0, malformedJson: 0, notAnObject: 0, unknownTypes: {} },
     thinkingBlocks: 0,
     editToolUses: 0,
+    shellWrote: false,
+    sawUnknownTool: false,
   };
 }
 
@@ -243,6 +247,69 @@ export function commandSegments(command: string): string[] {
 const SHELL_READERS =
   /^\s*(?:sudo\s+)?(cat|head|tail|less|more|bat|nl|wc|sed|awk|rg|grep|egrep|fgrep|jq|yq|xxd|od|file|stat|diff|git\s+show|git\s+diff|git\s+log|git\s+blame)\b/;
 
+/**
+ * Tools known not to write a file. Anything outside these and the edit tools is
+ * a name some CLI invented — Kimi's `StrReplaceFile` next to its plain `Grep`,
+ * the next Codex harness — and the parser cannot say whether it wrote one.
+ */
+const OTHER_KNOWN_TOOLS = new Set([
+  // Claude Code
+  "Task", "Agent", "TodoWrite", "WebFetch", "WebSearch", "Skill", "AskUserQuestion",
+  "EnterPlanMode", "ExitPlanMode", "ToolSearch", "BashOutput", "KillShell", "KillBash",
+  "TaskOutput", "TaskStop", "Monitor", "LS", "NotebookRead", "SlashCommand",
+  "ListMcpResourcesTool", "ReadMcpResourceTool",
+  // Codex, kept under its own name by agents/codex-records.ts
+  "update_plan", "view_image", "web_search",
+]);
+
+function isKnownTool(name: string): boolean {
+  return (
+    EDIT_TOOLS.has(name) ||
+    LOOKUP_TOOLS.has(name) ||
+    name === "Bash" ||
+    name.startsWith("mcp__") ||
+    OTHER_KNOWN_TOOLS.has(name)
+  );
+}
+
+/** A redirect into a file: `> a.ts`, `>> log`, `2> out`. Not `2>&1`, not `/dev/null`. */
+const REDIRECT_WRITE = /(?:^|[^<>&\d])\d*>>?(?!&)\s*(?!\/dev\/|\/tmp\/)[^\s&|;<>]/;
+const TEE_WRITE = /\btee\s+(?:-a\s+)?(?!\/dev\/|\/tmp\/)[^\s&|;-]/;
+const FILE_MUTATORS =
+  /^\s*(?:sudo\s+)?(?:patch|truncate|mv|cp|git\s+(?:apply|mv|rm|restore|checkout\s+--))\b/;
+const IN_PLACE_EDITORS = /^\s*(?:sudo\s+)?(?:g?sed|perl)\b/;
+/** An interpreter fed a script on stdin: whatever the script writes, the command line cannot say. */
+const INTERPRETER_HEREDOC =
+  /(?:^|[\s;&|(])(?:python[0-9.]*|node|deno|bun|tsx|ruby|perl|php|bash|sh|zsh)\b[^\n]*<</;
+
+/**
+ * Whether a shell command could have changed a file in the repository.
+ *
+ * This answers only "did this session touch files at all", which is what the
+ * no-file-edits gate asks, and never "which file" — so it errs toward yes. A
+ * wrong yes costs one pass of stage 0 with no model call; a wrong no drops the
+ * whole session from its pull request, which is what happened to every agent
+ * that edits through the shell before this existed.
+ *
+ * ponytail: no paths. A heredoc into python writes where the script says, and
+ * the script is not read here. Parse the command properly and feed the
+ * detectors if a signal ever needs to name a file written this way.
+ * Plain `rm` is left out on purpose: it is mostly `rm -rf dist`, and `git rm`
+ * covers a tracked file.
+ */
+export function shellWrites(command: string): boolean {
+  const ran = withoutHeredocs(command);
+  if (INTERPRETER_HEREDOC.test(ran)) return true;
+
+  for (const segment of commandSegments(ran)) {
+    // What sits inside quotes is an argument, not an operator: `grep "->" a`.
+    const bare = segment.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
+    if (REDIRECT_WRITE.test(bare) || TEE_WRITE.test(bare) || FILE_MUTATORS.test(bare)) return true;
+    if (IN_PLACE_EDITORS.test(bare) && (IN_PLACE.test(bare) || /\bperl\s+-\w*i/.test(bare))) return true;
+  }
+  return false;
+}
+
 /** `sed -i` rewrites the file; whatever else it is, it is not a look at it. */
 const IN_PLACE = /(?:^|\s)(?:-i(?:\.\S+)?|--in-place)(?:\s|$)/;
 
@@ -313,7 +380,10 @@ function pushToolUse(
   if (LOOKUP_TOOLS.has(name)) pushLookup(state, use);
   if (name === "Bash" && typeof use.input.command === "string") {
     for (const path of shellReadPaths(use.input.command)) state.filesRead.add(path);
+    if (shellWrites(use.input.command)) state.shellWrote = true;
   }
+
+  if (!isKnownTool(name)) state.sawUnknownTool = true;
 }
 
 function pushBlocks(state: ParseState, record: TranscriptRecord, recordIndex: number): void {
@@ -454,6 +524,10 @@ function finish(state: ParseState): ParsedSession {
       assistantRecords,
       thinkingBlocks: state.thinkingBlocks,
       editToolUses: state.editToolUses,
+      // Not the same question as editToolUses > 0: a file written from the
+      // shell counts, and a tool this parser does not know is "cannot tell",
+      // which must not read as "edited nothing".
+      hasFileEdits: state.editToolUses > 0 || state.shellWrote || state.sawUnknownTool,
       sidechainRecords,
     },
     skipped: state.skipped,

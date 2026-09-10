@@ -111,9 +111,10 @@ test("a session that grows across commits replaces itself instead of piling up",
 
   const first = await post(payload(sessionId, 10, "2026-08-20T10:00:00Z"));
   assert.equal(first.statusCode, 201);
-  const firstPath = (
-    await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: sessionId } })
-  ).rawPath;
+  const firstRow = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: sessionId } });
+  const firstPath = firstRow.rawPath;
+  // What an analysis of the read-only prefix would have recorded.
+  await prisma.session.update({ where: { id: firstRow.id }, data: { hasFileEdits: false } });
 
   const second = await post(payload(sessionId, 40, "2026-08-20T11:00:00Z"));
   assert.equal(second.statusCode, 200);
@@ -123,6 +124,8 @@ test("a session that grows across commits replaces itself instead of piling up",
   const rows = await prisma.session.findMany({ where: { userId, claudeSessionId: sessionId } });
   assert.equal(rows.length, 1);
   assert.notEqual(rows[0]!.rawPath, firstPath);
+  // The grown version is judged afresh, or it could never match a pull request again.
+  assert.equal(rows[0]!.hasFileEdits, null);
 
   const exists = (path: string) => readFile(path).then(() => true, () => false);
   assert.equal(await exists(rows[0]!.rawPath), true);

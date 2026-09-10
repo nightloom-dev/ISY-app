@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { chmod, readFile, rm, writeFile } from "node:fs/promises";
-import { isAbsolute, resolve } from "node:path";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { isAbsolute, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -110,6 +110,45 @@ export async function installGitHook(cwd: string): Promise<GitHookOutcome> {
   await writeFile(path, next, "utf8");
   await chmod(path, 0o755);
   return "installed";
+}
+
+/**
+ * The hooks directory and the git directory, both absolute and both resolved by
+ * git, so a worktree or a symlinked checkout compares like for like.
+ */
+async function hookLocation(cwd: string): Promise<{ hooks: string; gitDir: string } | undefined> {
+  try {
+    const { stdout } = await run(
+      "git",
+      ["rev-parse", "--path-format=absolute", "--git-path", "hooks", "--git-common-dir"],
+      { cwd, timeout: GIT_TIMEOUT_MS, windowsHide: true },
+    );
+    const [hooks, gitDir] = stdout.split("\n").map((line) => line.trim());
+    return hooks && gitDir ? { hooks, gitDir } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What the SessionEnd hook runs in every repository a session happened in, so
+ * `isy init` is once per machine rather than once per repository. It writes
+ * only where nobody else will see it: a hooks directory inside the git
+ * directory. One that core.hooksPath points elsewhere — `.husky`, a team's
+ * `githooks/` — is usually committed, and writing there would hand the hook to
+ * every teammate. That one is left to `isy init`, run on purpose.
+ */
+export async function autoInstallGitHook(cwd: string): Promise<GitHookOutcome | "shared-hooks"> {
+  const location = await hookLocation(cwd);
+  if (!location) return "not-a-repository";
+  if (await gitHookInstalled(cwd)) return "already-present";
+
+  const inside = relative(location.gitDir, location.hooks);
+  if (inside.startsWith("..") || isAbsolute(inside)) return "shared-hooks";
+
+  // A repository created without templates has no hooks directory at all.
+  await mkdir(location.hooks, { recursive: true });
+  return installGitHook(cwd);
 }
 
 /**

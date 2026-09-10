@@ -5,6 +5,7 @@ import { DEFAULT_API_BASE_URL, buildTranscriptFields, uploadSession } from "../a
 import type { ApiOptions, UploadPayload } from "../api.js";
 import { readConfig, updateConfig } from "../config.js";
 import { collectGitMetadata } from "../git.js";
+import { autoInstallGitHook } from "../githook.js";
 import type { GitMetadata } from "../git.js";
 import type { IsyConfig, SessionFile } from "../types.js";
 import { logError, logLine } from "../log.js";
@@ -31,6 +32,8 @@ export interface UploadReport {
   skipped?: string;
   /** Set when the server expects a newer client than the one that ran. */
   updateNotice?: string;
+  /** What a SessionEnd run did about this repository's post-commit hook, when it did anything. */
+  gitHook?: "installed" | "shared-hooks";
 }
 
 export async function readHookInput(
@@ -274,6 +277,20 @@ export async function runUpload(
     return report;
   }
 
+  // Only on a session's own hook: that is a repository the developer works in,
+  // and `isy init` already asked them once whether isy may hook into it.
+  if (hook) {
+    try {
+      const outcome = await autoInstallGitHook(workingDir);
+      if (outcome === "installed" || outcome === "shared-hooks") {
+        report.gitHook = outcome;
+        logLine(`upload: post-commit hook ${outcome} in ${workingDir}`);
+      }
+    } catch (error) {
+      logError(`upload: post-commit hook not installed in ${workingDir}: ${String(error)}`);
+    }
+  }
+
   for (const target of targets) {
     // The budget covers the whole run, queue included: a directory holding a
     // dozen stale sessions must not turn one commit into a minute of network.
@@ -335,6 +352,10 @@ export function formatUploadAlert(report: UploadReport): string | undefined {
   if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
   if (report.queued > 0) parts.push("upload failed, queued for retry");
   if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
+  if (report.gitHook === "installed") parts.push("post-commit hook added to this repository");
+  if (report.gitHook === "shared-hooks") {
+    parts.push("no post-commit hook here: hooks live in a shared directory, run isy init to add it");
+  }
   if (report.updateNotice) parts.push(report.updateNotice);
 
   return parts.length > 0 ? `ISY: ${parts.join(" · ")}` : undefined;

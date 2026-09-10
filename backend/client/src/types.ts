@@ -108,6 +108,8 @@ export interface SessionMeta {
   assistantRecords: number;
   thinkingBlocks: number;
   editToolUses: number;
+  /** Touched a file by any means — see parser.ts:shellWrites. Gates analysis. */
+  hasFileEdits: boolean;
   sidechainRecords: number;
 }
 

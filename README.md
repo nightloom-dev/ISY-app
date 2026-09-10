@@ -112,7 +112,11 @@ Codex hooks pass `--agent codex` explicitly. Codex also asks you to approve a ne
 next run, and does not execute it before you do.
 
 Alongside the session hooks, `isy init` installs a git `post-commit` hook
-(`npx isy commit --hook || true`) that respects `core.hooksPath`.
+(`npx isy commit --hook || true`) that respects `core.hooksPath`. `isy init` is once per
+machine: every repository a session later happens in gets the same hook from the SessionEnd
+hook. The exception is a hooks directory outside `.git` (husky, a committed `githooks/`):
+writing there would hand the hook to every teammate, so the session alert asks you to run
+`isy init` in that repository instead.
 
 ## Repository layout
 

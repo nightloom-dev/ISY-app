@@ -177,7 +177,7 @@ async function load(
     }
     const session = parseLines(text.split("\n"));
     const stage0 = runStage0(session);
-    const hasFileEdits = session.meta.editToolUses > 0;
+    const hasFileEdits = session.meta.hasFileEdits;
 
     // A session that edited nothing is not part of this pull request's story:
     // the agent read, searched or answered a question, and the code under

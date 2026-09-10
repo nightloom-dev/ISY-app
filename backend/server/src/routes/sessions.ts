@@ -220,6 +220,9 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
         // The stored stage 0 output belongs to the version being replaced.
         candidates: Prisma.DbNull,
         candidateHash: null,
+        // So does "edited no files": a session that only read before one
+        // commit may edit before the next, and matching skips a stored false.
+        hasFileEdits: null,
       };
 
       // One row per session: a session that grows across several commits
