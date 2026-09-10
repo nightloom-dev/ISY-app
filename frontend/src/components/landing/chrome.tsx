@@ -269,11 +269,11 @@ export function Split({
 /**
  * ponytail: stub top bar — lockup, three nav links and one CTA; no scroll
  * state, no mobile menu, and the nav is hidden below `md` rather than folded
- * into one. Docs points at its route; Pricing and Contact do not exist yet and
- * stay `#` until they do.
+ * into one. Pricing and Docs point at their routes; Contact stays `#` until
+ * it has one.
  */
 const NAV = [
-  { label: "Pricing", href: "#" },
+  { label: "Pricing", href: "/pricing" },
   { label: "Docs", href: "/docs" },
   { label: "Contact", href: "#" },
 ] as const
@@ -336,5 +336,42 @@ export function TopBar({
         </nav>
       </div>
     </header>
+  )
+}
+
+/**
+ * The landing is drawn without one on purpose, so this is not on it: a page
+ * that is only three sections long needs somewhere to end, and the links are
+ * the nav's own array rather than a second copy that can drift from it.
+ */
+export function Footer() {
+  return (
+    <footer className="w-full border-t border-border-subtle bg-canvas">
+      <div className="mx-auto flex w-full flex-col items-start gap-l-stack px-l-gutter-sm py-8 md:flex-row md:items-center md:justify-between md:px-16">
+        <a
+          href="/"
+          className="text-l-lead font-semibold tracking-tight text-fg-strong transition-opacity duration-[var(--duration-base)] ease-out hover:opacity-[0.72] hover:duration-[var(--duration-fast)]"
+        >
+          ISY
+        </a>
+
+        <ul className="flex items-center gap-6">
+          {NAV.map(({ label, href }) => (
+            <li key={label}>
+              <a
+                href={href}
+                className="text-l-caption text-fg-muted transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:duration-[var(--duration-fast)]"
+              >
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
+
+        <p className="text-l-caption text-fg-muted tabular">
+          © {new Date().getFullYear()} ISY
+        </p>
+      </div>
+    </footer>
   )
 }
