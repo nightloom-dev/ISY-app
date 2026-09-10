@@ -1,0 +1,90 @@
+# Прод-контур ISY. Запускается только через deploy.sh, который передаёт
+# --env-file /opt/isy/.env — оттуда берутся и секреты контейнеров, и
+# подстановки ${...} в этом файле.
+#
+# Наружу торчит единственный порт — caddy. Postgres и backend видны только
+# внутри compose-сети: браузер ходит на фронт, а фронт проксирует /api,
+# /auth и /healthz на бэкенд через rewrites в next.config.ts.
+
+name: isy
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      # PG18 сменил PGDATA на /var/lib/postgresql/18/docker и объявил том на
+      # /var/lib/postgresql. Маунт на .../data (как было в 16) прошёл бы мимо
+      # данных: БД осела бы в writable-слое и исчезла при пересоздании.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    logging: *logging
+
+  backend:
+    image: ${BACKEND_IMAGE}
+    restart: unless-stopped
+    # Миграции накатывает сам контейнер: start = prisma migrate deploy && node dist/index.js
+    env_file:
+      - /opt/isy/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - isydata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    logging: *logging
+
+  frontend:
+    image: ${FRONTEND_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    logging: *logging
+
+volumes:
+  pgdata:
+  isydata:
+  caddydata:
+  caddyconfig:

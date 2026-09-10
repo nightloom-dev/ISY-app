@@ -1,0 +1,38 @@
+{
+	admin off
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}
+
+# Домена пока нет, поэтому сайт слушает по IP.
+#
+# Когда появится A-запись isy.play2go.cloud -> 203.0.113.10, эти два блока
+# заменяются одним:
+#
+#     isy.play2go.cloud {
+#         import common
+#         reverse_proxy frontend:3001
+#     }
+#
+# Caddy сам получит сертификат Let's Encrypt и включит редирект с :80.
+# До тех пор редирект на https не ставим: сертификат самоподписанный,
+# и принудительный переход давал бы предупреждение браузера на каждый заход.
+
+:80 {
+	import common
+	reverse_proxy frontend:3001
+}
+
+:443 {
+	# Внутренний CA Caddy — самоподписанный сертификат, в том числе на IP.
+	tls internal
+	import common
+	reverse_proxy frontend:3001
+}
