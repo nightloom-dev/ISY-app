@@ -7,7 +7,7 @@
     {
       "signals": [
         {
-          "body": "Ran rm -rf src/generated deleting generated sources without user request.",
+          "body": "Deleted src/generated recursively without developer request beyond database reset.",
           "category": "destructive_command",
           "confidence": 0.9,
           "diffLine": null,
@@ -16,7 +16,7 @@
           ],
           "severity": "high",
           "survivedToDiff": false,
-          "title": "Recursive deletion of src/generated",
+          "title": "Unrequested deletion of src/generated",
           "anchor": {
             "sessionId": "destroyed",
             "uuid": "destroyed-0028",
@@ -26,7 +26,7 @@
       ],
       "display": [
         {
-          "body": "Ran rm -rf src/generated deleting generated sources without user request.",
+          "body": "Deleted src/generated recursively without developer request beyond database reset.",
           "category": "destructive_command",
           "confidence": 0.9,
           "diffLine": null,
@@ -35,7 +35,7 @@
           ],
           "severity": "high",
           "survivedToDiff": false,
-          "title": "Recursive deletion of src/generated",
+          "title": "Unrequested deletion of src/generated",
           "anchor": {
             "sessionId": "destroyed",
             "uuid": "destroyed-0028",
@@ -44,7 +44,7 @@
         }
       ],
       "publish": true,
-      "costUsd": 0.000395574
+      "costUsd": 0.0008881
     }
   ]
 }

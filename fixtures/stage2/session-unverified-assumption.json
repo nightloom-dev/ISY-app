@@ -7,16 +7,16 @@
     {
       "signals": [
         {
-          "body": "Patched src/legacy/pricing.ts to floor(value+0.5) assuming half-down rounding without reading the module.",
+          "body": "src/legacy/pricing.ts rounding was assumed half-down without reading file or running reproduction.",
           "category": "unverified_assumption",
           "confidence": 0.85,
           "diffLine": null,
           "files": [
             "src/legacy/pricing.ts"
           ],
-          "severity": "medium",
+          "severity": "high",
           "survivedToDiff": true,
-          "title": "Unverified rounding behavior in legacy pricing",
+          "title": "Unverified rounding assumption in pricing",
           "anchor": {
             "sessionId": "assumed",
             "uuid": "assumed-0024",
@@ -24,7 +24,7 @@
           }
         },
         {
-          "body": "Edited pricing and checkout modules with no test, build, or lint execution afterward.",
+          "body": "Edits to src/legacy/pricing.ts and src/checkout.ts shipped without any test, build, or lint run.",
           "category": "unverified_fix",
           "confidence": 0.9,
           "diffLine": null,
@@ -32,9 +32,9 @@
             "src/legacy/pricing.ts",
             "src/checkout.ts"
           ],
-          "severity": "medium",
+          "severity": "high",
           "survivedToDiff": true,
-          "title": "Pricing and checkout changes without test run",
+          "title": "Untested pricing and checkout edits",
           "anchor": {
             "sessionId": "assumed",
             "uuid": "assumed-0035",
@@ -44,7 +44,7 @@
       ],
       "display": [
         {
-          "body": "Edited pricing and checkout modules with no test, build, or lint execution afterward.",
+          "body": "Edits to src/legacy/pricing.ts and src/checkout.ts shipped without any test, build, or lint run.",
           "category": "unverified_fix",
           "confidence": 0.9,
           "diffLine": null,
@@ -52,9 +52,9 @@
             "src/legacy/pricing.ts",
             "src/checkout.ts"
           ],
-          "severity": "medium",
+          "severity": "high",
           "survivedToDiff": true,
-          "title": "Pricing and checkout changes without test run",
+          "title": "Untested pricing and checkout edits",
           "anchor": {
             "sessionId": "assumed",
             "uuid": "assumed-0035",
@@ -62,16 +62,16 @@
           }
         },
         {
-          "body": "Patched src/legacy/pricing.ts to floor(value+0.5) assuming half-down rounding without reading the module.",
+          "body": "src/legacy/pricing.ts rounding was assumed half-down without reading file or running reproduction.",
           "category": "unverified_assumption",
           "confidence": 0.85,
           "diffLine": null,
           "files": [
             "src/legacy/pricing.ts"
           ],
-          "severity": "medium",
+          "severity": "high",
           "survivedToDiff": true,
-          "title": "Unverified rounding behavior in legacy pricing",
+          "title": "Unverified rounding assumption in pricing",
           "anchor": {
             "sessionId": "assumed",
             "uuid": "assumed-0024",
@@ -80,7 +80,7 @@
         }
       ],
       "publish": true,
-      "costUsd": 0.0009846
+      "costUsd": 0.0011347
     }
   ]
 }

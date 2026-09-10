@@ -46,14 +46,44 @@ const CONNECTION_LOST = new Set([
   "P1001",
   "P1002",
   "P1017",
+  // Postgres SQLSTATEs for a server that went away under a live query: shut
+  // down by an administrator, shut down by a crash, and not yet accepting
+  // connections again. The 08 family is the same event seen from the socket.
+  "57P01",
+  "57P02",
+  "57P03",
+  "08001",
+  "08003",
+  "08004",
+  "08006",
 ]);
 
 const FINISH_RETRIES = 3;
 const FINISH_RETRY_MS = 5_000;
 
+/**
+ * Prisma 7's driver adapter does not hand the driver's code out at the top
+ * level, which is what this used to read and why it never fired on the failure
+ * it was written for. A socket killed mid-query arrives as `P2039` with the
+ * real SQLSTATE buried in `meta.driverAdapterError.cause`, and the pool's own
+ * "Connection terminated unexpectedly" arrives as a bare Error with no code at
+ * all. Both are read here; the message is the last resort, because it is the
+ * only thing that shape carries.
+ */
 export function isConnectionLoss(cause: unknown): boolean {
-  const code = (cause as { code?: unknown } | null)?.code;
-  return typeof code === "string" && CONNECTION_LOST.has(code);
+  const error = cause as
+    | {
+        code?: unknown;
+        message?: unknown;
+        meta?: { driverAdapterError?: { cause?: { code?: unknown } } };
+      }
+    | null;
+
+  for (const code of [error?.code, error?.meta?.driverAdapterError?.cause?.code]) {
+    if (typeof code === "string" && CONNECTION_LOST.has(code)) return true;
+  }
+
+  return typeof error?.message === "string" && /connection terminated/i.test(error.message);
 }
 
 /**
