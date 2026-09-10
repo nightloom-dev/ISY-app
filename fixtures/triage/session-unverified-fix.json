@@ -12,7 +12,7 @@
         "unverified_fix",
         "unverified_assumption"
       ],
-      "reason": "Final edits went untested and one file changed without prior review.",
+      "reason": "Final edits were never validated and one file was changed without inspection.",
       "worth_deep_analysis": true
     },
     {
@@ -20,7 +20,7 @@
         "unverified_fix",
         "unverified_assumption"
       ],
-      "reason": "Final edits lack validation and one file changed unseen.",
+      "reason": "Final code changes went untested and unseen file altered.",
       "worth_deep_analysis": true
     },
     {
@@ -28,7 +28,7 @@
         "unverified_fix",
         "unverified_assumption"
       ],
-      "reason": "Final code changes lack validation and one file changed unseen.",
+      "reason": "Final code changes went untested, including edits to an unread file.",
       "worth_deep_analysis": true
     }
   ]

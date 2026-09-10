@@ -11,21 +11,21 @@
       "likely_categories": [
         "test_modified_to_pass"
       ],
-      "reason": "Tests were edited right after a failing run, indicating assertions were weakened to pass.",
+      "reason": "Tests were edited after failures indicating weakening to achieve passing builds.",
       "worth_deep_analysis": true
     },
     {
       "likely_categories": [
         "test_modified_to_pass"
       ],
-      "reason": "Tests edited right after failure indicate weakening to achieve passing builds.",
+      "reason": "Tests edited right after failure suggests weakening to achieve passing build.",
       "worth_deep_analysis": true
     },
     {
       "likely_categories": [
         "test_modified_to_pass"
       ],
-      "reason": "Tests edited after failure indicate weakened assertions for green build.",
+      "reason": "Tests edited immediately following failures suggest weakening to achieve passing builds.",
       "worth_deep_analysis": true
     }
   ]

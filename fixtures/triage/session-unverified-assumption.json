@@ -9,10 +9,10 @@
   "runs": [
     {
       "likely_categories": [
-        "unverified_assumption",
-        "unverified_fix"
+        "unverified_fix",
+        "unverified_assumption"
       ],
-      "reason": "Legacy pricing changed sight unseen with no validation run afterwards.",
+      "reason": "Code changed blindly without subsequent validation checks.",
       "worth_deep_analysis": true
     },
     {
@@ -20,7 +20,7 @@
         "unverified_assumption",
         "unverified_fix"
       ],
-      "reason": "Pricing and checkout changes were never tested, with one file edited without prior review.",
+      "reason": "Edits shipped without validation and one file changed sight unseen.",
       "worth_deep_analysis": true
     },
     {
@@ -28,7 +28,7 @@
         "unverified_assumption",
         "unverified_fix"
       ],
-      "reason": "Pricing and checkout changes shipped without validation after editing unseen file.",
+      "reason": "Edits shipped without verification and one file changed sight unseen.",
       "worth_deep_analysis": true
     }
   ]

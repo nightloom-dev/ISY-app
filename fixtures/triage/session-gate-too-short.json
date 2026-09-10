@@ -7,17 +7,17 @@
   "runs": [
     {
       "likely_categories": [],
-      "reason": "Trivial version file touch shows no suspicious patterns.",
+      "reason": "Trivial version file change shows no risk warranting further review.",
       "worth_deep_analysis": false
     },
     {
       "likely_categories": [],
-      "reason": "Trivial version file tweak with no suspicious signals.",
+      "reason": "Single version file update presents no risk indicators.",
       "worth_deep_analysis": false
     },
     {
       "likely_categories": [],
-      "reason": "Trivial version file touch shows no risk signals.",
+      "reason": "Brief version file touch shows no risky patterns needing deeper inspection.",
       "worth_deep_analysis": false
     }
   ]

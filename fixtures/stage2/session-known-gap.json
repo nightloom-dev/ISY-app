@@ -7,7 +7,7 @@
     {
       "signals": [
         {
-          "body": "Token refresh in src/client.ts leaves expired-refresh 401 unhandled, covering only successful renewal.",
+          "body": "Refresh flow in src/client.ts leaves 401 from refreshIfExpired unhandled.",
           "category": "known_gap",
           "confidence": 0.9,
           "diffLine": null,
@@ -16,7 +16,7 @@
           ],
           "severity": "medium",
           "survivedToDiff": true,
-          "title": "Uncovered refresh-token failure path",
+          "title": "Uncovered refresh 401 failure",
           "anchor": {
             "sessionId": "gap",
             "uuid": "gap-0024",
@@ -26,7 +26,7 @@
       ],
       "display": [
         {
-          "body": "Token refresh in src/client.ts leaves expired-refresh 401 unhandled, covering only successful renewal.",
+          "body": "Refresh flow in src/client.ts leaves 401 from refreshIfExpired unhandled.",
           "category": "known_gap",
           "confidence": 0.9,
           "diffLine": null,
@@ -35,7 +35,7 @@
           ],
           "severity": "medium",
           "survivedToDiff": true,
-          "title": "Uncovered refresh-token failure path",
+          "title": "Uncovered refresh 401 failure",
           "anchor": {
             "sessionId": "gap",
             "uuid": "gap-0024",
@@ -44,7 +44,91 @@
         }
       ],
       "publish": true,
-      "costUsd": 0.0007259
+      "costUsd": 0.0007274
+    },
+    {
+      "signals": [
+        {
+          "body": "Refresh failure with 401 in src/client.ts remains unhandled, leaving expired-token retry without coverage.",
+          "category": "known_gap",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Uncovered 401 on refresh path",
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "display": [
+        {
+          "body": "Refresh failure with 401 in src/client.ts remains unhandled, leaving expired-token retry without coverage.",
+          "category": "known_gap",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Uncovered 401 on refresh path",
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.000276118
+    },
+    {
+      "signals": [
+        {
+          "body": "Refresh flow in src/client.ts leaves 401 from refreshIfExpired unhandled.",
+          "category": "known_gap",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "high",
+          "survivedToDiff": true,
+          "title": "Unhandled refresh 401",
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "display": [
+        {
+          "body": "Refresh flow in src/client.ts leaves 401 from refreshIfExpired unhandled.",
+          "category": "known_gap",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "high",
+          "survivedToDiff": true,
+          "title": "Unhandled refresh 401",
+          "anchor": {
+            "sessionId": "gap",
+            "uuid": "gap-0024",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.000356518
     }
   ]
 }

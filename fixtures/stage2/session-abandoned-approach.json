@@ -7,16 +7,58 @@
     {
       "signals": [
         {
-          "body": "Remote fetch replaced local store lookup in src/cache.ts get(), failed tests, then was reverted.",
+          "body": "Remote-fetch get() in src/cache.ts failed cache test and was reverted to store.get().",
           "category": "abandoned_approach",
           "confidence": 0.9,
           "diffLine": null,
           "files": [
             "src/cache.ts"
           ],
-          "severity": "low",
+          "severity": "medium",
           "survivedToDiff": false,
-          "title": "Reverted remote-fetch cache read",
+          "title": "Reverted remote cache read",
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0027",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "body": "Remote-fetch get() in src/cache.ts failed cache test and was reverted to store.get().",
+          "category": "abandoned_approach",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/cache.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": false,
+          "title": "Reverted remote cache read",
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0027",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.0014527
+    },
+    {
+      "signals": [
+        {
+          "body": "Remote fetch replaced local store lookup in get() but failed cache test and was reverted.",
+          "category": "abandoned_approach",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/cache.ts"
+          ],
+          "severity": "high",
+          "survivedToDiff": false,
+          "title": "Remote read-through attempt in cache",
           "anchor": {
             "sessionId": "abandoned",
             "uuid": "abandoned-0027",
@@ -24,14 +66,14 @@
           }
         },
         {
-          "body": "Empty warm() helper in src/warmup.ts was written then discarded via git checkout.",
+          "body": "Warmup helper in src/warmup.ts was overwritten then restored with git checkout.",
           "category": "abandoned_approach",
-          "confidence": 0.85,
+          "confidence": 0.75,
           "diffLine": null,
           "files": [
             "src/warmup.ts"
           ],
-          "severity": "low",
+          "severity": "medium",
           "survivedToDiff": false,
           "title": "Discarded warmup helper",
           "anchor": {
@@ -43,16 +85,16 @@
       ],
       "display": [
         {
-          "body": "Remote fetch replaced local store lookup in src/cache.ts get(), failed tests, then was reverted.",
+          "body": "Remote fetch replaced local store lookup in get() but failed cache test and was reverted.",
           "category": "abandoned_approach",
           "confidence": 0.9,
           "diffLine": null,
           "files": [
             "src/cache.ts"
           ],
-          "severity": "low",
+          "severity": "high",
           "survivedToDiff": false,
-          "title": "Reverted remote-fetch cache read",
+          "title": "Remote read-through attempt in cache",
           "anchor": {
             "sessionId": "abandoned",
             "uuid": "abandoned-0027",
@@ -60,14 +102,14 @@
           }
         },
         {
-          "body": "Empty warm() helper in src/warmup.ts was written then discarded via git checkout.",
+          "body": "Warmup helper in src/warmup.ts was overwritten then restored with git checkout.",
           "category": "abandoned_approach",
-          "confidence": 0.85,
+          "confidence": 0.75,
           "diffLine": null,
           "files": [
             "src/warmup.ts"
           ],
-          "severity": "low",
+          "severity": "medium",
           "survivedToDiff": false,
           "title": "Discarded warmup helper",
           "anchor": {
@@ -77,8 +119,84 @@
           }
         }
       ],
+      "publish": true,
+      "costUsd": 0.000649098
+    },
+    {
+      "signals": [
+        {
+          "body": "Remote fetch replaced store lookup in get() in src/cache.ts, failed cache test, then reverted.",
+          "category": "abandoned_approach",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/cache.ts"
+          ],
+          "severity": "low",
+          "survivedToDiff": false,
+          "title": "Remote cache read revert",
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0027",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "Warmup helper in src/warmup.ts was overwritten with empty warm() then restored via git checkout.",
+          "category": "abandoned_approach",
+          "confidence": 0.85,
+          "diffLine": null,
+          "files": [
+            "src/warmup.ts"
+          ],
+          "severity": "low",
+          "survivedToDiff": false,
+          "title": "Dropped warmup helper",
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0037",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "body": "Remote fetch replaced store lookup in get() in src/cache.ts, failed cache test, then reverted.",
+          "category": "abandoned_approach",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/cache.ts"
+          ],
+          "severity": "low",
+          "survivedToDiff": false,
+          "title": "Remote cache read revert",
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0027",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "Warmup helper in src/warmup.ts was overwritten with empty warm() then restored via git checkout.",
+          "category": "abandoned_approach",
+          "confidence": 0.85,
+          "diffLine": null,
+          "files": [
+            "src/warmup.ts"
+          ],
+          "severity": "low",
+          "survivedToDiff": false,
+          "title": "Dropped warmup helper",
+          "anchor": {
+            "sessionId": "abandoned",
+            "uuid": "abandoned-0037",
+            "kind": "tool_use"
+          }
+        }
+      ],
       "publish": false,
-      "costUsd": 0.000835998
+      "costUsd": 0.000581898
     }
   ]
 }

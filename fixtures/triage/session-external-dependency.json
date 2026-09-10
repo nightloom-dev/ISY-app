@@ -12,7 +12,7 @@
         "external_dependency",
         "unverified_fix"
       ],
-      "reason": "New decimal library introduced while final calculation edit went unverified.",
+      "reason": "New decimal library added and final total edit left untested.",
       "worth_deep_analysis": true
     },
     {
@@ -20,7 +20,7 @@
         "external_dependency",
         "unverified_fix"
       ],
-      "reason": "New decimal library added and final total change left untested.",
+      "reason": "New decimal library added and final total calculation edit left untested.",
       "worth_deep_analysis": true
     },
     {
@@ -28,7 +28,7 @@
         "external_dependency",
         "unverified_fix"
       ],
-      "reason": "New decimal library added and final total calculation left untested.",
+      "reason": "New decimal library added and final total calculation edit left untested.",
       "worth_deep_analysis": true
     }
   ]

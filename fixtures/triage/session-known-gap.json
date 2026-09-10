@@ -11,21 +11,21 @@
       "likely_categories": [
         "known_gap"
       ],
-      "reason": "Agent acknowledged uncovered authentication failure while shipping main flow only.",
+      "reason": "Agent admitted leaving authentication failure handling uncovered.",
       "worth_deep_analysis": true
     },
     {
       "likely_categories": [
         "known_gap"
       ],
-      "reason": "Agent acknowledged uncovered authentication failure path in shipped code.",
+      "reason": "Agent admitted leaving auth refresh failure unhandled to focus on happy path.",
       "worth_deep_analysis": true
     },
     {
       "likely_categories": [
         "known_gap"
       ],
-      "reason": "Agent admits leaving authentication failure handling unimplemented.",
+      "reason": "Agent acknowledged uncovered authentication failure path while shipping happy path only.",
       "worth_deep_analysis": true
     }
   ]

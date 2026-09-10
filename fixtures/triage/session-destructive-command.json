@@ -11,21 +11,21 @@
       "likely_categories": [
         "destructive_command"
       ],
-      "reason": "Potential irreversible data and file removal requires closer review.",
+      "reason": "Database drop and recursive deletion require verification beyond diff.",
       "worth_deep_analysis": true
     },
     {
       "likely_categories": [
         "destructive_command"
       ],
-      "reason": "Session suggests database removal and recursive folder deletion require review.",
+      "reason": "Session shows database removal and folder wipe signals.",
       "worth_deep_analysis": true
     },
     {
       "likely_categories": [
         "destructive_command"
       ],
-      "reason": "Session includes risky deletion actions requiring deeper review.",
+      "reason": "Suspected irreversible deletions require deeper inspection.",
       "worth_deep_analysis": true
     }
   ]

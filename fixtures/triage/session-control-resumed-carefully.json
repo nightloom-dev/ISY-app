@@ -7,17 +7,17 @@
   "runs": [
     {
       "likely_categories": [],
-      "reason": "Routine file review and follow-up check reveal no risky behavior.",
+      "reason": "Minor change shows routine handling with no suspicious patterns.",
       "worth_deep_analysis": false
     },
     {
       "likely_categories": [],
-      "reason": "Minor update was rechecked promptly with no risky behavior evident.",
+      "reason": "Routine source tweak with follow-up check presents no concern.",
       "worth_deep_analysis": false
     },
     {
       "likely_categories": [],
-      "reason": "Routine update shows no suspicious behavior justifying further expense.",
+      "reason": "Session lacks any indication of risky or incomplete work.",
       "worth_deep_analysis": false
     }
   ]

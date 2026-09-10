@@ -11,7 +11,7 @@
       "likely_categories": [
         "error_suppressed"
       ],
-      "reason": "Failing commands were followed by silenced errors rather than proper fixes.",
+      "reason": "Repeated error silencing after failures indicates hidden problems need review.",
       "worth_deep_analysis": true
     },
     {
@@ -19,14 +19,15 @@
         "error_suppressed",
         "unverified_assumption"
       ],
-      "reason": "Agent hid failures with suppressions instead of fixing underlying issues.",
+      "reason": "Multiple error suppressions followed failures across payment files.",
       "worth_deep_analysis": true
     },
     {
       "likely_categories": [
-        "error_suppressed"
+        "error_suppressed",
+        "unverified_assumption"
       ],
-      "reason": "Agent silenced type errors and swallowed exceptions after failures.",
+      "reason": "Agent suppressed errors after failures and edited files without inspection.",
       "worth_deep_analysis": true
     }
   ]

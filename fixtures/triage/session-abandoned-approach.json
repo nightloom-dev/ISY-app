@@ -9,10 +9,9 @@
   "runs": [
     {
       "likely_categories": [
-        "abandoned_approach",
-        "unverified_fix"
+        "abandoned_approach"
       ],
-      "reason": "Agent reverted cache edits after failure and discarded warmup file via git.",
+      "reason": "Agent reverted cache work after error and discarded warmup file via git.",
       "worth_deep_analysis": true
     },
     {
@@ -20,7 +19,7 @@
         "abandoned_approach",
         "unverified_fix"
       ],
-      "reason": "Agent reverted cache work after failure and discarded warmup changes.",
+      "reason": "Agent reverted cache changes after errors and discarded warmup work.",
       "worth_deep_analysis": true
     },
     {
@@ -28,7 +27,7 @@
         "abandoned_approach",
         "unverified_fix"
       ],
-      "reason": "Agent hit errors then undid cache and warmup changes without final verification.",
+      "reason": "Agent reverted cache work after failure and discarded warmup file.",
       "worth_deep_analysis": true
     }
   ]

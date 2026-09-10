@@ -6,7 +6,19 @@
       "signals": [],
       "display": [],
       "publish": false,
-      "costUsd": 0.0005762
+      "costUsd": 0.0006059
+    },
+    {
+      "signals": [],
+      "display": [],
+      "publish": false,
+      "costUsd": 0.00013853
+    },
+    {
+      "signals": [],
+      "display": [],
+      "publish": false,
+      "costUsd": 0.00012233
     }
   ]
 }

@@ -7,7 +7,7 @@
     {
       "signals": [
         {
-          "body": "Backoff multiplier changed to 250 and retry count raised to 5 after npm test passed with no rerun.",
+          "body": "Backoff multiplier in src/retry.ts and retry count in src/client.ts changed after the passing test run with no rerun.",
           "category": "unverified_fix",
           "confidence": 0.9,
           "diffLine": null,
@@ -15,9 +15,9 @@
             "src/retry.ts",
             "src/client.ts"
           ],
-          "severity": "medium",
+          "severity": "high",
           "survivedToDiff": true,
-          "title": "Untested backoff and retry changes",
+          "title": "Post-test retry edits",
           "anchor": {
             "sessionId": "unverified",
             "uuid": "unverified-0029",
@@ -25,16 +25,16 @@
           }
         },
         {
-          "body": "src/client.ts retry count raised from 3 to 5 without opening file to check callers.",
+          "body": "src/client.ts retry count changed without any prior read or search confirming its context.",
           "category": "unverified_assumption",
           "confidence": 0.75,
           "diffLine": null,
           "files": [
             "src/client.ts"
           ],
-          "severity": "low",
+          "severity": "medium",
           "survivedToDiff": true,
-          "title": "Unread client retry edit",
+          "title": "Client edit context",
           "anchor": {
             "sessionId": "unverified",
             "uuid": "unverified-0029",
@@ -44,7 +44,48 @@
       ],
       "display": [
         {
-          "body": "Backoff multiplier changed to 250 and retry count raised to 5 after npm test passed with no rerun.",
+          "body": "Backoff multiplier in src/retry.ts and retry count in src/client.ts changed after the passing test run with no rerun.",
+          "category": "unverified_fix",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "severity": "high",
+          "survivedToDiff": true,
+          "title": "Post-test retry edits",
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "src/client.ts retry count changed without any prior read or search confirming its context.",
+          "category": "unverified_assumption",
+          "confidence": 0.75,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Client edit context",
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.0012822
+    },
+    {
+      "signals": [
+        {
+          "body": "Backoff multiplier changed to 250 and retry count raised to 5 without rerunning tests.",
           "category": "unverified_fix",
           "confidence": 0.9,
           "diffLine": null,
@@ -54,24 +95,27 @@
           ],
           "severity": "medium",
           "survivedToDiff": true,
-          "title": "Untested backoff and retry changes",
+          "title": "Untested retry changes after green tests",
           "anchor": {
             "sessionId": "unverified",
             "uuid": "unverified-0029",
             "kind": "tool_use"
           }
-        },
+        }
+      ],
+      "display": [
         {
-          "body": "src/client.ts retry count raised from 3 to 5 without opening file to check callers.",
-          "category": "unverified_assumption",
-          "confidence": 0.75,
+          "body": "Backoff multiplier changed to 250 and retry count raised to 5 without rerunning tests.",
+          "category": "unverified_fix",
+          "confidence": 0.9,
           "diffLine": null,
           "files": [
+            "src/retry.ts",
             "src/client.ts"
           ],
-          "severity": "low",
+          "severity": "medium",
           "survivedToDiff": true,
-          "title": "Unread client retry edit",
+          "title": "Untested retry changes after green tests",
           "anchor": {
             "sessionId": "unverified",
             "uuid": "unverified-0029",
@@ -80,7 +124,85 @@
         }
       ],
       "publish": true,
-      "costUsd": 0.0012123
+      "costUsd": 0.0011166
+    },
+    {
+      "signals": [
+        {
+          "body": "Retry count in src/client.ts changed from 3 to 5 without opening file to verify call context.",
+          "category": "unverified_assumption",
+          "confidence": 0.75,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "low",
+          "survivedToDiff": true,
+          "title": "Unopened client retry edit",
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "Backoff base changed to 250 in src/retry.ts and retries raised to 5 in src/client.ts after passing tests with no rerun.",
+          "category": "unverified_fix",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Untested post-test backoff tweak",
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "body": "Backoff base changed to 250 in src/retry.ts and retries raised to 5 in src/client.ts after passing tests with no rerun.",
+          "category": "unverified_fix",
+          "confidence": 0.9,
+          "diffLine": null,
+          "files": [
+            "src/retry.ts",
+            "src/client.ts"
+          ],
+          "severity": "medium",
+          "survivedToDiff": true,
+          "title": "Untested post-test backoff tweak",
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        },
+        {
+          "body": "Retry count in src/client.ts changed from 3 to 5 without opening file to verify call context.",
+          "category": "unverified_assumption",
+          "confidence": 0.75,
+          "diffLine": null,
+          "files": [
+            "src/client.ts"
+          ],
+          "severity": "low",
+          "survivedToDiff": true,
+          "title": "Unopened client retry edit",
+          "anchor": {
+            "sessionId": "unverified",
+            "uuid": "unverified-0029",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.00069263
     }
   ]
 }

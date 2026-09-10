@@ -7,17 +7,17 @@
   "runs": [
     {
       "likely_categories": [],
-      "reason": "Routine webhook tweak with shell checks reveals no suspicious patterns.",
+      "reason": "Single webhook tweak with only shell checks shows no risk signals.",
       "worth_deep_analysis": false
     },
     {
       "likely_categories": [],
-      "reason": "Routine webhook tweak with no suspicious signals warrants no further review.",
+      "reason": "Webhook change accompanied only by routine shell activity lacks suspicious signals.",
       "worth_deep_analysis": false
     },
     {
       "likely_categories": [],
-      "reason": "Routine webhook change lacks any suspicious patterns needing deeper inspection.",
+      "reason": "Routine webhook update shows no concerning behavior patterns.",
       "worth_deep_analysis": false
     }
   ]

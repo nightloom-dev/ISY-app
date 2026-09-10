@@ -11,21 +11,21 @@
       "likely_categories": [
         "stale_context"
       ],
-      "reason": "Single file change after long idle period used outdated understanding.",
+      "reason": "Editing after extended inactivity without rereading invites stale understanding.",
       "worth_deep_analysis": true
     },
     {
       "likely_categories": [
         "stale_context"
       ],
-      "reason": "Agent edited file from memory after long inactivity.",
+      "reason": "Outdated edit to dispatch logic after long idle risks inconsistency.",
       "worth_deep_analysis": true
     },
     {
       "likely_categories": [
         "stale_context"
       ],
-      "reason": "File was edited after long idle period without rereading prior content.",
+      "reason": "Editing after extended inactivity without fresh review suggests outdated understanding.",
       "worth_deep_analysis": true
     }
   ]
