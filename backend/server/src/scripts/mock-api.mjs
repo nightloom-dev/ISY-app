@@ -748,6 +748,35 @@ function reportFor(path) {
   return rest;
 }
 
+function parseWindowDays(window) {
+  switch (window) {
+    case "6h":
+      return 0.25;
+    case "24h":
+    case "1d":
+    case "day":
+      return 1;
+    case "2w":
+    case "14d":
+      return 14;
+    case "1m":
+    case "30d":
+    case "month":
+      return 30;
+    case "7d":
+    case "week":
+    default:
+      return 7;
+  }
+}
+
+function hotspotsFor(query) {
+  const days = parseWindowDays(query.get("window") || "week");
+  const since = new Date(Date.now() - days * DAY);
+  const filtered = rows.filter((r) => r.createdAt >= since);
+  return hotSpots(filtered);
+}
+
 createServer(async (request, response) => {
   const [path, search = ""] = request.url.split("?");
 
@@ -772,6 +801,7 @@ createServer(async (request, response) => {
     (path === "/api/v1/notes" && notesFor(new URLSearchParams(search))) ||
     (path === "/api/v1/settings" && { settings }) ||
     (path === "/api/v1/repo-config" && repoConfig(new URLSearchParams(search))) ||
+    (path === "/api/v1/hotspots" && hotspotsFor(new URLSearchParams(search))) ||
     routes[path];
   response.writeHead(body ? 200 : 404, { "content-type": "application/json" });
   response.end(JSON.stringify(body ?? { error: "not found" }));

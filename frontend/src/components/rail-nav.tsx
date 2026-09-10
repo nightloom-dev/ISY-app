@@ -3,35 +3,26 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { History, SlidersHorizontal, SquareDot } from "lucide-react"
+import {
+  CircleHelp,
+  History,
+  LayoutDashboard,
+  SlidersHorizontal,
+  SquareDot,
+} from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 export type WebhookState = "live" | "degraded" | "down" | "pending"
 
-const DOT_CLASS: Record<WebhookState, string> = {
-  live: "bg-ok",
-  degraded: "bg-friction animate-pulse-slow",
-  down: "bg-critical",
-  pending: "bg-fg-muted animate-pulse-slow",
-}
-
-const DOT_LABEL: Record<WebhookState, string> = {
-  live: "Webhook live",
-  degraded: "Webhook degraded",
-  down: "Webhook down",
-  pending: "Webhook pending",
+export interface RailNavProps {
+  webhook?: WebhookState
+  lastSyncLabel?: string
 }
 
 /** DESIGN_SYSTEM_PATCH §2 — the product has no top header; this rail is it. */
-export function RailNav({
-  webhook,
-  lastSyncLabel,
-}: {
-  webhook: WebhookState
-  lastSyncLabel: string
-}) {
+export function RailNav({}: RailNavProps = {}) {
   const pathname = usePathname()
   const [hash, setHash] = useState("")
 
@@ -42,8 +33,10 @@ export function RailNav({
     return () => window.removeEventListener("hashchange", read)
   }, [])
 
+  const dashboardActive = pathname === "/dashboard" && hash !== "#history"
   const historyActive = pathname === "/dashboard" && hash === "#history"
   const settingsActive = pathname === "/settings"
+  const supportActive = pathname === "/support"
 
   return (
     <nav
@@ -52,11 +45,44 @@ export function RailNav({
     >
       <Link
         href="/dashboard"
-        aria-label="ISY dashboard"
-        className="flex h-12 w-full items-center justify-center"
+        aria-label="ISY home"
+        className="flex h-12 w-full items-center justify-center transition-opacity hover:opacity-80"
       >
         <SquareDot className="size-5 text-fg-strong" aria-hidden />
       </Link>
+
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Link
+              href="/dashboard"
+              aria-label="Dashboard"
+              aria-current={dashboardActive ? "true" : undefined}
+              className="relative flex h-12 w-full items-center justify-center"
+            />
+          }
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "absolute inset-y-0 left-0 w-0.5 bg-fg-strong",
+              dashboardActive ? "block" : "hidden"
+            )}
+          />
+          <span
+            className={cn(
+              "flex size-8 items-center justify-center rounded-sm transition-[background-color,color] duration-fast ease-isy",
+              "hover:bg-hover active:bg-active",
+              dashboardActive
+                ? "text-fg-strong"
+                : "text-fg-muted hover:text-fg-strong"
+            )}
+          >
+            <LayoutDashboard className="size-4.5" aria-hidden />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="right">Dashboard</TooltipContent>
+      </Tooltip>
 
       <Tooltip>
         <TooltipTrigger
@@ -97,6 +123,39 @@ export function RailNav({
         <TooltipTrigger
           render={
             <Link
+              href="/support"
+              aria-label="Support"
+              aria-current={supportActive ? "true" : undefined}
+              className="relative flex h-12 w-full items-center justify-center"
+            />
+          }
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "absolute inset-y-0 left-0 w-0.5 bg-fg-strong",
+              supportActive ? "block" : "hidden"
+            )}
+          />
+          <span
+            className={cn(
+              "flex size-8 items-center justify-center rounded-sm transition-[background-color,color] duration-fast ease-isy",
+              "hover:bg-hover active:bg-active",
+              supportActive
+                ? "text-fg-strong"
+                : "text-fg-muted hover:text-fg-strong"
+            )}
+          >
+            <CircleHelp className="size-4.5" aria-hidden />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="right">Support</TooltipContent>
+      </Tooltip>
+
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Link
               href="/settings"
               aria-label="Settings"
               aria-current={settingsActive ? "true" : undefined}
@@ -122,27 +181,6 @@ export function RailNav({
           </span>
         </TooltipTrigger>
         <TooltipContent side="right">Settings</TooltipContent>
-      </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <span
-              tabIndex={0}
-              role="status"
-              aria-label={`${DOT_LABEL[webhook]}, last sync ${lastSyncLabel}`}
-              className="flex h-12 w-full items-center justify-center"
-            />
-          }
-        >
-          <span
-            aria-hidden
-            className={cn("size-1.5 rounded-full", DOT_CLASS[webhook])}
-          />
-        </TooltipTrigger>
-        <TooltipContent side="right">
-          {DOT_LABEL[webhook]} · last sync {lastSyncLabel}
-        </TooltipContent>
       </Tooltip>
     </nav>
   )

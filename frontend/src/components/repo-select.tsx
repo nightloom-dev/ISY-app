@@ -11,6 +11,7 @@ export interface RepoSelectProps {
   repos: Repo[]
   activeRepo: string | null
   onSelectRepo: (id: string | null) => void
+  allowAll?: boolean
 }
 
 const ALL = "All repositories"
@@ -23,6 +24,7 @@ export function RepoSelect({
   repos,
   activeRepo,
   onSelectRepo,
+  allowAll = true,
 }: RepoSelectProps) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -67,7 +69,7 @@ export function RepoSelect({
         )}
       >
         <span className="text-body text-fg-muted transition-[color] duration-fast ease-isy group-hover/select:text-fg">
-          {current?.name ?? ALL}
+          {current?.name ?? (allowAll ? ALL : (repos[0]?.name ?? ""))}
         </span>
         <ChevronDown aria-hidden className="size-3 shrink-0 text-fg-faint" />
       </button>
@@ -77,11 +79,13 @@ export function RepoSelect({
           role="listbox"
           className="absolute top-full right-0 z-[var(--z-popover)] mt-1 w-60 overflow-hidden rounded-md border border-border-default bg-panel shadow-float"
         >
-          <SelectRow
-            label={ALL}
-            selected={activeRepo === null}
-            onSelect={() => choose(null)}
-          />
+          {allowAll && (
+            <SelectRow
+              label={ALL}
+              selected={activeRepo === null}
+              onSelect={() => choose(null)}
+            />
+          )}
           {repos.map((repo) => (
             <SelectRow
               key={repo.id}

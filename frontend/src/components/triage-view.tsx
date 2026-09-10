@@ -3,7 +3,14 @@
 import { useMemo, useState } from "react"
 import Link from "next/link"
 
-import type { ActivePR, HotSpot, LogbookRow, PRSummary } from "@/lib/isy"
+import type {
+  ActivePR,
+  HotSpot,
+  HotSpotPeriod,
+  LogbookRow,
+  PRSummary,
+  UserTier,
+} from "@/lib/isy"
 import { HotSpots } from "@/components/hot-spots"
 import { Logbook } from "@/components/logbook"
 import { PageHeader } from "@/components/page-header"
@@ -29,6 +36,8 @@ export interface TriageViewProps {
   now: number
   /** First run: nothing has ever been analysed, so the archive is hidden. */
   firstRun?: boolean
+  tier?: UserTier
+  initialPeriod?: HotSpotPeriod
 }
 
 export function TriageView({
@@ -42,9 +51,47 @@ export function TriageView({
   switcherItems,
   now,
   firstRun = false,
+  tier = "free",
+  initialPeriod = "6h",
 }: TriageViewProps) {
   const [activeRepo, setActiveRepo] = useState<string | null>(null)
   const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [period, setPeriod] = useState<HotSpotPeriod>(initialPeriod)
+  const [fetchedSpots, setFetchedSpots] = useState<{
+    period: HotSpotPeriod
+    items: HotSpot[]
+    sessions: number
+  } | null>(null)
+  const [loadingSpots, setLoadingSpots] = useState(false)
+
+  const spots =
+    fetchedSpots && fetchedSpots.period === period ? fetchedSpots.items : hotSpots
+  const spotSessions =
+    fetchedSpots && fetchedSpots.period === period
+      ? fetchedSpots.sessions
+      : hotSpotSessions
+
+  const handleSelectPeriod = async (newPeriod: HotSpotPeriod) => {
+    if (newPeriod === period) return
+    setPeriod(newPeriod)
+    setLoadingSpots(true)
+    try {
+      const response = await fetch(`/api/v1/hotspots?window=${newPeriod}`)
+      if (response.ok) {
+        const data = (await response.json()) as {
+          items: HotSpot[]
+          sessions: number
+        }
+        setFetchedSpots({
+          period: newPeriod,
+          items: data.items,
+          sessions: data.sessions,
+        })
+      }
+    } finally {
+      setLoadingSpots(false)
+    }
+  }
   /**
    * Pages fetched past the one the server rendered. Kept apart from the prop so
    * the 30-second refresh can replace the first page without duplicating rows —
@@ -134,7 +181,14 @@ export function TriageView({
       </div>
 
       <aside className="sticky top-0 flex h-fit w-[var(--layout-aside)] shrink-0 flex-col gap-6 self-start border-l border-border-default bg-canvas px-5 py-6">
-        <HotSpots window="week" items={hotSpots} sessions={hotSpotSessions} />
+        <HotSpots
+          items={spots}
+          sessions={spotSessions}
+          tier={tier}
+          period={period}
+          onSelectPeriod={handleSelectPeriod}
+          loading={loadingSpots}
+        />
         <SystemStatus {...system} />
       </aside>
     </div>

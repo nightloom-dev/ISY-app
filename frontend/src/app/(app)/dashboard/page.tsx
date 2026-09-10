@@ -22,7 +22,7 @@ async function load() {
     api<{ prs: ActivePR[] }>("/api/v1/prs"),
     api<{ repos: Repo[] }>("/api/v1/repos"),
     api<{ rows: LogbookRow[]; total: number }>(`/api/v1/history?limit=${HISTORY_LIMIT}`),
-    api<{ items: HotSpot[]; sessions: number }>("/api/v1/hotspots?window=week"),
+    api<{ items: HotSpot[]; sessions: number }>("/api/v1/hotspots?window=6h"),
     api<SystemStatusData>("/api/v1/system"),
   ])
 }

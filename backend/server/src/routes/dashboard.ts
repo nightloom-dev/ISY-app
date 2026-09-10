@@ -7,6 +7,7 @@ import {
   archivedPrs,
   hotSpots,
   logbookRows,
+  parseWindowDays,
   prKey,
   repoList,
   terminalNotes,
@@ -319,9 +320,8 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       const repos = await userRepos(request.auth!.userId);
       if (repos.length === 0) return { items: [], sessions: 0 };
 
-      // `week` is the only window the design asks for; anything else means the
-      // same thing until a second one exists.
-      const since = new Date(Date.now() - HOT_SPOT_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+      const days = parseWindowDays(request.query.window);
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
       const rows = await prisma.analysis.findMany({
         where: { repoFullName: { in: repos }, createdAt: { gte: since } },
         orderBy: { createdAt: "desc" },

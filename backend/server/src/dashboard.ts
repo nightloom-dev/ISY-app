@@ -323,3 +323,25 @@ export function agentsSeen(sessions: readonly SessionRow[]): UiAgent[] {
   for (const session of sessions) if (session.agent) seen.add(uiAgent(session.agent));
   return [...seen];
 }
+
+export function parseWindowDays(window?: string, defaultDays = 7): number {
+  switch (window) {
+    case "6h":
+      return 0.25;
+    case "24h":
+    case "1d":
+    case "day":
+      return 1;
+    case "2w":
+    case "14d":
+      return 14;
+    case "1m":
+    case "30d":
+    case "month":
+      return 30;
+    case "7d":
+    case "week":
+    default:
+      return defaultDays;
+  }
+}

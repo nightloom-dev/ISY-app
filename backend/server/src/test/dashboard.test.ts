@@ -7,6 +7,7 @@ import {
   hotSpots,
   latestPerPr,
   logbookRows,
+  parseWindowDays,
   prKey,
   severityCounts,
   terminalNotes,
@@ -260,3 +261,20 @@ test("the two zones split a pull request by state, and neither shows it twice", 
   assert.equal(logged!.state, "merged");
   assert.equal(logged!.number, 43);
 });
+
+test("parseWindowDays maps period windows to day counts correctly", () => {
+  assert.equal(parseWindowDays("6h"), 0.25);
+  assert.equal(parseWindowDays("24h"), 1);
+  assert.equal(parseWindowDays("1d"), 1);
+  assert.equal(parseWindowDays("day"), 1);
+  assert.equal(parseWindowDays("2w"), 14);
+  assert.equal(parseWindowDays("14d"), 14);
+  assert.equal(parseWindowDays("1m"), 30);
+  assert.equal(parseWindowDays("30d"), 30);
+  assert.equal(parseWindowDays("month"), 30);
+  assert.equal(parseWindowDays("7d"), 7);
+  assert.equal(parseWindowDays("week"), 7);
+  assert.equal(parseWindowDays(undefined), 7);
+  assert.equal(parseWindowDays("unknown"), 7);
+});
+

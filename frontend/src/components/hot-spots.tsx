@@ -1,11 +1,26 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { ChevronDown, Lock } from "lucide-react"
+
 import { cn } from "@/lib/utils"
-import { SEVERITY_LABEL, type Severity } from "@/lib/isy"
+import {
+  HOT_SPOT_PERIODS,
+  SEVERITY_LABEL,
+  type HotSpotPeriod,
+  type Severity,
+  type UserTier,
+} from "@/lib/isy"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 export interface HotSpotsProps {
-  window: "week"
+  window?: HotSpotPeriod | "week"
   items: { path: string; failures: number; dominant: Severity }[]
   sessions: number
+  tier?: UserTier
+  period?: HotSpotPeriod
+  onSelectPeriod?: (period: HotSpotPeriod) => void
+  loading?: boolean
 }
 
 const BAR: Record<Severity, string> = {
@@ -25,8 +40,164 @@ const COUNT: Record<Severity, string> = {
 
 const MAX_ROWS = 6
 
+function periodSummary(period: HotSpotPeriod, sessions: number): string {
+  const sessionWord = sessions === 1 ? "session" : "sessions"
+  switch (period) {
+    case "6h":
+      return `Based on ${sessions} ${sessionWord} in the last 6 hours.`
+    case "24h":
+    case "1d":
+      return `Based on ${sessions} ${sessionWord} in the last 24 hours.`
+    case "2w":
+      return `Based on ${sessions} ${sessionWord} in the last 2 weeks.`
+    case "1m":
+      return `Based on ${sessions} ${sessionWord} in the last month.`
+    default:
+      return `Based on ${sessions} ${sessionWord} this week.`
+  }
+}
+
+interface PeriodSwitcherProps {
+  currentPeriod: HotSpotPeriod
+  tier: UserTier
+  onSelect: (period: HotSpotPeriod) => void
+  disabled?: boolean
+}
+
+function PeriodSwitcher({
+  currentPeriod,
+  tier,
+  onSelect,
+  disabled = false,
+}: PeriodSwitcherProps) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false)
+    }
+    window.addEventListener("pointerdown", onPointerDown)
+    window.addEventListener("keydown", onKey)
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown)
+      window.removeEventListener("keydown", onKey)
+    }
+  }, [open])
+
+  const activeOption =
+    HOT_SPOT_PERIODS.find((p) => p.id === currentPeriod) ?? HOT_SPOT_PERIODS[0]
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={cn(
+          "group/select flex h-6 cursor-pointer items-center gap-1.5 rounded-sm border border-border-subtle bg-panel/60 px-2 text-meta text-fg-muted",
+          "transition-[border-color,color,background-color] duration-fast ease-isy",
+          "hover:border-border-default hover:text-fg active:bg-active",
+          "disabled:cursor-not-allowed disabled:opacity-50"
+        )}
+      >
+        <span>{activeOption.label}</span>
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            "size-3 shrink-0 text-fg-faint transition-transform duration-fast ease-isy",
+            open && "rotate-180"
+          )}
+        />
+      </button>
+
+      {open && (
+        <ul
+          role="listbox"
+          className="absolute top-full right-0 z-[var(--z-popover)] mt-1 w-44 overflow-hidden rounded-md border border-border-default bg-panel p-1 shadow-float"
+        >
+          {HOT_SPOT_PERIODS.map((option) => {
+            const isSelected = option.id === currentPeriod
+            const isLocked = tier === "free" && option.proOnly
+
+            if (isLocked) {
+              return (
+                <li key={option.id} role="option" aria-selected={false}>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={<div tabIndex={0} role="button" aria-disabled="true" />}
+                      className="flex h-7 w-full cursor-not-allowed select-none items-center justify-between rounded-sm px-2 text-left text-meta text-fg-faint transition-[background-color] duration-fast ease-isy hover:bg-hover/40"
+                    >
+                      <span>{option.label}</span>
+                      <span className="flex items-center gap-1 font-mono text-[10px] text-fg-faint">
+                        <Lock aria-hidden className="size-2.5" />
+                        <span>PRO</span>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent side="left">
+                      Available on Pro plan. Upgrade to access extended history.
+                    </TooltipContent>
+                  </Tooltip>
+                </li>
+              )
+            }
+
+            return (
+              <li key={option.id} role="option" aria-selected={isSelected}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelect(option.id)
+                    setOpen(false)
+                  }}
+                  className={cn(
+                    "flex h-7 w-full cursor-pointer items-center justify-between rounded-sm px-2 text-left text-meta",
+                    "transition-[background-color,color] duration-fast ease-isy",
+                    isSelected
+                      ? "bg-selected text-fg font-medium"
+                      : "text-fg-muted hover:bg-hover hover:text-fg"
+                  )}
+                >
+                  <span>{option.label}</span>
+                  {isSelected && (
+                    <span className="text-[10px] text-fg-faint">✓</span>
+                  )}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 /** HOMEPAGE_SPEC §2.E — analytical, not navigational: the rows do not click. */
-export function HotSpots({ items, sessions }: HotSpotsProps) {
+export function HotSpots({
+  window: initialWindow = "6h",
+  items,
+  sessions,
+  tier = "free",
+  period,
+  onSelectPeriod,
+  loading = false,
+}: HotSpotsProps) {
+  const [internalPeriod, setInternalPeriod] = useState<HotSpotPeriod>(
+    period ?? (initialWindow === "week" ? "6h" : (initialWindow as HotSpotPeriod))
+  )
+
+  const activePeriod = period ?? internalPeriod
+  const handleSelectPeriod = (nextPeriod: HotSpotPeriod) => {
+    setInternalPeriod(nextPeriod)
+    onSelectPeriod?.(nextPeriod)
+  }
+
   const rows = items.slice(0, MAX_ROWS)
   const max = Math.max(1, ...rows.map((r) => r.failures))
 
@@ -34,7 +205,12 @@ export function HotSpots({ items, sessions }: HotSpotsProps) {
     <section className="flex flex-col gap-3">
       <header className="flex items-center justify-between">
         <h2 className="eyebrow text-fg-muted">Hot spots</h2>
-        <span className="text-meta text-fg-faint">7d</span>
+        <PeriodSwitcher
+          currentPeriod={activePeriod}
+          tier={tier}
+          onSelect={handleSelectPeriod}
+          disabled={loading}
+        />
       </header>
 
       {rows.length === 0 ? (
@@ -46,7 +222,12 @@ export function HotSpots({ items, sessions }: HotSpotsProps) {
         </div>
       ) : (
         <>
-          <div className="flex flex-col">
+          <div
+            className={cn(
+              "flex flex-col transition-opacity duration-fast",
+              loading && "opacity-50"
+            )}
+          >
             {rows.map((row) => (
               <Tooltip key={row.path}>
                 <TooltipTrigger
@@ -86,8 +267,7 @@ export function HotSpots({ items, sessions }: HotSpotsProps) {
           </div>
 
           <p className="text-meta text-fg-faint">
-            Based on {sessions} {sessions === 1 ? "session" : "sessions"} this
-            week.
+            {periodSummary(activePeriod, sessions)}
           </p>
         </>
       )}

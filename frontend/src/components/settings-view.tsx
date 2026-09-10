@@ -172,13 +172,10 @@ export function SettingsView({
               <RepoSelect
                 repos={repos}
                 activeRepo={activeRepo}
-                onSelectRepo={(id) =>
-                  router.push(
-                    id
-                      ? `/settings?repo=${encodeURIComponent(id)}`
-                      : "/settings"
-                  )
-                }
+                allowAll={false}
+                onSelectRepo={(id) => {
+                  if (id) router.push(`/settings?repo=${encodeURIComponent(id)}`)
+                }}
               />
             </div>
           </header>

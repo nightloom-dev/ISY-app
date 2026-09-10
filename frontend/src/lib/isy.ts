@@ -297,6 +297,22 @@ export type LogbookRow = {
 
 export type HotSpot = { path: string; failures: number; dominant: Severity }
 
+export type HotSpotPeriod = "6h" | "24h" | "1d" | "2w" | "1m"
+export type UserTier = "free" | "pro"
+
+export interface HotSpotPeriodOption {
+  id: HotSpotPeriod
+  label: string
+  proOnly?: boolean
+}
+
+export const HOT_SPOT_PERIODS: readonly HotSpotPeriodOption[] = [
+  { id: "6h", label: "6 hours", proOnly: false },
+  { id: "1d", label: "1 day", proOnly: true },
+  { id: "2w", label: "2 weeks", proOnly: true },
+  { id: "1m", label: "1 month", proOnly: true },
+] as const
+
 export type SystemStatusData = {
   webhook: "live" | "degraded" | "down"
   /** ISO, or null when no webhook has ever arrived. Formatted for display by the page. */
