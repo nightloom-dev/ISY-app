@@ -314,17 +314,34 @@ Those totals differ from the 2026-08-18 run above (49 files, 35 candidates)
 because three sessions have left `~/.claude/projects` since. The per-session
 comparison is what rules out drift; the totals alone would not.
 
-### Still unverified — needs one real Kimi session
+### Checked against real Kimi sessions — 2026-09-11
 
-The Kimi record schema is undocumented and this adapter was written to the
-documented message model plus tolerant fallbacks. A real capture must confirm:
+Nine sessions from Kimi Code 0.38 (`~/.kimi-code`, wire `protocol_version` 1.5), plus
+the hook runner in that build. 0.38 writes no `context.jsonl` at all, only
+`agents/main/wire.jsonl`, so every answer below is about the wire reader.
 
-1. Assistant tool-call shape (`tool_calls[].function.arguments` as a JSON string).
-2. The key reasoning is stored under — decides whether `known_gap` is reachable.
-3. That `wire.jsonl` really retains turns a `_checkpoint` rewind removed.
-4. Whether `md5(cwd)` uses the raw hook `cwd` or a canonicalized path.
-5. Whether `/dev/tty` from a `SessionEnd` hook prints cleanly or garbles the TUI.
-6. Whether Kimi's `session_id` satisfies the server's `^[A-Za-z0-9._-]{1,128}$`.
+1. Tool calls: `tool.call` events with `args` as an object, under Claude's own names
+   (`Write`, `Edit`, `Read`, `Bash`, `Glob`, `TodoList`) and `path` for the file. Confirmed.
+2. Reasoning: `content.part` with `type: "think"`, so `known_gap` is reachable. Confirmed.
+3. Rewind: still unseen. The corpus has `turn.cancel` and `plan_mode.*`, nothing that
+   marks a fork, so the `ponytail:` in `kimi-wire.ts` stands.
+4. `md5(cwd)`: moot, sessions are found by the `cwd` in `state.json`.
+5. `/dev/tty` from `SessionEnd`: still unverified.
+6. `session_id`: `session_<uuid>`, inside the server's pattern. Confirmed.
+
+Two things the adapter had wrong:
+
+- The hook payload is `hook_event_name`, `session_id`, `cwd`, `reason`, `session_title`:
+  no `client_type`, no `transcript_path`. Every Kimi `SessionEnd` was taken for Claude
+  Code's and uploaded the newest Claude session in that directory instead. Kimi is now
+  told by the shape of its session id, and its hook passes `--agent kimi`.
+- A failed tool call is `result.isError: true`, not `result.error`: 5 of 78 results in
+  the corpus, none of which `failedBefore` saw.
+
+`Read` returns the file with `N\t` line numbers and a `note` naming the lines it
+covers, so the accepted `abandoned-approach` difference above could be closed by
+stripping them. Not done: whether Kimi cuts long lines is unknown, and a cut line
+would read as a revert.
 
 ## Codex CLI corpus — 2026-08-20
 

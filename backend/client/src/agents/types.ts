@@ -4,9 +4,10 @@ export type AgentId = "claude" | "kimi" | "codex";
 
 /**
  * What a CLI hands us on stdin when it fires a hook. Claude Code and Codex CLI
- * both send `transcript_path` under the same field names; Kimi sends neither
- * and identifies itself with `client_type`. Because Codex's payload is
- * indistinguishable from Claude's, its hooks pass `--agent codex` explicitly.
+ * both send `transcript_path` under the same field names; Kimi sends no path,
+ * and only its older builds name themselves in `client_type` (see `detectAgent`).
+ * Because Codex's payload is indistinguishable from Claude's, its hooks pass
+ * `--agent codex` explicitly.
  */
 export interface HookInput {
   session_id?: string;

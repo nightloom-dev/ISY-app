@@ -159,7 +159,8 @@ export function wireToClaudeRecords(
     const id = asString(inner.toolCallId);
     if (!id) continue;
     const output = resultText(inner.result);
-    const failed = isObject(inner.result) && inner.result.error !== undefined;
+    // Kimi 0.38 flags a failed call with `isError`.
+    const failed = isObject(inner.result) && (inner.result.isError === true || inner.result.error !== undefined);
 
     emit({
       type: "user",
