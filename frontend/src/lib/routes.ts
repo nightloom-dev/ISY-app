@@ -12,3 +12,21 @@
  * so the session cookie is set for this origin rather than for the API's.
  */
 export const SIGN_IN_PATH = "/auth/github?web=1"
+
+/**
+ * The dashboard's whole state: which tab, which repository. Both live in the
+ * URL because both are applied by the server — the counts beside the tabs have
+ * to agree with the list under them, and the archive is paged, so a filter in
+ * `useState` would disagree with `total`. The 30-second `AutoRefresh` re-runs
+ * the server component, which would also reset that state.
+ */
+export function dashboardHref(params: {
+  view?: string
+  repo?: string | null
+}): string {
+  const query = new URLSearchParams()
+  if (params.view === "clean") query.set("view", "clean")
+  if (params.repo) query.set("repo", params.repo)
+  const suffix = query.toString()
+  return suffix ? `/dashboard?${suffix}` : "/dashboard"
+}

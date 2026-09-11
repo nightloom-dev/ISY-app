@@ -23,9 +23,16 @@ import {
   archivedPrs,
   hotSpots,
   logbookRows,
+  parseView,
+  parseWindowDays,
   prKey,
   repoList,
+  scopeTo,
+  splitBy,
   terminalNotes,
+  viewCounts,
+  viewOfPr,
+  viewOfRow,
 } from "../../dist/dashboard.js";
 
 const FIXTURES = new URL("../../../../fixtures/induced/", import.meta.url);
@@ -446,8 +453,11 @@ export function roundToCents(amount: number, strategy: "half-even" | "half-up" =
     title: "Rename the timeout constant",
     branch: "chore/rename-timeout",
     agent: "claude",
-    state: "merged",
-    days: 7.3,
+    // Open and silent: the one row the `clean` tab of the triage list has to
+    // show. Every other silent scenario is closed, so without it that tab is
+    // empty and only the archive half of the split is ever exercised.
+    state: "open",
+    days: 0.5,
     tokens: 12_400,
     signals: [],
   },
@@ -653,17 +663,23 @@ const states = new Map(
 const repos = [...new Set(SCENARIOS.map((s) => s.repo))];
 const reports = new Map(analyses.map((a) => [a.row.id, a.report]));
 
-const active = activePrs(rows, sessions, QUEUED, states);
-const archived = archivedPrs(rows, states);
+// Both lists are split by tab per request, exactly as `routes/dashboard.ts`
+// does it: the archive is paged, so filtering after the slice would leave
+// `total` counting rows the reader never sees. The repository filter narrows
+// the rows first, for the same reason — the counts beside the tabs have to
+// describe the list under them.
+const scopedRows = (query) => {
+  const scope = scopeTo(repos, query.get("repo") ?? undefined);
+  return rows.filter((row) => scope.includes(row.repoFullName));
+};
 
+// Unscoped, for the repository counters and the startup line.
+const activeSplit = splitBy(activePrs(rows, sessions, QUEUED, states), viewOfPr);
+const archivedSplit = splitBy(archivedPrs(rows, states), viewOfRow);
+
+/** The counter beside a repository counts the default tab, like the real route. */
 const routes = {
-  "/api/v1/prs": { prs: active },
-  "/api/v1/repos": { repos: repoList(repos, active) },
-  "/api/v1/history": {
-    rows: logbookRows(archived, sessions, states),
-    total: archived.length,
-  },
-  "/api/v1/hotspots": hotSpots(rows),
+  "/api/v1/repos": { repos: repoList(repos, activeSplit.work) },
   "/api/v1/system": {
     webhook: "live",
     lastSyncAt: ago(0.05).toISOString(),
@@ -748,26 +764,23 @@ function reportFor(path) {
   return rest;
 }
 
-function parseWindowDays(window) {
-  switch (window) {
-    case "6h":
-      return 0.25;
-    case "24h":
-    case "1d":
-    case "day":
-      return 1;
-    case "2w":
-    case "14d":
-      return 14;
-    case "1m":
-    case "30d":
-    case "month":
-      return 30;
-    case "7d":
-    case "week":
-    default:
-      return 7;
-  }
+function prsFor(query) {
+  const split = splitBy(activePrs(scopedRows(query), sessions, QUEUED, states), viewOfPr);
+  return { prs: split[parseView(query.get("view"))], counts: viewCounts(split) };
+}
+
+/** Paged like the real route: the tab is applied first, then the slice. */
+function historyFor(query) {
+  const split = splitBy(archivedPrs(scopedRows(query), states), viewOfRow);
+  const tab = split[parseView(query.get("view"))];
+  const offset = Number(query.get("offset")) || 0;
+  const limit = Number(query.get("limit")) || 20;
+  const page = tab.slice(offset, offset + limit);
+  return {
+    rows: logbookRows(page, sessions, states),
+    total: tab.length,
+    counts: viewCounts(split),
+  };
 }
 
 function hotspotsFor(query) {
@@ -796,17 +809,20 @@ createServer(async (request, response) => {
     return;
   }
 
+  const query = new URLSearchParams(search);
   const body =
     reportFor(path) ||
-    (path === "/api/v1/notes" && notesFor(new URLSearchParams(search))) ||
+    (path === "/api/v1/prs" && prsFor(query)) ||
+    (path === "/api/v1/history" && historyFor(query)) ||
+    (path === "/api/v1/notes" && notesFor(query)) ||
     (path === "/api/v1/settings" && { settings }) ||
-    (path === "/api/v1/repo-config" && repoConfig(new URLSearchParams(search))) ||
-    (path === "/api/v1/hotspots" && hotspotsFor(new URLSearchParams(search))) ||
+    (path === "/api/v1/repo-config" && repoConfig(query)) ||
+    (path === "/api/v1/hotspots" && hotspotsFor(query)) ||
     routes[path];
   response.writeHead(body ? 200 : 404, { "content-type": "application/json" });
   response.end(JSON.stringify(body ?? { error: "not found" }));
 }).listen(3000, () =>
   console.log(
-    `mock API on :3000 — ${active.length} open, ${archived.length} archived, reports: ${[...reports.keys()].join(", ")}`,
+    `mock API on :3000 — ${activeSplit.work.length} open (+${activeSplit.clean.length} clean), ${archivedSplit.work.length} archived (+${archivedSplit.clean.length} clean), reports: ${[...reports.keys()].join(", ")}`,
   ),
 );

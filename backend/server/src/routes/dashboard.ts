@@ -7,10 +7,16 @@ import {
   archivedPrs,
   hotSpots,
   logbookRows,
+  parseView,
   parseWindowDays,
   prKey,
   repoList,
+  scopeTo,
+  splitBy,
   terminalNotes,
+  viewCounts,
+  viewOfPr,
+  viewOfRow,
 } from "../dashboard.js";
 import type { AnalysisRow, PrStates, SessionRow } from "../dashboard.js";
 import { prisma } from "../db.js";
@@ -36,6 +42,18 @@ const ANALYSIS_FIELDS = {
   outcome: true,
   signals: true,
   createdAt: true,
+} as const;
+
+/**
+ * Both the triage list and the archive answer one tab at a time: `work` is the
+ * default and hides runs ISY was silent about, `clean` is the quiet half on its
+ * own. The split happens here rather than in the browser because the archive is
+ * paged — filtering a page after it was cut would leave `total` counting rows
+ * the reader never sees.
+ */
+const VIEW_QUERY = {
+  view: { type: "string", enum: ["work", "clean"] },
+  repo: { type: "string" },
 } as const;
 
 const HOT_SPOT_WINDOW_DAYS = 7;
@@ -136,16 +154,25 @@ async function installationFor(repoFullName: string): Promise<number | undefined
  * never uploaded a session for is not theirs to look at.
  */
 export async function registerDashboardRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/api/v1/prs", { onRequest: authenticate }, async (request) => {
-    const repos = await userRepos(request.auth!.userId);
-    const rows = await recentAnalyses(repos);
-    const [sessions, queued, states] = await Promise.all([
-      sessionsFor(rows),
-      queuedPrs(),
-      prStates(repos),
-    ]);
-    return { prs: activePrs(rows, sessions, queued, states) };
-  });
+  app.get<{ Querystring: { view?: string; repo?: string } }>(
+    "/api/v1/prs",
+    {
+      onRequest: authenticate,
+      schema: { querystring: { type: "object", properties: VIEW_QUERY } },
+    },
+    async (request) => {
+      const view = parseView(request.query.view);
+      const repos = scopeTo(await userRepos(request.auth!.userId), request.query.repo);
+      const rows = await recentAnalyses(repos);
+      const [sessions, queued, states] = await Promise.all([
+        sessionsFor(rows),
+        queuedPrs(),
+        prStates(repos),
+      ]);
+      const split = splitBy(activePrs(rows, sessions, queued, states), viewOfPr);
+      return { prs: split[view], counts: viewCounts(split) };
+    },
+  );
 
   /**
    * What `isy notes` prints in the terminal: the same findings as the sticky
@@ -275,10 +302,13 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       queuedPrs(),
       prStates(repos),
     ]);
-    return { repos: repoList(repos, activePrs(rows, sessions, queued, states)) };
+    // The counter beside a repository counts what the default tab shows: a
+    // number that includes hidden pull requests contradicts the list under it.
+    const split = splitBy(activePrs(rows, sessions, queued, states), viewOfPr);
+    return { repos: repoList(repos, split.work) };
   });
 
-  app.get<{ Querystring: { limit?: number; offset?: number } }>(
+  app.get<{ Querystring: { limit?: number; offset?: number; view?: string; repo?: string } }>(
     "/api/v1/history",
     {
       onRequest: authenticate,
@@ -288,27 +318,31 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
           properties: {
             limit: { type: "integer", minimum: 1, maximum: MAX_HISTORY_PAGE },
             offset: { type: "integer", minimum: 0 },
+            ...VIEW_QUERY,
           },
         },
       },
     },
     async (request) => {
-      const repos = await userRepos(request.auth!.userId);
-      if (repos.length === 0) return { rows: [], total: 0 };
+      const view = parseView(request.query.view);
+      const repos = scopeTo(await userRepos(request.auth!.userId), request.query.repo);
+      if (repos.length === 0) return { rows: [], total: 0, counts: { work: 0, clean: 0 } };
 
       const limit = request.query.limit ?? HISTORY_PAGE;
       const offset = request.query.offset ?? 0;
 
       // Paged here rather than by `skip`/`take`: the archive counts pull
-      // requests, and SQL would count runs (`archivedPrs`). Only the page's
-      // sessions are fetched — the rest are needed by nothing.
+      // requests, and SQL would count runs (`archivedPrs`). The tab is applied
+      // before the slice, so `total` and the offsets agree with what is shown.
+      // Only the page's sessions are fetched — the rest are needed by nothing.
       const [rows, states] = await Promise.all([recentAnalyses(repos), prStates(repos)]);
-      const archived = archivedPrs(rows, states);
-      const page = archived.slice(offset, offset + limit);
+      const split = splitBy(archivedPrs(rows, states), viewOfRow);
+      const page = split[view].slice(offset, offset + limit);
 
       return {
         rows: logbookRows(page, await sessionsFor(page), states),
-        total: archived.length,
+        total: split[view].length,
+        counts: viewCounts(split),
       };
     },
   );

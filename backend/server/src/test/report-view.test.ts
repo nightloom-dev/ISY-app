@@ -4,12 +4,14 @@ import { parseLines } from "isy/parser";
 import { maskTranscript } from "../mask.js";
 import type { ToolUse } from "isy/types";
 import {
+  CLEAN_CEILING,
   buildReportView,
   codeOfRead,
   diffOfEdit,
   feedNodes,
   frictionIndex,
   groupNodes,
+  isClean,
   transcriptMessages,
 } from "../report-view.js";
 import type { FeedNodeData } from "../report-view.js";
@@ -687,6 +689,16 @@ test("the worst signal picks the band, the count moves inside it", () => {
   assert.equal(score("high"), 8);
   assert.equal(score("high", "medium", "low"), 10);
   assert.equal(score("medium"), 5);
+});
+
+test("clean is the band below the lowest signal, not a hand-picked number", () => {
+  // The dashboard hides the quiet half by score, so the ceiling has to sit on
+  // the friction band's floor: assumptions stay clean, friction never does.
+  assert.equal(CLEAN_CEILING, 5);
+  assert.equal(isClean(1), true);
+  assert.equal(isClean(4), true);
+  assert.equal(isClean(CLEAN_CEILING), false);
+  assert.equal(isClean(10), false);
 });
 
 /** One edit tool call, with only the fields `diffOfEdit` reads. */

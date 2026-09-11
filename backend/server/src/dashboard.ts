@@ -1,6 +1,6 @@
 import { maskSignals } from "./mask.js";
 import { CATEGORY_LABELS, agentPromptText } from "./report.js";
-import { frictionScore } from "./report-view.js";
+import { frictionScore, isClean } from "./report-view.js";
 import { uiAgent, uiPrTitle, uiSeverity } from "./serialize.js";
 import type { UiAgent, UiSeverity } from "./serialize.js";
 import type { Signal } from "./stage2.js";
@@ -94,6 +94,65 @@ export function signalsOf(row: AnalysisRow): Signal[] {
   // The one door onto stored signals for every dashboard answer, so masking an
   // analysis written before the rule existed happens once, here (§11).
   return Array.isArray(row.signals) ? maskSignals(row.signals as unknown as Signal[]) : [];
+}
+
+function scoreOfSignals(signals: readonly Signal[]): number {
+  return frictionScore(signals.map((signal) => uiSeverity(signal.severity)));
+}
+
+/**
+ * The friction score of a stored run, without the sessions behind it. The
+ * archive filters on this before it pages (`routes/dashboard.ts`), and fetching
+ * a session per row only to drop the row would undo the one-query rule above.
+ */
+export function scoreOf(row: AnalysisRow): number {
+  return scoreOfSignals(signalsOf(row));
+}
+
+/**
+ * Which tab a pull request belongs to. `clean` is the quiet half — runs ISY had
+ * nothing to say about — and it is deliberately not the same test as
+ * `isClean(score)` alone: an analysis still in flight scores 1 because it has
+ * no signals *yet*, and hiding it would make a freshly opened pull request
+ * vanish for the length of a cascade.
+ */
+export type DashboardView = "work" | "clean";
+
+export function parseView(value: string | undefined): DashboardView {
+  return value === "clean" ? "clean" : "work";
+}
+
+export function viewOfPr(pr: ActivePR): DashboardView {
+  if (pr.status !== "ready" || pr.score === null) return "work";
+  return isClean(pr.score) ? "clean" : "work";
+}
+
+export function viewOfRow(row: AnalysisRow): DashboardView {
+  return isClean(scoreOf(row)) ? "clean" : "work";
+}
+
+/**
+ * The repository filter, applied on the server for the same reason the tab is:
+ * the counts beside the tabs have to agree with the list under them, and the
+ * archive is paged, so a filter in the browser would disagree with `total`.
+ *
+ * Narrows the user's scope, never widens it — a repository they never uploaded
+ * a session for is not a filter but a scope violation, and an unknown name
+ * leaves the scope as it was rather than emptying the screen.
+ */
+export function scopeTo(repos: string[], repo: string | undefined): string[] {
+  return repo && repos.includes(repo) ? [repo] : repos;
+}
+
+/** Both halves at once: the tab that is shown, and the count on the other tab. */
+export function splitBy<T>(items: readonly T[], viewOf: (item: T) => DashboardView): Record<DashboardView, T[]> {
+  const split: Record<DashboardView, T[]> = { work: [], clean: [] };
+  for (const item of items) split[viewOf(item)].push(item);
+  return split;
+}
+
+export function viewCounts(split: Record<DashboardView, readonly unknown[]>): Record<DashboardView, number> {
+  return { work: split.work.length, clean: split.clean.length };
 }
 
 /**
@@ -192,7 +251,7 @@ export function activePrs(
       return {
         id: row.id,
         // A run with no signals is not a missing score: it is a clean one.
-        score: frictionScore(signals.map((signal) => uiSeverity(signal.severity))),
+        score: scoreOfSignals(signals),
         status: statusOf(row, queued),
         agent: uiAgent(agent),
         repo: row.repoFullName,
@@ -253,7 +312,7 @@ export function logbookRows(
         number: row.prNumber,
         title: titleOf(row),
         state: stateOf(row, states),
-        score: frictionScore(signals.map((signal) => uiSeverity(signal.severity))),
+        score: scoreOfSignals(signals),
         durationSec: durationSecOf(row, sessions),
         insightCount: signals.length,
         href: href(row),

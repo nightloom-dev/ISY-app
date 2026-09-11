@@ -7,10 +7,17 @@ import {
   hotSpots,
   latestPerPr,
   logbookRows,
+  parseView,
   parseWindowDays,
   prKey,
+  scopeTo,
+  scoreOf,
   severityCounts,
+  splitBy,
   terminalNotes,
+  viewCounts,
+  viewOfPr,
+  viewOfRow,
 } from "../dashboard.js";
 import type { AnalysisRow, SessionRow } from "../dashboard.js";
 import type { PrState } from "../webhooks.js";
@@ -260,6 +267,69 @@ test("the two zones split a pull request by state, and neither shows it twice", 
   const [logged] = logbookRows(archived, new Map(), states);
   assert.equal(logged!.state, "merged");
   assert.equal(logged!.number, 43);
+});
+
+test("a quiet run is scored without touching the sessions behind it", () => {
+  assert.equal(scoreOf(analysis({ signals: [] })), 1);
+  assert.equal(scoreOf(analysis({ signals: [signal("low")] })), 3);
+  // Not an array, which is what a row written before signals existed holds.
+  assert.equal(scoreOf(analysis({ signals: null })), 1);
+});
+
+test("the tabs split a pull request by whether ISY had anything to say", () => {
+  const rows = [
+    analysis({ id: "loud", signals: [signal("high")] }),
+    analysis({ id: "quiet", prNumber: 43, signals: [] }),
+    analysis({ id: "mild", prNumber: 44, signals: [signal("low")] }),
+    analysis({ id: "rough", prNumber: 45, signals: [signal("medium")] }),
+  ];
+
+  const split = splitBy(
+    activePrs(rows, new Map(), new Set(), new Map()),
+    viewOfPr,
+  );
+  assert.deepEqual(split.work.map((pr) => pr.id), ["loud", "rough"]);
+  assert.deepEqual(split.clean.map((pr) => pr.id), ["quiet", "mild"]);
+  assert.deepEqual(viewCounts(split), { work: 2, clean: 2 });
+
+  // The same rule over stored rows, which is what the archive pages on.
+  assert.equal(viewOfRow(rows[0]!), "work");
+  assert.equal(viewOfRow(rows[1]!), "clean");
+  // An assumption is a note, not a finding: it leaves the pull request clean,
+  // the same green the card prints. Friction is where attention starts.
+  assert.equal(viewOfRow(rows[2]!), "clean");
+  assert.equal(viewOfRow(rows[3]!), "work");
+});
+
+test("an analysis still in flight is never filed as clean", () => {
+  // It scores 1 because it has no signals *yet*: filing it under `clean` would
+  // make a freshly opened pull request vanish for the length of the cascade.
+  const rows = [
+    analysis({ id: "first", signals: [], outcome: "queued" }),
+    analysis({ id: "again", prNumber: 43, signals: [], outcome: "published" }),
+  ];
+  const queued = new Set([prKey("acme/api", 42), prKey("acme/api", 43)]);
+
+  const split = splitBy(activePrs(rows, new Map(), queued, new Map()), viewOfPr);
+  assert.deepEqual(split.work.map((pr) => pr.status), ["pending", "reanalyzing"]);
+  assert.deepEqual(split.clean, []);
+});
+
+test("the repository filter narrows the user's scope and never widens it", () => {
+  const mine = ["acme/api", "acme/web"];
+  assert.deepEqual(scopeTo(mine, "acme/web"), ["acme/web"]);
+  assert.deepEqual(scopeTo(mine, undefined), mine);
+  // A name from the URL is not a grant: someone else's repository leaves the
+  // scope as it was rather than reading it.
+  assert.deepEqual(scopeTo(mine, "evil/secrets"), mine);
+});
+
+test("the default tab is the one with the findings", () => {
+  assert.equal(parseView(undefined), "work");
+  assert.equal(parseView("work"), "work");
+  assert.equal(parseView("clean"), "clean");
+  // Nothing else is a tab, and a typo must not empty the screen.
+  assert.equal(parseView("quiet"), "work");
 });
 
 test("parseWindowDays maps period windows to day counts correctly", () => {

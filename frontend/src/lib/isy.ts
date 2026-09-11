@@ -295,6 +295,20 @@ export type LogbookRow = {
   href: string
 }
 
+/**
+ * Which half of the screen is being read. `work` hides pull requests ISY was
+ * silent about; `clean` is that quiet half on its own. The server answers one
+ * tab at a time and always carries both counts, so the tab strip can name the
+ * other one without a second request.
+ */
+export type DashboardView = "work" | "clean"
+
+export type ViewCounts = Record<DashboardView, number>
+
+export function parseView(value: string | undefined): DashboardView {
+  return value === "clean" ? "clean" : "work"
+}
+
 export type HotSpot = { path: string; failures: number; dominant: Severity }
 
 export type HotSpotPeriod = "6h" | "24h" | "1d" | "2w" | "1m"

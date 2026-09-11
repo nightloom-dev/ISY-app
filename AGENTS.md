@@ -216,6 +216,20 @@ ISY молчит: ни комментария, ни заглушки.
   `friction` / `assumption`. Маппинг живёт в одном месте — `serialize.ts:uiSeverity`,
   туда же `uiAgent` (`claude` → `claude-code`). Внутри пайплайна остаются бэкендовые
   значения: гейт и промпты про фронтовые не знают.
+- **Дашборд по умолчанию показывает не всё.** Вкладка `work` (дефолт) скрывает PR,
+  по которым ISY не нашла ничего выше `assumption`, вкладка `clean` показывает
+  только их; порог — один, `report-view.ts:isClean` (`CLEAN_CEILING = 5`, то есть
+  полоса ниже `friction`, тот же зелёный, что печатает карточка через
+  `lib/isy.ts:thresholdOf`).
+  Режет сервер, а не браузер: архив листается страницами, и фильтр после среза
+  разошёлся бы с `total`. По той же причине на сервере режется и выбор репозитория
+  (`dashboard.ts:scopeTo`, `?repo=`): счётчики у вкладок считаются по тому, что он
+  оставил, иначе цифра спорила бы со списком под ней. Имя из URL только сужает
+  `userRepos` — чужой репозиторий оставляет скоуп как был. Оба фильтра живут в URL
+  (`lib/routes.ts:dashboardHref`), потому что
+  `AutoRefresh` перезапускает серверный компонент каждые 30 секунд. Незакончённый
+  анализ в `clean` не попадает никогда (`dashboard.ts:viewOfPr`): у него нет сигналов
+  ещё, а не по результату.
 - **Friction score считается из сигналов и только из них** (`report-view.ts:frictionScore`):
   худший сигнал выбирает полосу (CLEAN 1–4 / FRICTION 5–7 / CRITICAL 8–10), количество
   двигает внутри неё. Объём правок в скор не входит намеренно — иначе список PR не смог бы
@@ -244,11 +258,11 @@ POST /webhooks/github
 GET  /r/:analysisId          302 на <PUBLIC_WEB_URL>/pr/:analysisId
 GET  /api/v1/reports/:id     публичный: доступ по неугадываемой ссылке (§9)
 GET  /api/v1/reports/:id/transcript  он же, фронт греет его на первом наведении
-GET  /api/v1/prs             ↓ дальше — только с сессией, скоуп по userRepos
+GET  /api/v1/prs            ?view=work|clean&repo — вкладка (дефолт work) и фильтр по репозиторию; дальше всё только с сессией, скоуп по userRepos
 GET  /api/v1/notes           ?repo&branch|pr — заметки с промптами для `isy notes`
 GET  /api/v1/repos
 GET  /api/v1/repo-config    ?repo — .isy.yml ветки по умолчанию и результат narrow
-GET  /api/v1/history         ?limit&offset
+GET  /api/v1/history         ?limit&offset&view=work|clean&repo
 GET  /api/v1/hotspots        ?window=week
 GET  /api/v1/system
 ```

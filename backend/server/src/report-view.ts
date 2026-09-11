@@ -866,6 +866,21 @@ const BAND: Record<UiSeverity, { floor: number; ceiling: number }> = {
   assumption: { floor: 3, ceiling: 4 },
 };
 
+/**
+ * The ceiling of the CLEAN band: the floor of `friction`, so a run is clean
+ * while nothing above an assumption came back. Assumptions are notes, not
+ * findings, and the card already prints them green (`thresholdOf`, front end) —
+ * a lower ceiling put those pull requests under the flagged tab wearing a
+ * CLEAN band. Named rather than spelled at the call sites: §12 recalibrates the
+ * bands one day, and "the dashboard hides quiet pull requests" has to survive it.
+ */
+export const CLEAN_CEILING = 5;
+
+/** A run worth nobody's attention: no friction, no critical.*/
+export function isClean(score: number): boolean {
+  return score < CLEAN_CEILING;
+}
+
 export function frictionScore(severities: readonly UiSeverity[]): number {
   if (severities.length === 0) return 1;
   const worst = severities.includes("critical")

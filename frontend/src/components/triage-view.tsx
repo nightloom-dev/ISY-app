@@ -2,14 +2,17 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 
 import type {
   ActivePR,
+  DashboardView,
   HotSpot,
   HotSpotPeriod,
   LogbookRow,
   PRSummary,
   UserTier,
+  ViewCounts,
 } from "@/lib/isy"
 import { HotSpots } from "@/components/hot-spots"
 import { Logbook } from "@/components/logbook"
@@ -18,6 +21,8 @@ import { PRSwitcher } from "@/components/pr-switcher"
 import type { Repo } from "@/components/repo-select"
 import { SectionLabel } from "@/components/section-label"
 import { SystemStatus, type SystemStatusProps } from "@/components/system-status"
+import { dashboardHref } from "@/lib/routes"
+import { ViewTabs } from "@/components/view-tabs"
 import { WidePRCard } from "@/components/wide-pr-card"
 
 /** What one "Load more" pulls from the archive. */
@@ -33,6 +38,13 @@ export interface TriageViewProps {
   hotSpotSessions: number
   system: SystemStatusProps
   switcherItems: PRSummary[]
+  /** Which tab the page was rendered for; the server already filtered to it. */
+  view: DashboardView
+  /** Which repository the page was rendered for, `null` for all of them. */
+  activeRepo: string | null
+  /** What each tab holds among open pull requests. The archive is not counted:
+      the strip stands over the open work, and the tab it switches. */
+  activeCounts: ViewCounts
   now: number
   /** First run: nothing has ever been analysed, so the archive is hidden. */
   firstRun?: boolean
@@ -49,12 +61,15 @@ export function TriageView({
   hotSpotSessions,
   system,
   switcherItems,
+  view,
+  activeRepo,
+  activeCounts,
   now,
   firstRun = false,
   tier = "free",
   initialPeriod = "6h",
 }: TriageViewProps) {
-  const [activeRepo, setActiveRepo] = useState<string | null>(null)
+  const router = useRouter()
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [period, setPeriod] = useState<HotSpotPeriod>(initialPeriod)
   const [fetchedSpots, setFetchedSpots] = useState<{
@@ -105,27 +120,15 @@ export function TriageView({
     return [...logbook, ...extra.filter((row) => !seen.has(row.id))]
   }, [logbook, extra])
 
-  const cards = useMemo(
-    () => (activeRepo ? active.filter((pr) => pr.repo === activeRepo) : active),
-    [active, activeRepo]
-  )
-  const rows = useMemo(
-    () => (activeRepo ? loaded.filter((row) => row.repo === activeRepo) : loaded),
-    [loaded, activeRepo]
-  )
-
-  // The server's total counts every repository. With a filter on, the only
-  // honest count is what the filter left, or the header reads "347 closed" over
-  // three rows.
-  const total = activeRepo ? rows.length : logbookTotal
   const canLoadMore = loaded.length < logbookTotal
 
   const loadMore = async () => {
     if (loading || !canLoadMore) return
     setLoading(true)
     try {
+      const scope = activeRepo ? `&repo=${encodeURIComponent(activeRepo)}` : ""
       const response = await fetch(
-        `/api/v1/history?limit=${HISTORY_PAGE}&offset=${loaded.length}`
+        `/api/v1/history?limit=${HISTORY_PAGE}&offset=${loaded.length}&view=${view}${scope}`
       )
       if (!response.ok) return
       const page = (await response.json()) as { rows: LogbookRow[] }
@@ -143,7 +146,18 @@ export function TriageView({
             <PageHeader
               repos={repos}
               activeRepo={activeRepo}
-              onSelectRepo={setActiveRepo}
+              onSelectRepo={(repo) => router.push(dashboardHref({ view, repo }))}
+              // Above both zones: the tab decides what `Active` and `History`
+              // are lists of, so it cannot sit inside either one.
+              tabs={
+                firstRun ? null : (
+                  <ViewTabs
+                    view={view}
+                    counts={activeCounts}
+                    repo={activeRepo}
+                  />
+                )
+              }
             />
             <PRSwitcher
               items={switcherItems}
@@ -154,12 +168,16 @@ export function TriageView({
           </div>
 
           <section className="flex flex-col gap-3">
-            <SectionLabel label="Active" count={cards.length} />
-            {cards.length === 0 ? (
-              <EmptyActive firstRun={firstRun} />
+            {active.length === 0 ? (
+              <EmptyActive
+                firstRun={firstRun}
+                view={view}
+                repo={activeRepo}
+                clean={activeCounts.clean}
+              />
             ) : (
               <div className="flex flex-col gap-3">
-                {cards.map((pr) => (
+                {active.map((pr) => (
                   <WidePRCard key={pr.id} {...pr} now={now} />
                 ))}
               </div>
@@ -168,10 +186,10 @@ export function TriageView({
 
           {!firstRun && (
             <section id="history" className="flex flex-col gap-3">
-              <SectionLabel label="History" count={`${total} closed`} rule />
+              <SectionLabel label="History" count={`${logbookTotal} closed`} rule />
               <Logbook
-                rows={rows}
-                total={total}
+                rows={loaded}
+                total={logbookTotal}
                 canLoadMore={canLoadMore}
                 onLoadMore={loadMore}
               />
@@ -199,12 +217,47 @@ export function TriageView({
  * HOMEPAGE_SPEC §3. The headline is the product's own position rather than a
  * count: silence on a clean pull request is the answer, not a missing one, so
  * an empty board should not read as something having failed to load. What
- * differs between a fresh account and a quiet one is only what to do next.
+ * differs between a fresh account and a quiet one is only what to do next — and
+ * now that the board is one tab of two, what the other tab is holding.
  */
-function EmptyActive({ firstRun }: { firstRun: boolean }) {
+function EmptyActive({
+  firstRun,
+  view,
+  repo,
+  clean,
+}: {
+  firstRun: boolean
+  view: DashboardView
+  repo: string | null
+  clean: number
+}) {
+  // The point of the split: an empty flagged tab is a result, not a broken
+  // screen, and the reader should be able to see what it is hiding.
+  if (view === "work" && clean > 0) {
+    return (
+      <div className="flex flex-col items-center gap-2 rounded-md border border-border-subtle px-8 py-6 text-center">
+        <p className="text-body text-fg">Nothing interesting here for now</p>
+        <p className="text-meta text-fg-muted">
+          {clean} {clean === 1 ? "pull request" : "pull requests"} came back
+          clean ·{" "}
+          <Link
+            href={dashboardHref({ view: "clean", repo })}
+            className="text-fg underline"
+          >
+            View clean
+          </Link>
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col items-center gap-2 rounded-md border border-border-subtle px-8 py-6 text-center">
-      <p className="text-body text-fg">Nothing interesting here for now</p>
+      <p className="text-body text-fg">
+        {view === "clean"
+          ? "No clean pull requests"
+          : "Nothing interesting here for now"}
+      </p>
       {firstRun ? (
         <p className="text-meta text-fg-muted">
           <Link href="/settings" className="text-fg underline">
