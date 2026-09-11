@@ -27,4 +27,17 @@ test("safeReturnTo keeps a path and refuses anything a browser could resolve els
 
   // `?returnTo=a&returnTo=b` reaches the handler as an array, not a string.
   assert.equal(safeReturnTo(["/pr/abc", "//evil.com"]), DEFAULT_RETURN_TO);
+
+  // Above latin1 Node refuses to write the header at all, and on the success
+  // path that throw would land after the token was already issued.
+  assert.equal(safeReturnTo("/ x"), DEFAULT_RETURN_TO);
+  assert.equal(safeReturnTo("/／／evil.com"), DEFAULT_RETURN_TO);
+});
+
+test("a path safeReturnTo accepts is a path Node will put in a header", () => {
+  // The rule exists to keep `Location` writable; this is that claim, checked.
+  const accepted = "/dashboard?view=clean&repo=acme%2Fshop";
+  assert.equal(safeReturnTo(accepted), accepted);
+  assert.doesNotThrow(() => new Response(null, { status: 302, headers: { location: `https://isy.dev${accepted}` } }));
+  assert.throws(() => new Response(null, { status: 302, headers: { location: "https://isy.dev/ x" } }));
 });

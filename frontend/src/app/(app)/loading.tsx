@@ -2,11 +2,16 @@
  * What stands in while a product screen's data is in flight.
  *
  * Every screen behind the rail loads from the API on the server — the triage
- * page from five endpoints at once — and until now that showed as a white flash
- * on a first paint and as nothing at all on a navigation. The shape is
- * deliberately the shape they share (a title, then rows) rather than a replica
- * of any one of them: a skeleton that guesses wrong reads worse than one that
- * only promises a page is coming.
+ * page from five endpoints at once — and until now a navigation between them
+ * showed nothing at all. The shape is deliberately the shape they share (a
+ * title, then rows) rather than a replica of any one of them: a skeleton that
+ * guesses wrong reads worse than one that only promises a page is coming.
+ *
+ * It covers the pages, not the group's layout: Next puts the boundary around a
+ * segment's children, and `(app)/layout.tsx` awaits `/api/v1/system` above it.
+ * A cold load still waits on that one request before anything paints. Moving
+ * the rail's own fetch into a boundary of its own is what would close that, and
+ * it is a change to the rail rather than to the sign-in.
  */
 export default function AppLoading() {
   return (

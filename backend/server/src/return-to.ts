@@ -20,12 +20,16 @@ export const DEFAULT_RETURN_TO = "/dashboard";
 const MAX_LENGTH = 512;
 
 /**
- * Control characters, whitespace and DEL — what a header parser could read as a
- * second line or as the end of the URL — plus the backslash, which browsers
- * normalise to `/`: that is what makes `/\evil.com` protocol-relative by the
- * time it is resolved.
+ * Printable ASCII, and nothing else.
+ *
+ * Below `!` is whitespace and the control characters a header parser could read
+ * as a second line. Above `~` is worse than useless: Node refuses a non-latin1
+ * character in a header at all (`ERR_INVALID_CHAR`), and on the success path
+ * that throw would land *after* the token was issued and the cookie set — a
+ * sign-in that worked, answered with a 500. Every `returnTo` this app builds is
+ * percent-encoded and therefore already inside this range.
  */
-const FORBIDDEN = /[\u0000-\u0020\u007f\\]/;
+const PRINTABLE_ASCII = /^[!-~]+$/;
 
 /**
  * `unknown`, not `string`: a query string is whatever the sender typed, and
@@ -37,6 +41,9 @@ export function safeReturnTo(value: unknown): string {
   if (!value || value.length > MAX_LENGTH) return DEFAULT_RETURN_TO;
   // A path, not a URL: one leading slash, and no authority behind it.
   if (!value.startsWith("/") || value.startsWith("//")) return DEFAULT_RETURN_TO;
-  if (FORBIDDEN.test(value)) return DEFAULT_RETURN_TO;
+  if (!PRINTABLE_ASCII.test(value)) return DEFAULT_RETURN_TO;
+  // Browsers normalise the backslash to `/`, which is what makes `/\evil.com`
+  // protocol-relative by the time it is resolved.
+  if (value.includes("\\")) return DEFAULT_RETURN_TO;
   return value;
 }

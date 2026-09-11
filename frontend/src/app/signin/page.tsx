@@ -50,6 +50,16 @@ export default async function SignInPage({
     ? `${GITHUB_AUTH_PATH}&returnTo=${encodeURIComponent(returnTo)}`
     : GITHUB_AUTH_PATH
 
+  // `Object.hasOwn`, not `??`: the code comes off the query string, and a plain
+  // object answers `toString` or `constructor` with a function — which is not
+  // `undefined`, so the fallback would not fire and React would be handed a
+  // function to render.
+  const failureText = failure
+    ? Object.hasOwn(FAILURE_TEXT, failure)
+      ? FAILURE_TEXT[failure]
+      : FAILURE_FALLBACK
+    : null
+
   return (
     <main className="flex min-h-full items-center justify-center bg-canvas px-6 py-16">
       <div className="flex w-full max-w-100 flex-col gap-8">
@@ -66,18 +76,18 @@ export default async function SignInPage({
           </div>
         </div>
 
-        {failure && (
+        {failureText && (
           <p
             role="alert"
             className="rounded-md border border-critical-border bg-critical-bg px-4 py-3 text-meta text-fg"
           >
-            {FAILURE_TEXT[failure] ?? FAILURE_FALLBACK}
+            {failureText}
           </p>
         )}
 
         <SignInButton
           href={href}
-          label={failure ? "Try again" : "Continue with GitHub"}
+          label={failureText ? "Try again" : "Continue with GitHub"}
         />
 
         <p className="text-meta leading-[1.6] text-fg-muted">
