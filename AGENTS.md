@@ -142,6 +142,17 @@ ISY молчит: ни комментария, ни заглушки.
   хотя бы один сигнал `high` или три и больше сигналов — ещё и в алерте под заголовком
   (`report.ts:callout`, `PROMOTE_AT`); без `PUBLIC_BASE_URL` алерта нет вовсе; сервер отвечает 302 на `<PUBLIC_WEB_URL>/pr/<analysisId>`,
   саму страницу рендерит Next. Отдельного серверного HTML-рендера отчёта нет и не будет.
+- **Вход в дашборд — своя страница, а не прыжок на GitHub.** Защищённый экран на
+  `Unauthorized` ведёт на `/signin?returnTo=<путь>`; ссылка собирается в одном месте —
+  `lib/routes.ts:signInHref`. `returnTo` сервер из query колбэка не читает вовсе: он
+  валидирует его на `/auth/github` (`return-to.ts:safeReturnTo` — только относительный
+  путь, ≤ 512 символов, без `//`, `/\`, схемы, пробелов и управляющих символов) и кладёт
+  рядом со `state`, ради чего `pendingStates` стал map с тем же TTL. Всё непрошедшее —
+  молча `/dashboard`: открытый редирект отсюда стоил бы фишинга на своём же домене.
+  Осечка OAuth при web-флоу больше не 400/500 JSON, а 302 на `/signin?error=<код>`
+  (`state_expired`, `github_denied`, `exchange_failed`, `profile_failed`) — тело ответа
+  GitHub уходит только в лог. Выход — кнопка на `/settings`, а не на рельсе: рельса
+  висит и на отчёте, который читают по ссылке без сессии.
 - **`.isy.yml` уже читается**, хотя ТЗ отложило его «на дефолты». Файл берётся с ветки PR
   через Contents API (`github.ts:fetchRepoConfig`), разбирается в `repo-config.ts`:
   `disabled`, `categories`, `thresholds`, `ignore_paths`. Категории и пути режутся дважды —
@@ -247,8 +258,9 @@ ISY молчит: ни комментария, ни заглушки.
 
 ```
 GET  /healthz
-GET  /auth/github            ?web=1 — браузерный flow (кука вместо страницы с токеном)
-GET  /auth/github/callback
+GET  /auth/github            ?web=1 — браузерный flow (кука вместо страницы с токеном);
+                             ?returnTo=<путь> — куда вернуть после колбэка
+GET  /auth/github/callback   при web-флоу любая осечка — 302 на /signin?error=<код>
 POST /auth/logout            отзывает токен куки
 GET  /api/v1/me
 GET  /api/v1/settings        личные настройки анализа; PUT — записать целиком
@@ -271,6 +283,7 @@ GET  /api/v1/system
 
 ```
 /                          лендинг
+/signin                    вход, вне (app): экран перед прыжком на GitHub
 /categories                справочник десяти категорий, статика
 /dashboard                 триаж
 /pr/:analysisId            отчёт, публичный по ссылке
@@ -279,9 +292,12 @@ GET  /api/v1/system
 ```
 
 Продуктовые экраны лежат в route-группе `app/(app)/`: её layout вешает `RailNav` и
-десктопный `min-w-[var(--layout-min)]`. Корневой layout этого не делает и остаётся
+десктопный `min-w-[var(--layout-min)]`, а `(app)/loading.tsx` держит скелет, пока
+серверный компонент ходит в API. Корневой layout этого не делает и остаётся
 тонким. По той же причине `SIGN_IN_PATH` переехал из `lib/api.ts` (модуль серверный,
-тянет `next/headers`) в `lib/routes.ts`.
+тянет `next/headers`) в `lib/routes.ts`; там же `signInHref`, единственное место, где
+собирается ссылка на вход. `/signin` лежит вне группы: рельса ведёт туда, куда гость
+ещё не может попасть.
 
 **Лендинг снова есть** (`7d917de`, движение — `79f1c70`). Страница `/` собирается из
 `components/landing/section-01…09` плюс `chrome.tsx` (общие `Section`, `Caption`,

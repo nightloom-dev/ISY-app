@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   bearerToken,
-  createExpiringSet,
+  createExpiringMap,
   createRateLimiter,
   generateToken,
   hashToken,
@@ -54,16 +54,21 @@ test("rate limiter frees a slot per expired hit, not the whole window at once", 
   assert.equal(take("t", 1004), false);
 });
 
-test("expiring set consumes a value once and forgets it after the ttl", () => {
-  const states = createExpiringSet(10_000);
+test("expiring map hands its value back once and forgets it after the ttl", () => {
+  const states = createExpiringMap<string>(10_000);
   const start = 1_000_000;
 
-  states.issue("state-1", start);
-  assert.equal(states.consume("state-1", start + 1), true);
-  assert.equal(states.consume("state-1", start + 2), false);
+  states.issue("state-1", "/pr/abc", start);
+  assert.equal(states.consume("state-1", start + 1), "/pr/abc");
+  assert.equal(states.consume("state-1", start + 2), undefined);
 
-  states.issue("state-2", start);
-  assert.equal(states.consume("state-2", start + 10_001), false);
+  states.issue("state-2", "/dashboard", start);
+  assert.equal(states.consume("state-2", start + 10_001), undefined);
 
-  assert.equal(states.consume("never-issued", start), false);
+  assert.equal(states.consume("never-issued", start), undefined);
+
+  // The CLI flow stores the empty string, which is not the same answer as
+  // "no such state" — the callback tells the two apart.
+  states.issue("state-3", "", start);
+  assert.equal(states.consume("state-3", start + 1), "");
 });

@@ -7,11 +7,32 @@
  */
 
 /**
- * Where an unauthenticated visitor is sent. It goes through the front-end
+ * Where an unauthenticated visitor is sent: a page of ours, not GitHub's. The
+ * jump straight to `/auth/github` worked, but it left the visitor at a consent
+ * screen with no idea what had asked for it — and no way back if they said no.
+ */
+export const SIGN_IN_PATH = "/signin"
+
+/**
+ * The API route the sign-in button points at. It goes through the front-end
  * origin on purpose: the rewrite proxies GitHub's callback back through here,
  * so the session cookie is set for this origin rather than for the API's.
  */
-export const SIGN_IN_PATH = "/auth/github?web=1"
+export const GITHUB_AUTH_PATH = "/auth/github?web=1"
+
+/**
+ * The sign-in, remembering where the visitor was headed.
+ *
+ * `returnTo` is a hint and nothing more: the server validates it when it issues
+ * the `state`, binds it there, and takes it from the binding on the way back —
+ * so what travels through this query string cannot decide where the callback
+ * lands. `/dashboard` is what the server falls back to anyway, so it is left
+ * out rather than spelled.
+ */
+export function signInHref(returnTo?: string | null): string {
+  if (!returnTo || returnTo === "/dashboard") return SIGN_IN_PATH
+  return `${SIGN_IN_PATH}?returnTo=${encodeURIComponent(returnTo)}`
+}
 
 /**
  * The dashboard's whole state: which tab, which repository. Both live in the

@@ -2,8 +2,12 @@ import { redirect } from "next/navigation"
 
 import type { Repo } from "@/components/repo-select"
 import { SettingsView } from "@/components/settings-view"
-import { SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import { Unauthorized, api } from "@/lib/api"
 import type { RepoConfigResponse, UserSettings } from "@/lib/isy"
+import { signInHref } from "@/lib/routes"
+
+/** `GET /api/v1/me` — who the cookie belongs to. */
+type Account = { id: string; githubId: number; githubLogin: string }
 
 /**
  * The account's analysis settings — the object `isy settings` prints — with the
@@ -15,21 +19,33 @@ import type { RepoConfigResponse, UserSettings } from "@/lib/isy"
  *
  * The repository is in the query string rather than in component state, because
  * its config is read here, on the server: picking another one is a navigation.
+ *
+ * It is also the screen that carries the sign-out: every product page shows the
+ * rail, including the report, which a signed-out reader opens by link — a rail
+ * button would offer to sign out visitors who never signed in.
  */
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
-  let data: [{ settings: UserSettings }, { repos: Repo[] }]
+  const asked = (await searchParams).repo
+  // Rebuilt rather than read: a server component has no URL of its own, and
+  // coming back to Settings without the repository that was open would lose it.
+  const here =
+    typeof asked === "string"
+      ? `/settings?repo=${encodeURIComponent(asked)}`
+      : "/settings"
+
+  let data: [{ settings: UserSettings }, { repos: Repo[] }, Account]
   try {
     data = await Promise.all([
       api<{ settings: UserSettings }>("/api/v1/settings"),
       api<{ repos: Repo[] }>("/api/v1/repos"),
+      api<Account>("/api/v1/me"),
     ])
   } catch (error) {
-    if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
+    if (error instanceof Unauthorized) redirect(signInHref(here))
     throw error
   }
 
-  const [{ settings }, { repos }] = data
-  const asked = (await searchParams).repo
+  const [{ settings }, { repos }, account] = data
   const selected =
     typeof asked === "string" && repos.some((repo) => repo.id === asked)
       ? asked
@@ -53,6 +69,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       activeRepo={selected}
       settings={settings}
       config={config}
+      login={account.githubLogin}
     />
   )
 }

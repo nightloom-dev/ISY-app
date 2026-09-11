@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { authenticate, clearSessionCookie, setSessionCookie } from "../auth.js";
 import { prisma } from "../db.js";
-import { createExpiringSet, generateToken, hashToken } from "../tokens.js";
+import { DEFAULT_RETURN_TO, safeReturnTo } from "../return-to.js";
+import { createExpiringMap, generateToken, hashToken } from "../tokens.js";
 
 const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
@@ -16,7 +17,30 @@ const STATE_TTL_MS = 10 * 60 * 1000;
  */
 const WEB_STATE_PREFIX = "web:";
 
-const pendingStates = createExpiringSet(STATE_TTL_MS);
+/**
+ * `state` and the path the sign-in was headed for. The pair has to be stored,
+ * not carried: GitHub echoes back whatever it was given, so a `returnTo` read
+ * off the callback's own query string is a destination an attacker chose. Bound
+ * to the state instead, it can only be the one this server validated when it
+ * started the round trip. The CLI flow stores the empty string — it has no page
+ * to return to.
+ */
+const pendingStates = createExpiringMap<string>(STATE_TTL_MS);
+
+/**
+ * Why a sign-in ended early, in the vocabulary `/signin` prints. The browser
+ * gets this code and nothing else: GitHub's own answer can carry the code or
+ * the token it refused, and that belongs in the log.
+ */
+type SignInFailure = "state_expired" | "github_denied" | "exchange_failed" | "profile_failed";
+
+/** The same failures for the CLI flow, which has no page to redirect to. */
+const FAILURE_MESSAGE: Record<SignInFailure, string> = {
+  state_expired: "state is unknown or expired, restart the sign-in",
+  github_denied: "GitHub did not authorise the sign-in",
+  exchange_failed: "GitHub rejected the code, restart the sign-in",
+  profile_failed: "could not read the GitHub profile",
+};
 
 interface OauthConfig {
   clientId: string;
@@ -29,6 +53,17 @@ export function webBaseUrl(): string {
   const url = process.env.PUBLIC_WEB_URL ?? process.env.PUBLIC_BASE_URL;
   if (!url) throw new Error("PUBLIC_WEB_URL or PUBLIC_BASE_URL must be set");
   return url.replace(/\/+$/, "");
+}
+
+/**
+ * The sign-in page, carrying why it is being shown again. `returnTo` rides
+ * along so "Try again" still knows where the visitor was headed — it is only
+ * ever a value `safeReturnTo` already passed, never one off this request.
+ */
+function signInUrl(failure: SignInFailure, returnTo: string): string {
+  const query = new URLSearchParams({ error: failure });
+  if (returnTo && returnTo !== DEFAULT_RETURN_TO) query.set("returnTo", returnTo);
+  return `${webBaseUrl()}/signin?${query.toString()}`;
 }
 
 /**
@@ -143,39 +178,84 @@ function successPage(login: string, token: string): string {
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.get<{ Querystring: { web?: string } }>("/auth/github", async (request, reply) => {
-    const web = request.query.web !== undefined;
-    const config = oauthConfig(web);
-    const state = (web ? WEB_STATE_PREFIX : "") + randomUUID();
-    pendingStates.issue(state);
+  app.get<{ Querystring: { web?: string; returnTo?: string } }>(
+    "/auth/github",
+    async (request, reply) => {
+      const web = request.query.web !== undefined;
+      const config = oauthConfig(web);
+      const state = (web ? WEB_STATE_PREFIX : "") + randomUUID();
+      // Validated here rather than on the callback, so the only `returnTo` that
+      // can ever reach a `Location` header is one this server already approved.
+      pendingStates.issue(state, web ? safeReturnTo(request.query.returnTo) : "");
 
-    const url = new URL(AUTHORIZE_URL);
-    url.searchParams.set("client_id", config.clientId);
-    url.searchParams.set("redirect_uri", config.redirectUri);
-    url.searchParams.set("state", state);
-    // No scopes: GET /user already returns the id and login we need.
-    url.searchParams.set("scope", "");
+      const url = new URL(AUTHORIZE_URL);
+      url.searchParams.set("client_id", config.clientId);
+      url.searchParams.set("redirect_uri", config.redirectUri);
+      url.searchParams.set("state", state);
+      // No scopes: GET /user already returns the id and login we need.
+      url.searchParams.set("scope", "");
 
-    return reply.redirect(url.toString(), 302);
-  });
+      return reply.redirect(url.toString(), 302);
+    },
+  );
 
-  app.get<{ Querystring: { code?: string; state?: string; error_description?: string } }>(
+  app.get<{
+    Querystring: {
+      code?: string;
+      state?: string;
+      error?: string;
+      error_description?: string;
+    };
+  }>(
     "/auth/github/callback",
     async (request, reply) => {
       const { code, state } = request.query;
-      if (!code || !state) {
-        return reply.code(400).send({ error: "code and state are required" });
-      }
-      if (!pendingStates.consume(state)) {
-        return reply.code(400).send({ error: "state is unknown or expired, restart the sign-in" });
-      }
-
       // `state` is what survived the round trip, so it — not the host this
       // request happened to arrive on — says which redirect_uri was signed for.
-      const web = state.startsWith(WEB_STATE_PREFIX);
+      // It says so even when it is no longer pending: the prefix is enough to
+      // send the failure to a page instead of to raw JSON. Forging the prefix
+      // buys nothing — the reply is the sign-in page either way.
+      const web = state?.startsWith(WEB_STATE_PREFIX) ?? false;
+      // Consumed before anything can go wrong, so a state is one-shot however
+      // the attempt ends. `undefined` means it was never issued here, or the
+      // ten minutes ran out.
+      const pending = state ? pendingStates.consume(state) : undefined;
+      const returnTo = pending ?? DEFAULT_RETURN_TO;
+
+      /** The one way out of this handler that is not a signed-in browser. */
+      const fail = (failure: SignInFailure, detail?: unknown) => {
+        request.log.warn({ err: detail, failure, web }, "github sign-in failed");
+        if (!web) return reply.code(400).send({ error: FAILURE_MESSAGE[failure] });
+        return reply
+          .header("cache-control", "no-store")
+          .redirect(signInUrl(failure, returnTo), 302);
+      };
+
+      // GitHub says no by redirecting here with a reason instead of a code —
+      // the user pressing Cancel on the consent screen is the common one.
+      if (request.query.error) {
+        return fail("github_denied", request.query.error_description ?? request.query.error);
+      }
+      if (!code || !state) return fail("exchange_failed", "no code on the callback");
+      if (pending === undefined) return fail("state_expired");
+
       const config = oauthConfig(web);
-      const accessToken = await exchangeCode(code, config);
-      const githubUser = await fetchGithubUser(accessToken);
+
+      let accessToken: string;
+      try {
+        accessToken = await exchangeCode(code, config);
+      } catch (error) {
+        // The body of GitHub's answer can carry the code it refused; it goes to
+        // the log, and the browser gets nothing but the failure's name.
+        return fail("exchange_failed", error);
+      }
+
+      let githubUser: { id: number; login: string };
+      try {
+        githubUser = await fetchGithubUser(accessToken);
+      } catch (error) {
+        return fail("profile_failed", error);
+      }
 
       const user = await prisma.user.upsert({
         where: { githubId: githubUser.id },
@@ -190,7 +270,9 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         // Same token as the CLI gets, kept in an HttpOnly cookie so the browser
         // never has to hold it in reachable storage.
         setSessionCookie(reply, token, config.redirectUri.startsWith("https:"));
-        return reply.header("cache-control", "no-store").redirect(webBaseUrl(), 302);
+        return reply
+          .header("cache-control", "no-store")
+          .redirect(webBaseUrl() + returnTo, 302);
       }
 
       return reply

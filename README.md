@@ -244,10 +244,15 @@ comment back, but nobody ever learns about an analysis that never happened. Answ
 
 Health check: `curl localhost:3000/healthz` returns `{"ok":true}`.
 
-The dashboard requires a login. Open http://localhost:3001, it redirects to `/auth/github?web=1`
-and on to GitHub. On the way back the `isy_token` cookie is set on the frontend origin (through
-the proxy in `next.config.ts`) and server components call the API with it. `POST /auth/logout`
-ends the session.
+The dashboard requires a login. Open http://localhost:3001 and a protected screen sends you to
+`/signin?returnTo=<the path you asked for>`; the button there goes to `/auth/github?web=1` and on
+to GitHub. The server validates `returnTo` before it binds it to the OAuth `state` and reads it
+back from that binding, so the callback can only land on a path this server approved — anything
+else silently becomes `/dashboard`. On the way back the `isy_token` cookie is set on the frontend
+origin (through the proxy in `next.config.ts`) and server components call the API with it. A sign-in
+that fails comes back as `/signin?error=state_expired|github_denied|exchange_failed|profile_failed`,
+with GitHub's own answer left in the server log. `POST /auth/logout` ends the session; the button
+for it is on `/settings`.
 
 ## Deployment
 

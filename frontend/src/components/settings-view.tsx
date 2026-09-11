@@ -5,6 +5,7 @@ import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { RepoSelect, type Repo } from "@/components/repo-select"
+import { SignOutButton } from "@/components/sign-out-button"
 import { Separator } from "@/components/ui/separator"
 import type {
   RepoConfigData,
@@ -19,6 +20,8 @@ export interface SettingsViewProps {
   settings: UserSettings
   /** Null when no repository is connected, or its config could not be read. */
   config: RepoConfigResponse | null
+  /** The GitHub account the session cookie belongs to, shown beside sign-out. */
+  login: string
 }
 
 /**
@@ -75,6 +78,7 @@ export function SettingsView({
   activeRepo,
   settings: initial,
   config,
+  login,
 }: SettingsViewProps) {
   const router = useRouter()
   const [settings, setSettings] = useState<UserSettings>(initial)
@@ -177,6 +181,8 @@ export function SettingsView({
                   if (id) router.push(`/settings?repo=${encodeURIComponent(id)}`)
                 }}
               />
+              <Separator orientation="vertical" className="h-5" />
+              <SignOutButton login={login} />
             </div>
           </header>
 
