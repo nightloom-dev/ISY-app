@@ -420,3 +420,17 @@ test("leaves a committed hooks directory to isy init", async () => {
   await installGitHook(fresh);
   assert.equal(await autoInstallGitHook(fresh), "already-present");
 });
+
+test("a session hook wires the commit hook with nothing on stdin, the way Codex runs it", async () => {
+  const cwd = await newRepo("isy-commit-hookflag-");
+  await writeSession(cwd, "sess-hookflag", "left-pad");
+
+  // A hand-run upload is not a session ending: it leaves the repository alone.
+  await runUpload({ silent: true, all: true }, cwd);
+  assert.equal(await gitHookInstalled(cwd), false);
+
+  await writeSession(cwd, "sess-hookflag-next", "ms");
+  const report = await runUpload({ silent: true, all: true, hook: true }, cwd);
+  assert.equal(report.gitHook, "installed");
+  assert.equal(await gitHookInstalled(cwd), true);
+});

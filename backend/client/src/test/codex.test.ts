@@ -127,6 +127,40 @@ test("keeps a harness script that runs no shell command under its own name", () 
   assert.equal(session.meta.editToolUses, 0);
 });
 
+test("reads every call an exec harness script makes, edits included", () => {
+  const patch = "*** Begin Patch\n*** Update File: src/cache.ts\n@@\n-const ttl = 1;\n+const ttl = 60;\n*** End Patch\n";
+  const script = [
+    'const a = await tools.exec_command({cmd:"rg -n ttl src"});',
+    `await tools.apply_patch(${JSON.stringify(patch)});`,
+    'const b = await tools.exec_command({cmd:"npm test", workdir:"/repo"});',
+    "text(b.output);",
+  ].join("\n");
+  const session = convert([
+    META,
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-1", input: script }),
+  ]);
+
+  assert.deepEqual(session.toolUses.map((use) => use.name), ["Bash", "MultiEdit", "Bash"]);
+  assert.equal(session.toolUses[2]?.input.command, "npm test");
+  assert.equal(session.meta.editToolUses, 1);
+  const edits = [...session.fileEdits.entries()].find(([path]) => path.endsWith("src/cache.ts"))?.[1];
+  assert.equal(edits?.[0]?.newString, "const ttl = 60;");
+  assert.equal(session.meta.hasFileEdits, true);
+});
+
+test("keeps the harness in view when a call's argument cannot be read", () => {
+  const script = `const r = await tools.exec_command({cmd:"sed -n '" + range + "p' src/a.ts"}); text(r.output);`;
+  const session = convert([
+    META,
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-1", input: script }),
+  ]);
+
+  // Half a command would lie to the shell detectors; the script stays an unknown
+  // tool instead, which still lets the session through the no-edits gate.
+  assert.deepEqual(session.toolUses.map((use) => use.name), ["exec"]);
+  assert.equal(session.meta.hasFileEdits, true);
+});
+
 test("accepts the argv form older builds send", () => {
   const session = convert([
     META,

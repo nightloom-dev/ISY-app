@@ -220,7 +220,7 @@ async function sendOne(
 }
 
 export async function runUpload(
-  options: { silent: boolean; agent?: string; all?: boolean },
+  options: { silent: boolean; agent?: string; all?: boolean; hook?: boolean },
   cwd: string,
 ): Promise<UploadReport> {
   const report: UploadReport = {
@@ -278,8 +278,10 @@ export async function runUpload(
   }
 
   // Only on a session's own hook: that is a repository the developer works in,
-  // and `isy init` already asked them once whether isy may hook into it.
-  if (hook) {
+  // and `isy init` already asked them once whether isy may hook into it. The
+  // flag, not stdin, says so: Codex runs its SessionEnd hook with stdin on
+  // /dev/null, and finds the transcript from the cwd it inherits.
+  if (options.hook) {
     try {
       const outcome = await autoInstallGitHook(workingDir);
       if (outcome === "installed" || outcome === "shared-hooks") {
