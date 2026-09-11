@@ -5,7 +5,7 @@ import { CopyButton } from "./copy-command"
 const COMMAND = "isy analyze ~/.claude/projects/"
 
 /**
- * 08 · narrow · base · 128 · minor · mobile: collapse
+ * 08 · narrow · base · 96 · minor · mobile: collapse
  *
  * The claim drops to the smallest scale on purpose: the reader has one thing to
  * do here — copy the command — and the output of that command is the proof, so
@@ -17,7 +17,7 @@ const COMMAND = "isy analyze ~/.claude/projects/"
  */
 export function Section08() {
   return (
-    <Section id="s08" surface="base" padding={128} width="narrow">
+    <Section id="s08" surface="base" padding={96} width="narrow">
       {/* The subhead belongs to the claim, so the 64px block gap goes under the
           pair, not between its two halves. */}
       <Claim scale="minor" className="mb-l-stack-lg">

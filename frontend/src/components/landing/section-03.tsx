@@ -342,7 +342,7 @@ function ColumnHead({
 }
 
 /**
- * 03 · full · raised · 96 · normal · high density · mobile: collapse
+ * 03 · full · raised · 72 · normal · high density · mobile: collapse
  *
  * Full width because the argument is adjacency: three panels in one row, and
  * the reader's eye has to cross them without scrolling. The surface does not
@@ -362,7 +362,7 @@ export function Section03() {
   const running = useInView(scene)
 
   return (
-    <Section id="s03" surface="raised" padding={96} width="full" still>
+    <Section id="s03" surface="raised" padding={72} width="full" still>
       <Reveal>
         <Claim className="mb-l-stack max-w-[30em]">
           Neither the diff nor the agent&apos;s summary holds what happened in the

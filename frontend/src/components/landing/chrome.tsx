@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
+import { IsyMark } from "@/components/isy-mark"
 
 import { Reveal } from "./reveal"
 
@@ -22,14 +23,17 @@ const SURFACE = {
 } as const
 
 /**
- * `rhythm.md: padding`, in 4px units: 96 / 128 / 160. Mobile takes half —
- * the desktop gaps are measured against a 1440 viewport and read as dead air
- * on a 375 one.
+ * `rhythm.md: padding`, in 4px units. The three classes of the rhythm are
+ * unchanged and so are their assignments; what changed is the scale itself —
+ * 96 / 128 / 160 became 72 / 96 / 120. At the section lengths the page ended
+ * up with, the original gaps read as the page having stopped rather than as a
+ * pause between two claims. Mobile still takes half: the desktop numbers are
+ * measured against a 1440 viewport and read as dead air on a 375 one.
  */
 const PADDING = {
+  72: "py-9 md:py-18",
   96: "py-12 md:py-24",
-  128: "py-16 md:py-32",
-  160: "py-20 md:py-40",
+  120: "py-15 md:py-30",
 } as const
 
 /**
@@ -262,7 +266,7 @@ export function Split({
 }
 
 /**
- * ponytail: stub top bar — wordmark, three nav links and one CTA; no scroll
+ * ponytail: stub top bar — lockup, three nav links and one CTA; no scroll
  * state, no mobile menu, and the nav is hidden below `md` rather than folded
  * into one. None of the three destinations exists yet, so every href is `#`:
  * point them at real routes when there are real routes.
@@ -275,7 +279,10 @@ const NAV = [
 
 export function TopBar() {
   return (
-    <header className="sticky top-0 z-50 w-full bg-canvas">
+    /* The glass has to have something to refract. An opaque bar would blur its
+       own flat fill and read as a plain translucent button, so the bar itself
+       goes translucent and blurs the page scrolling under it. */
+    <header className="sticky top-0 z-50 w-full border-b border-white/[0.08] bg-canvas/72 backdrop-blur-xl backdrop-saturate-150">
       {/* First focusable on the page, parked above its own top edge until it
           takes focus. Without it the first Tab lands inside the hero replica. */}
       <a
@@ -288,9 +295,11 @@ export function TopBar() {
       <div className="mx-auto flex h-16 w-full items-center justify-between px-l-gutter-sm md:px-16">
         <a
           href="#s01"
-          className="text-l-lead font-semibold tracking-tight text-fg-strong transition-opacity duration-[var(--duration-base)] ease-out hover:opacity-[0.72] hover:duration-[var(--duration-fast)]"
+          aria-label="ISY — to the top"
+          className="flex items-center gap-2 text-fg-strong transition-opacity duration-[var(--duration-base)] ease-out hover:opacity-[0.72] hover:duration-[var(--duration-fast)]"
         >
-          ISY
+          <IsyMark className="h-7 w-auto" />
+          <span className="text-l-h3 font-semibold tracking-tight">ISY</span>
         </a>
         <nav className="flex items-center gap-6">
           <ul className="hidden items-center gap-6 md:flex">

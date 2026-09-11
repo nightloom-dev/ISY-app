@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 
-import { Caption, Claim, Frame, Raw, Section } from "./chrome"
+import { Claim, Frame, Raw, Section } from "./chrome"
 
 /**
  * One signal as stage 2 returns it, minus `body` — the sentence it carries is
@@ -109,7 +109,7 @@ const TRAIL_HEAD = `      ⋮ 11 earlier steps
 const TRAIL_ANCHOR = `11:41 └ Edit  src/dispatch.ts`
 
 /**
- * 06 · full · sunken · 96 · normal · high density · mobile: collapse
+ * 06 · full · sunken · 72 · normal · high density · mobile: collapse
  *
  * A conveyor, read left to right: what the model returns, what the code throws
  * away, what a reviewer is left with. The three stages are one row because the
@@ -131,17 +131,15 @@ const TRAIL_ANCHOR = `11:41 └ Edit  src/dispatch.ts`
  */
 export function Section06() {
   return (
-    <Section id="s06" surface="sunken" padding={96} width="full">
+    <Section id="s06" surface="sunken" padding={72} width="full">
       <Claim className="mb-l-stack">
         Probabilistic search. Deterministic publishing.
       </Claim>
-      <Caption className="mb-l-block max-w-l-prose">
-        Every published sentence points at one moment of the session, and that
-        moment can be opened and looked at. The model never returns a uuid — it
-        returns a record number, the server resolves it against the transcript
-        it already holds, and a number that resolves to nothing takes the
-        sentence down with it.
-      </Caption>
+      <p className="mb-l-block max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
+        The model surfaces hypotheses, but deterministic code decides what gets
+        published. Every finding points to an exact moment in the session
+        transcript.
+      </p>
 
       <div className="grid gap-l-stack-lg *:min-w-0 md:grid-cols-[1fr_0.8fr_1fr] md:gap-l-gutter">
         <Stage ordinal="01" name="Extraction" actor="model">

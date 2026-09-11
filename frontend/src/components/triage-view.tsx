@@ -138,7 +138,7 @@ export function TriageView({
   return (
     <div className="flex min-h-full">
       <div className="min-w-0 flex-1 px-8 py-6">
-        <div className="flex max-w-260 flex-col gap-6">
+        <div className="flex max-w-260 flex-col gap-4">
           <div className="relative">
             <PageHeader
               repos={repos}
@@ -195,11 +195,16 @@ export function TriageView({
   )
 }
 
-/** HOMEPAGE_SPEC §3 */
+/**
+ * HOMEPAGE_SPEC §3. The headline is the product's own position rather than a
+ * count: silence on a clean pull request is the answer, not a missing one, so
+ * an empty board should not read as something having failed to load. What
+ * differs between a fresh account and a quiet one is only what to do next.
+ */
 function EmptyActive({ firstRun }: { firstRun: boolean }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-md border border-border-subtle p-8 text-center">
-      <p className="text-body text-fg">No open pull requests</p>
+    <div className="flex flex-col items-center gap-2 rounded-md border border-border-subtle px-8 py-6 text-center">
+      <p className="text-body text-fg">Nothing interesting here for now</p>
       {firstRun ? (
         <p className="text-meta text-fg-muted">
           <Link href="/settings" className="text-fg underline">

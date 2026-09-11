@@ -10,13 +10,13 @@ import {
   Search,
   SlidersHorizontal,
   Square,
-  SquareDot,
   Terminal,
   TriangleAlert,
   X,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { IsyMark } from "@/components/isy-mark"
 
 import { Claim, Section } from "./chrome"
 
@@ -62,7 +62,7 @@ const FEED = [
 ] as const
 
 /**
- * 01 · full · base · 160 · pinnacle · claim left · low density
+ * 01 · full · base · 72 · pinnacle · claim left · low density
  *
  * The peak of the page: one finished session, one line back. The claim sits
  * left at the gutter the replica starts from, with the lead under it — the
@@ -85,7 +85,7 @@ const FEED = [
  */
 export function Section01() {
   return (
-    <Section id="s01" surface="base" padding={96} width="full" still>
+    <Section id="s01" surface="base" padding={72} width="full" still>
       <div className="mb-l-block md:mb-24">
         <Claim scale="pinnacle" className="mb-l-stack max-w-[16em] md:mb-8">
           The diff shows what shipped. Not what happened.
@@ -142,7 +142,7 @@ function ReplicaRail() {
       className="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-border-default py-2 md:w-[var(--layout-rail-global)]"
     >
       <span className="flex h-10 w-full items-center justify-center md:h-12">
-        <SquareDot className="size-4 text-fg-strong md:size-5" />
+        <IsyMark className="h-4 w-auto text-fg-strong md:h-5" />
       </span>
       <span className="flex h-8 w-full items-center justify-center md:h-9">
         <History className="size-4 text-fg-faint" />

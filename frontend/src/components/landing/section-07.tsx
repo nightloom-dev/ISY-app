@@ -62,7 +62,7 @@ const READ = `{"tool":"Read","file":"src/a.ts","lines":420}`
 const SUMMARY = `RedactionSummary { counts: { openai_key: 1, dotenv: 2, path: 7 }, replacements: 10 }`
 
 /**
- * 07 · split · base · 96 · normal · low density · mobile: stack
+ * 07 · split · base · 72 · normal · low density · mobile: stack
  *
  * Surface changes back to base: 06 earned trust in the finding, this section
  * has to earn it in the machine. Two columns, because the whole claim is a
@@ -79,7 +79,7 @@ const SUMMARY = `RedactionSummary { counts: { openai_key: 1, dotenv: 2, path: 7 
  */
 export function Section07() {
   return (
-    <Section id="s07" surface="base" padding={96} width="split">
+    <Section id="s07" surface="base" padding={72} width="split">
       <Claim className="mb-l-stack">Redacted on your machine. Before upload.</Claim>
       <p className="mb-l-block max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
         API keys, database URLs and absolute paths are rewritten by the local CLI.

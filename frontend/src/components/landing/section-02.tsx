@@ -98,7 +98,7 @@ function rail(from: number | null, to: number | null | undefined): number {
 }
 
 /**
- * 02 · split · raised · 96 · normal · high density · mobile: stack
+ * 02 · split · raised · 72 · normal · high density · mobile: stack
  *
  * Two columns per case, 35/65. The left one is the record — name, the key the
  * product files it under, one sentence, and the price. The right one is the
@@ -121,7 +121,7 @@ function rail(from: number | null, to: number | null | undefined): number {
  */
 export function Section02() {
   return (
-    <Section id="s02" surface="raised" padding={96} width="split">
+    <Section id="s02" surface="raised" padding={72} width="split">
       <Claim className="mb-l-stack">The real cost of a silent AI failure</Claim>
 
       <p className="mb-l-block max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
@@ -192,11 +192,6 @@ export function Section02() {
           </li>
         ))}
       </ol>
-
-      <Caption className="mt-l-stack-lg">
-        Destructive command is the one category a reviewer cannot reach by any other
-        route: the diff only shows what was left behind.
-      </Caption>
     </Section>
   )
 }

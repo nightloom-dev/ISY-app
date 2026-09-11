@@ -27,7 +27,7 @@ function Step({ n, title }: { n: string; title: string }) {
 }
 
 /**
- * 09 · narrow · raised · 128 · normal · low density · mobile: stack
+ * 09 · narrow · raised · 96 · normal · low density · mobile: stack
  *
  * The last surface change, and the narrowest column since 05. The claim names
  * two steps, so the section is two boxes rather than one column of prose —
@@ -36,7 +36,7 @@ function Step({ n, title }: { n: string; title: string }) {
  */
 export function Section09() {
   return (
-    <Section id="s09" surface="raised" padding={128} width="narrow">
+    <Section id="s09" surface="raised" padding={96} width="narrow">
       <Claim className="mb-l-stack">Two steps. Automated forever.</Claim>
       <p className="mb-l-block max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
         Connect your GitHub repository once, run the local init on your machine.

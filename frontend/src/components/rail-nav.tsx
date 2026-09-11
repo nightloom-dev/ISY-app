@@ -8,10 +8,10 @@ import {
   History,
   LayoutDashboard,
   SlidersHorizontal,
-  SquareDot,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { IsyMark } from "@/components/isy-mark"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 export type WebhookState = "live" | "degraded" | "down" | "pending"
@@ -48,7 +48,10 @@ export function RailNav({}: RailNavProps = {}) {
         aria-label="ISY home"
         className="flex h-12 w-full items-center justify-center transition-opacity hover:opacity-80"
       >
-        <SquareDot className="size-5 text-fg-strong" aria-hidden />
+        {/* Off the lucide 20px grid on purpose: the mark sits above the
+            divider as the brand, not as the first nav item, and at icon
+            weight it read as one. */}
+        <IsyMark className="h-[26px] w-auto text-fg-strong" />
       </Link>
 
       <Tooltip>

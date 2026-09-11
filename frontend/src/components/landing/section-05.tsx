@@ -27,7 +27,7 @@ const SILENT = 73
  * 05 · band · canvas · full-bleed · minor · the one section that is not a screen
  *
  * The turn, and the one section whose object is emptiness. It used to be a
- * 160-padding section with a sentence floating in the middle of it, and that
+ * full-padding section with a sentence floating in the middle of it, and that
  * was the mistake: a screen of void cannot be seen as void. The reader gets one
  * sentence and darkness running past both edges of the viewport, with no way to
  * tell a deliberate pause from a page that ran out. A band is visible whole —
@@ -37,7 +37,7 @@ const SILENT = 73
  *
  * It is not a `Section`: the rules have to reach both edges of the viewport,
  * and `Section` puts `className` on the width container inside the bleed. The
- * padding is `PADDING[96]` copied by hand — the band is a fourth rhythm class,
+ * padding is `PADDING[72]` copied by hand — the band is a fourth rhythm class,
  * not a section with smaller numbers, and `rhythm.md` has three.
  *
  * The surface is `canvas`, not `sunken`, for one concrete reason: 06 below is
@@ -49,7 +49,7 @@ export function Section05() {
   return (
     <section
       id="s05"
-      className="w-full border-y border-border-subtle bg-canvas py-12 md:py-24"
+      className="w-full border-y border-border-subtle bg-canvas py-9 md:py-18"
     >
       <div className="mx-auto w-full px-l-gutter-sm md:px-16">
         <Reveal>

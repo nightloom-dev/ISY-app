@@ -6,16 +6,16 @@ import { Caption, Claim, Section, Split } from "./chrome"
  */
 
 /**
- * 04 · split · raised · 160 · normal · low density · mobile: stack
+ * 04 · split · raised · 120 · normal · low density · mobile: stack
  *
  * Two destinations, side by side, because the claim is that there are exactly
  * two and no third: the terminal the developer just committed in, and the pull
- * request they were going to open anyway. Padding goes back up to 160 — this is
+ * request they were going to open anyway. Padding goes back up to 120 — this is
  * the last section before the turn, and it needs air on both sides of it.
  */
 export function Section04() {
   return (
-    <Section id="s04" surface="raised" padding={160} width="split">
+    <Section id="s04" surface="raised" padding={120} width="split">
       <Claim className="mb-l-stack">
         Delivered where you already work.
       </Claim>
