@@ -2,7 +2,8 @@ import { redirect } from "next/navigation"
 
 import { AutoRefresh } from "@/components/auto-refresh"
 import { TriageView } from "@/components/triage-view"
-import { SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import { WaitlistScreen } from "@/components/waitlist-screen"
+import { SIGN_IN_PATH, Unauthorized, Waitlisted, api } from "@/lib/api"
 import { age } from "@/lib/format"
 import { parseView } from "@/lib/isy"
 import type {
@@ -49,6 +50,7 @@ export default async function TriagePage({
     data = await load(view, repo)
   } catch (error) {
     if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
+    if (error instanceof Waitlisted) return <WaitlistScreen />
     throw error
   }
 

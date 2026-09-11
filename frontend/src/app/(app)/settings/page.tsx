@@ -2,7 +2,8 @@ import { redirect } from "next/navigation"
 
 import type { Repo } from "@/components/repo-select"
 import { SettingsView } from "@/components/settings-view"
-import { SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import { WaitlistScreen } from "@/components/waitlist-screen"
+import { SIGN_IN_PATH, Unauthorized, Waitlisted, api } from "@/lib/api"
 import type { RepoConfigResponse, UserSettings } from "@/lib/isy"
 
 /**
@@ -25,6 +26,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     ])
   } catch (error) {
     if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
+    if (error instanceof Waitlisted) return <WaitlistScreen />
     throw error
   }
 

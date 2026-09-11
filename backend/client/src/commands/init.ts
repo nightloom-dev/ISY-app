@@ -50,7 +50,12 @@ export async function runInit(options: { token?: string }, cwd: string): Promise
   const verified = await verifyToken({ baseUrl, token });
   if (!verified.ok) throw new Error(verified.error);
 
-  await writeConfig({ ...config, token, githubLogin: verified.githubLogin });
+  await writeConfig({
+    ...config,
+    token,
+    githubLogin: verified.githubLogin,
+    waitlisted: verified.waitlisted || undefined,
+  });
   console.log(`Token stored in ${configPath()}`);
 
   // Hooks go into every CLI actually installed here, and none that is not.
@@ -87,4 +92,7 @@ export async function runInit(options: { token?: string }, cwd: string): Promise
   }
 
   if (verified.githubLogin) console.log(`Signed in as ${verified.githubLogin}`);
+  if (verified.waitlisted) {
+    console.log("The account is on the ISY waitlist. The hooks are in place: sessions upload once access opens.");
+  }
 }

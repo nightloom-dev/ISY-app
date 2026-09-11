@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { authenticate, clearSessionCookie, setSessionCookie } from "../auth.js";
+import { authenticateAny, clearSessionCookie, setSessionCookie, waitlistOn } from "../auth.js";
 import { prisma } from "../db.js";
 import { createExpiringSet, generateToken, hashToken } from "../tokens.js";
 
@@ -117,7 +117,7 @@ function escapeHtml(value: string): string {
   );
 }
 
-function successPage(login: string, token: string): string {
+function successPage(login: string, token: string, waitlisted: boolean): string {
   const command = `npx isy init --token ${token}`;
   return `<!doctype html>
 <html lang="en">
@@ -136,7 +136,13 @@ function successPage(login: string, token: string): string {
 <h1>Connected as ${escapeHtml(login)}</h1>
 <p>Run this in your terminal to finish the setup:</p>
 <pre><code>${escapeHtml(command)}</code></pre>
-<p class="warn">This token is shown once and grants upload access to your account. Store it in
+${
+  waitlisted
+    ? `<p class="warn">Your account is on the waitlist. Finish the setup anyway: sessions start
+uploading the moment access opens.</p>
+`
+    : ""
+}<p class="warn">This token is shown once and grants upload access to your account. Store it in
 <code>~/.isy/config.json</code> and nowhere else. Run <code>npx isy logout</code> to revoke it.</p>
 </body>
 </html>`;
@@ -179,29 +185,41 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
 
       const user = await prisma.user.upsert({
         where: { githubId: githubUser.id },
-        create: { githubId: githubUser.id, githubLogin: githubUser.login },
+        // With the waitlist off nobody waits, and nobody should find themselves
+        // waiting the day it is turned back on.
+        create: {
+          githubId: githubUser.id,
+          githubLogin: githubUser.login,
+          ...(waitlistOn() ? {} : { admittedAt: new Date() }),
+        },
         update: { githubLogin: githubUser.login },
       });
 
+      const admitted = user.admittedAt !== null || !waitlistOn();
+
       const token = await issueToken(user.id);
-      request.log.info({ userId: user.id, login: user.githubLogin }, "issued api token");
+      request.log.info({ userId: user.id, login: user.githubLogin, admitted }, "issued api token");
 
       if (web) {
         // Same token as the CLI gets, kept in an HttpOnly cookie so the browser
         // never has to hold it in reachable storage.
         setSessionCookie(reply, token, config.redirectUri.startsWith("https:"));
-        return reply.header("cache-control", "no-store").redirect(webBaseUrl(), 302);
+        // The dashboard, not the landing: it is also the page that tells a
+        // waitlisted account where it stands.
+        return reply
+          .header("cache-control", "no-store")
+          .redirect(`${webBaseUrl()}/dashboard`, 302);
       }
 
       return reply
         .type("text/html; charset=utf-8")
         .header("cache-control", "no-store")
-        .send(successPage(user.githubLogin, token));
+        .send(successPage(user.githubLogin, token, !admitted));
     },
   );
 
   // The dashboard's sign-out: revoke the token the cookie carries, then drop it.
-  app.post("/auth/logout", { onRequest: authenticate }, async (request, reply) => {
+  app.post("/auth/logout", { onRequest: authenticateAny }, async (request, reply) => {
     await prisma.apiToken.update({
       where: { id: request.auth!.tokenId },
       data: { revokedAt: new Date() },

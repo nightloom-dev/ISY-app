@@ -34,6 +34,10 @@ export interface UploadReport {
   updateNotice?: string;
   /** What a SessionEnd run did about this repository's post-commit hook, when it did anything. */
   gitHook?: "installed" | "shared-hooks";
+  /** The server answered "waitlisted": nothing sent, nothing given up on. */
+  waitlisted?: boolean;
+  /** The first accepted upload since the account was waitlisted: access just opened. */
+  admitted?: boolean;
 }
 
 export async function readHookInput(
@@ -103,6 +107,21 @@ async function noteClientVersion(
   await updateConfig({ latestVersion: version });
 }
 
+/**
+ * Where the account stands on the waitlist, as the last answer said. Kept in
+ * the config so the SessionStart line can say it without a call (§4.2).
+ */
+async function noteWaitlist(report: UploadReport, waitlisted: boolean): Promise<void> {
+  if (waitlisted) {
+    report.waitlisted = true;
+    await updateConfig({ waitlisted: true });
+    return;
+  }
+  if (report.admitted || !(await readConfig()).waitlisted) return;
+  report.admitted = true;
+  await updateConfig({ waitlisted: undefined });
+}
+
 async function drainQueue(api: ApiOptions, deadline: number, report: UploadReport): Promise<void> {
   for (const item of await listPending()) {
     if (Date.now() >= deadline) return;
@@ -110,9 +129,16 @@ async function drainQueue(api: ApiOptions, deadline: number, report: UploadRepor
     const outcome = await uploadSession(item.entry.payload, api);
     if (outcome.status === "ok") {
       await noteClientVersion(outcome.clientVersion, item.entry.payload.isyVersion, report);
+      await noteWaitlist(report, false);
       await drop(item);
       report.drained += 1;
       continue;
+    }
+
+    // The rest would get the same answer. They wait in the queue, attempts untouched.
+    if (outcome.status === "waitlisted") {
+      await noteWaitlist(report, true);
+      return;
     }
 
     if (outcome.status === "permanent") {
@@ -199,6 +225,7 @@ async function sendOne(
   if (outcome.status === "ok") {
     report.sent += 1;
     await noteClientVersion(outcome.clientVersion, payload.isyVersion, report);
+    await noteWaitlist(report, false);
     if (outcome.deduplicated !== true) report.fresh += 1;
     // Recorded only once the server has it: a failed send must stay "changed"
     // so the next commit tries again rather than skipping it forever.
@@ -209,6 +236,12 @@ async function sendOne(
       ...seen,
     }));
     await updateConfig({ lastUploadAt: new Date().toISOString() });
+  } else if (outcome.status === "waitlisted") {
+    // Neither queued nor given up on: the state still reads it as changed, so
+    // it is not lost, and a queue of sessions that cannot go anywhere yet
+    // would only burn its attempts.
+    await noteWaitlist(report, true);
+    logLine(`upload: ${payload.sessionId} not sent, the account is on the waitlist`);
   } else if (outcome.status === "retry") {
     await enqueue(payload, outcome.error);
     report.queued += 1;
@@ -300,6 +333,8 @@ export async function runUpload(
       logLine(`upload: out of budget with ${targets.length - report.sent} session(s) left`);
       break;
     }
+    // One "waitlisted" answers for every session in the run.
+    if (report.waitlisted) break;
     await sendOne(
       target,
       git.metadata,
@@ -326,7 +361,9 @@ export function formatUploadReport(report: UploadReport): string {
   }
 
   const parts: string[] = [];
+  if (report.admitted) parts.push("access is open");
   if (report.sent > 0) parts.push("session uploaded");
+  if (report.waitlisted) parts.push("not sent, the account is on the waitlist");
   if (report.queued > 0) parts.push("session queued for retry");
   if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
   if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
@@ -344,6 +381,7 @@ export function formatUploadAlert(report: UploadReport): string | undefined {
   if (report.skipped) return report.updateNotice ? `ISY: ${report.updateNotice}` : undefined;
 
   const parts: string[] = [];
+  if (report.admitted) parts.push("access is open");
   if (report.sent > 0) {
     parts.push(
       report.deduplicated
@@ -353,6 +391,7 @@ export function formatUploadAlert(report: UploadReport): string | undefined {
   }
   if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
   if (report.queued > 0) parts.push("upload failed, queued for retry");
+  if (report.waitlisted) parts.push("on the waitlist, sessions upload once access opens");
   if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
   if (report.gitHook === "installed") parts.push("post-commit hook added to this repository");
   if (report.gitHook === "shared-hooks") {

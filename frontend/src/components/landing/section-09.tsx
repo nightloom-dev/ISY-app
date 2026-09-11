@@ -1,3 +1,5 @@
+import { SIGN_IN_PATH } from "@/lib/routes"
+
 import { Caption, Claim, Frame, Section, Split } from "./chrome"
 import { CopyCommand } from "./copy-command"
 
@@ -74,6 +76,24 @@ export function Section09() {
           </div>
         </Frame>
       </Split>
+
+      {/* Where the top bar's CTA lands; `scroll-mt` clears the sticky bar. */}
+      <div id="waitlist" className="mt-l-gutter scroll-mt-20">
+        <Frame label="Join the waitlist">
+          <div className="grid gap-l-stack p-4">
+            <Caption>
+              Access opens in batches. Sign in with GitHub to take a place in line:
+              the dashboard opens by itself once it is your turn.
+            </Caption>
+            <a
+              href={SIGN_IN_PATH}
+              className="inline-flex h-9 items-center justify-self-start rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas transition-[background-color,scale] duration-[var(--duration-base)] ease-out hover:bg-white hover:duration-[var(--duration-fast)] active:scale-[0.99] active:duration-[80ms]"
+            >
+              Join waitlist with GitHub
+            </a>
+          </div>
+        </Frame>
+      </div>
     </Section>
   )
 }

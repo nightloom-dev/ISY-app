@@ -17,6 +17,13 @@ export class Unauthorized extends Error {
   }
 }
 
+/** Thrown when the account is signed in but still on the waitlist. */
+export class Waitlisted extends Error {
+  constructor() {
+    super("on the waitlist")
+  }
+}
+
 /** Thrown when the API says the row is gone. Pages turn this into a 404. */
 export class NotFound extends Error {
   constructor() {
@@ -34,6 +41,8 @@ export async function api<T>(path: string): Promise<T> {
   })
 
   if (response.status === 401) throw new Unauthorized()
+  // The only 403 the API sends: `auth.ts:authenticate`, for the waitlist.
+  if (response.status === 403) throw new Waitlisted()
   if (response.status === 404) throw new NotFound()
   if (!response.ok) {
     throw new Error(`GET ${path} answered ${response.status}`)
