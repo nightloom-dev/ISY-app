@@ -27,7 +27,13 @@ const MAX_LENGTH = 512;
  */
 const FORBIDDEN = /[\u0000-\u0020\u007f\\]/;
 
-export function safeReturnTo(value: string | undefined | null): string {
+/**
+ * `unknown`, not `string`: a query string is whatever the sender typed, and
+ * Fastify answers `?returnTo=a&returnTo=b` with an array. Typing this parameter
+ * as a string would only move the surprise to the first `.startsWith` call.
+ */
+export function safeReturnTo(value: unknown): string {
+  if (typeof value !== "string") return DEFAULT_RETURN_TO;
   if (!value || value.length > MAX_LENGTH) return DEFAULT_RETURN_TO;
   // A path, not a URL: one leading slash, and no authority behind it.
   if (!value.startsWith("/") || value.startsWith("//")) return DEFAULT_RETURN_TO;

@@ -24,4 +24,7 @@ test("safeReturnTo keeps a path and refuses anything a browser could resolve els
 
   // A second header line is not a path.
   assert.equal(safeReturnTo("/ok\r\nSet-Cookie: isy_token=stolen"), DEFAULT_RETURN_TO);
+
+  // `?returnTo=a&returnTo=b` reaches the handler as an array, not a string.
+  assert.equal(safeReturnTo(["/pr/abc", "//evil.com"]), DEFAULT_RETURN_TO);
 });

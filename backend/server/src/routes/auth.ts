@@ -209,7 +209,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   }>(
     "/auth/github/callback",
     async (request, reply) => {
-      const { code, state } = request.query;
+      // Narrowed rather than destructured: a repeated query parameter arrives
+      // as an array, and every string method below would throw on one.
+      const code = typeof request.query.code === "string" ? request.query.code : undefined;
+      const state = typeof request.query.state === "string" ? request.query.state : undefined;
       // `state` is what survived the round trip, so it — not the host this
       // request happened to arrive on — says which redirect_uri was signed for.
       // It says so even when it is no longer pending: the prefix is enough to
