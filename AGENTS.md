@@ -201,6 +201,17 @@ ISY молчит: ни комментария, ни заглушки.
   (`reasoning` — расширение OpenRouter), и оно ложится в тот же файл. Это рассуждение
   модели ISY, а не блоки `thinking` из транскрипта: запрет §11 их не касается.
 
+- **История — отдельный экран, а не архив закрытых PR.** Раньше это был якорь
+  `#history` на дашборде и таблица закрытых PR по одному последнему прогону.
+  Теперь `/history` (`history.ts` на сервере): открытые PR в логе наравне с
+  закрытыми, строка раскрывается в цепочку прогонов с дельтой сигналов между
+  пушами (`runChain`, идентичность сигнала — `gate.ts:dedupeKey`), второй режим
+  `mode=sessions` показывает сессии без PR и без правок файлов. Колонка Verdict
+  (`verdictOf`) объясняет тишину, не заводя колонки в БД: `outcome` плюс стадия,
+  на которой каскад остановился, уже несут причину. Тренд, расход
+  (`costUsd`/`tokensIn`/`durationMs` — их до этого не читал никто) и
+  follow-through — `/api/v1/history/summary`. План и что осталось — `HISTORY-TAB.md`.
+
 ## 5. Ловушки терминов
 
 - **`queue` — два разных.** `backend/client/src/queue.ts` — ретраи выгрузки на диске
@@ -240,8 +251,8 @@ ISY молчит: ни комментария, ни заглушки.
 ## 6. Что готово, а что нет
 
 Готово: приём сессий, OAuth для CLI и для браузера, вебхук GitHub, очередь, полный каскад,
-гейт, sticky-комментарий, конфиг репозитория `.isy.yml`, все эндпоинты UI, три страницы
-фронтенда на живых данных (триаж, отчёт, настройки) и лендинг.
+гейт, sticky-комментарий, конфиг репозитория `.isy.yml`, все эндпоинты UI, четыре страницы
+фронтенда на живых данных (триаж, история, отчёт, настройки) и лендинг.
 
 Маршруты сервера:
 
@@ -262,7 +273,10 @@ GET  /api/v1/prs            ?view=work|clean&repo — вкладка (дефол
 GET  /api/v1/notes           ?repo&branch|pr — заметки с промптами для `isy notes`
 GET  /api/v1/repos
 GET  /api/v1/repo-config    ?repo — .isy.yml ветки по умолчанию и результат narrow
-GET  /api/v1/history         ?limit&offset&view=work|clean&repo
+GET  /api/v1/history         ?mode=prs|sessions&limit&offset + фильтры (repo, agent,
+                             category, severity, verdict, state, window)
+GET  /api/v1/history/runs    ?repo&pr — все прогоны одного PR с дельтой сигналов
+GET  /api/v1/history/summary ?weeks&repo — тренд по неделям, расход, follow-through
 GET  /api/v1/hotspots        ?window=week
 GET  /api/v1/system
 ```
@@ -273,6 +287,7 @@ GET  /api/v1/system
 /                          лендинг
 /categories                справочник десяти категорий, статика
 /dashboard                 триаж
+/history                   история: лог прогонов и сессий, тренд, расход
 /pr/:analysisId            отчёт, публичный по ссылке
 /pr/:analysisId/transcript route handler: транскрипт для drawer'а, уже подсвеченный
 /settings                  настройки

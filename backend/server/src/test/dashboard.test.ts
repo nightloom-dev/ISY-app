@@ -3,10 +3,8 @@ import { test } from "node:test";
 import {
   activePrs,
   agentsSeen,
-  archivedPrs,
   hotSpots,
   latestPerPr,
-  logbookRows,
   parseView,
   parseWindowDays,
   prKey,
@@ -123,37 +121,6 @@ test("severity counts translate every backend severity and drop none", () => {
   assert.deepEqual(severityCounts([]), {});
 });
 
-test("the logbook takes its duration from the sessions, not from the run", () => {
-  const rows = [
-    analysis({ signals: [signal("medium")], sessionIds: ["s1", "s2"] }),
-  ];
-  const sessions = new Map([
-    ["s1", session()],
-    [
-      "s2",
-      session({
-        id: "s2",
-        startedAt: new Date("2026-08-22T10:00:00Z"),
-        endedAt: new Date("2026-08-22T10:00:30Z"),
-      }),
-    ],
-  ]);
-
-  const [row] = logbookRows(rows, sessions, new Map());
-  assert.equal(row!.date, "2026-08-22");
-  assert.equal(row!.durationSec, 252 + 30);
-  assert.equal(row!.insightCount, 1);
-  assert.equal(row!.score, 5);
-  // A pull request whose title never arrived still needs a label, and it cannot
-  // be the number: the row prints that itself, one column over.
-  const [untitled] = logbookRows(
-    [analysis({ prTitle: null })],
-    sessions,
-    new Map(),
-  );
-  assert.equal(untitled!.title, "No Name Given");
-});
-
 test("hot spots rank by severity first, count only inside a band", () => {
   const rows = [
     analysis({
@@ -240,7 +207,7 @@ test("a run with no signals yields no notes rather than an empty note", () => {
   assert.deepEqual(terminalNotes(analysis({ signals: null })), []);
 });
 
-test("the two zones split a pull request by state, and neither shows it twice", () => {
+test("the triage list shows the newest run of an open pull request only", () => {
   const rows = [
     // Two runs of an open pull request, and two of a merged one.
     analysis({ id: "open-new", createdAt: new Date("2026-08-22T10:00:00Z") }),
@@ -251,22 +218,11 @@ test("the two zones split a pull request by state, and neither shows it twice", 
   // No row for 42: a pull request nothing has closed is open.
   const states = new Map<string, PrState>([[prKey("acme/api", 43), "merged"]]);
 
-  const active = activePrs(rows, new Map(), new Set(), states);
+  // The merged one is not here; it is in the history screen, which lists both.
   assert.deepEqual(
-    active.map((pr) => pr.id),
+    activePrs(rows, new Map(), new Set(), states).map((pr) => pr.id),
     ["open-new"],
   );
-
-  const archived = archivedPrs(rows, states);
-  assert.deepEqual(
-    archived.map((row) => row.id),
-    ["gone-new"],
-  );
-
-  // Which is the state the archive labels its row with.
-  const [logged] = logbookRows(archived, new Map(), states);
-  assert.equal(logged!.state, "merged");
-  assert.equal(logged!.number, 43);
 });
 
 test("a quiet run is scored without touching the sessions behind it", () => {

@@ -4,9 +4,7 @@ import {
   HISTORY_SCAN,
   activePrs,
   agentsSeen,
-  archivedPrs,
   hotSpots,
-  logbookRows,
   parseView,
   parseWindowDays,
   prKey,
@@ -16,9 +14,18 @@ import {
   terminalNotes,
   viewCounts,
   viewOfPr,
-  viewOfRow,
 } from "../dashboard.js";
 import type { AnalysisRow, PrStates, SessionRow } from "../dashboard.js";
+import {
+  followThrough,
+  historyRows,
+  runChain,
+  sessionLogRows,
+  spendSummary,
+  trendBuckets,
+} from "../history.js";
+import type { TrendBucket, Verdict } from "../history.js";
+import type { UiAgent, UiSeverity } from "../serialize.js";
 import { prisma } from "../db.js";
 import { fetchRepoConfigFile, installationOctokit } from "../github.js";
 import {
@@ -45,11 +52,12 @@ const ANALYSIS_FIELDS = {
 } as const;
 
 /**
- * Both the triage list and the archive answer one tab at a time: `work` is the
- * default and hides runs ISY was silent about, `clean` is the quiet half on its
- * own. The split happens here rather than in the browser because the archive is
- * paged — filtering a page after it was cut would leave `total` counting rows
- * the reader never sees.
+ * The triage list answers one tab at a time: `work` is the default and hides
+ * pull requests ISY was silent about, `clean` is the quiet half on its own. The
+ * split happens here rather than in the browser because the counts beside the
+ * tabs have to agree with the list under them. The history screen has no such
+ * tab — its `verdict` and `severity` filters say the same thing with more
+ * precision (`history.ts`).
  */
 const VIEW_QUERY = {
   view: { type: "string", enum: ["work", "clean"] },
@@ -57,11 +65,50 @@ const VIEW_QUERY = {
 } as const;
 
 const HOT_SPOT_WINDOW_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** How far the trend strip looks back by default, and how far it may be asked to. */
+const TREND_WEEKS = 12;
+const MAX_TREND_WEEKS = 52;
 const HISTORY_PAGE = 20;
 const MAX_HISTORY_PAGE = 100;
 /** A webhook this old means GitHub stopped talking to us, not that it is quiet. */
 const WEBHOOK_DOWN_MS = 7 * 24 * 60 * 60 * 1000;
 const WEBHOOK_DEGRADED_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The columns only history reads: what a run cost, how long it took, and which
+ * stage it stopped at. Kept apart from `ANALYSIS_FIELDS` so the triage queries,
+ * which run on every poll, keep selecting the narrow row.
+ */
+const HISTORY_FIELDS = {
+  ...ANALYSIS_FIELDS,
+  prHeadSha: true,
+  stage: true,
+  costUsd: true,
+  durationMs: true,
+  tokensIn: true,
+  tokensOut: true,
+} as const;
+
+/**
+ * `Analysis.costUsd` is a Prisma `Decimal`. Nothing downstream does decimal
+ * arithmetic on it — it is summed and printed — so it becomes a number at the
+ * edge rather than leaking a Decimal into the aggregates and onto the wire.
+ */
+function withNumericCost(row: Omit<AnalysisRow, "costUsd"> & { costUsd: unknown }): AnalysisRow {
+  return { ...row, costUsd: row.costUsd == null ? null : Number(row.costUsd) };
+}
+
+async function historyAnalyses(repos: readonly string[], since?: Date): Promise<AnalysisRow[]> {
+  if (repos.length === 0) return [];
+  const rows = await prisma.analysis.findMany({
+    where: { repoFullName: { in: [...repos] }, ...(since ? { createdAt: { gte: since } } : {}) },
+    orderBy: { createdAt: "desc" },
+    take: HISTORY_SCAN,
+    select: HISTORY_FIELDS,
+  });
+  return rows.map(withNumericCost);
+}
 
 async function recentAnalyses(repos: string[], take = HISTORY_SCAN): Promise<AnalysisRow[]> {
   if (repos.length === 0) return [];
@@ -308,7 +355,29 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     return { repos: repoList(repos, split.work) };
   });
 
-  app.get<{ Querystring: { limit?: number; offset?: number; view?: string; repo?: string } }>(
+  /**
+   * The history screen's log. Two shapes behind one route: `mode=prs` is a row
+   * per pull request, `mode=sessions` a row per upload — the second is the only
+   * place a session with no pull request is visible at all.
+   *
+   * Filtering happens here rather than in the browser so that `total` is the
+   * honest size of the filtered set: the page is a window onto it, and a count
+   * taken before the filter turns "347 runs" into a lie three rows long.
+   */
+  app.get<{
+    Querystring: {
+      mode?: "prs" | "sessions";
+      limit?: number;
+      offset?: number;
+      repo?: string;
+      agent?: UiAgent;
+      category?: string;
+      severity?: UiSeverity;
+      verdict?: Verdict;
+      state?: PrState;
+      window?: string;
+    };
+  }>(
     "/api/v1/history",
     {
       onRequest: authenticate,
@@ -316,33 +385,142 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         querystring: {
           type: "object",
           properties: {
+            mode: { type: "string", enum: ["prs", "sessions"] },
             limit: { type: "integer", minimum: 1, maximum: MAX_HISTORY_PAGE },
             offset: { type: "integer", minimum: 0 },
-            ...VIEW_QUERY,
+            repo: { type: "string" },
+            agent: { type: "string" },
+            category: { type: "string" },
+            severity: { type: "string", enum: ["critical", "friction", "assumption"] },
+            verdict: { type: "string" },
+            state: { type: "string", enum: ["open", "closed", "merged"] },
+            window: { type: "string" },
           },
         },
       },
     },
     async (request) => {
-      const view = parseView(request.query.view);
-      const repos = scopeTo(await userRepos(request.auth!.userId), request.query.repo);
-      if (repos.length === 0) return { rows: [], total: 0, counts: { work: 0, clean: 0 } };
+      const { mode = "prs", repo, agent, category, severity, verdict, state } = request.query;
+      const userId = request.auth!.userId;
+      const repos = await userRepos(userId);
+      if (repos.length === 0) return { mode, rows: [], total: 0 };
 
       const limit = request.query.limit ?? HISTORY_PAGE;
       const offset = request.query.offset ?? 0;
+      // No window given is the whole scan, not a default week: the archive is
+      // what this screen is for.
+      const since =
+        request.query.window === undefined
+          ? undefined
+          : new Date(Date.now() - parseWindowDays(request.query.window) * DAY_MS);
 
-      // Paged here rather than by `skip`/`take`: the archive counts pull
-      // requests, and SQL would count runs (`archivedPrs`). The tab is applied
-      // before the slice, so `total` and the offsets agree with what is shown.
-      // Only the page's sessions are fetched — the rest are needed by nothing.
-      const [rows, states] = await Promise.all([recentAnalyses(repos), prStates(repos)]);
-      const split = splitBy(archivedPrs(rows, states), viewOfRow);
-      const page = split[view].slice(offset, offset + limit);
+      const analyses = await historyAnalyses(repos, since);
 
+      if (mode === "sessions") {
+        const sessions = await prisma.session.findMany({
+          where: { userId, ...(since ? { startedAt: { gte: since } } : {}) },
+          orderBy: { startedAt: "desc" },
+          take: HISTORY_SCAN,
+          select: {
+            id: true,
+            agent: true,
+            startedAt: true,
+            endedAt: true,
+            repoFullName: true,
+            branch: true,
+            hasFileEdits: true,
+          },
+        });
+        const rows = sessionLogRows(sessions, analyses, { repo, agent });
+        return { mode, rows: rows.slice(offset, offset + limit), total: rows.length };
+      }
+
+      const [sessions, states] = await Promise.all([sessionsFor(analyses), prStates(repos)]);
+      const rows = historyRows(analyses, sessions, states, {
+        repo,
+        agent,
+        category,
+        severity,
+        verdict,
+        state,
+      });
+      return { mode, rows: rows.slice(offset, offset + limit), total: rows.length };
+    },
+  );
+
+  /**
+   * Every run on one pull request, oldest first, with the signal delta between
+   * neighbours. This is what a log row expands into — the half of `Analysis`
+   * the triage screen collapses away.
+   */
+  app.get<{ Querystring: { repo: string; pr: number } }>(
+    "/api/v1/history/runs",
+    {
+      onRequest: authenticate,
+      schema: {
+        querystring: {
+          type: "object",
+          required: ["repo", "pr"],
+          properties: { repo: { type: "string" }, pr: { type: "integer", minimum: 1 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { repo, pr } = request.query;
+      const repos = await userRepos(request.auth!.userId);
+      if (!repos.includes(repo)) return reply.code(404).send({ error: `no sessions for ${repo}` });
+
+      const rows = await prisma.analysis.findMany({
+        where: { repoFullName: repo, prNumber: pr },
+        orderBy: { createdAt: "asc" },
+        take: MAX_HISTORY_PAGE,
+        select: HISTORY_FIELDS,
+      });
+      return { repo, prNumber: pr, runs: runChain(rows.map(withNumericCost)) };
+    },
+  );
+
+  /**
+   * The three aggregates the history screen carries beside its log: the weekly
+   * trend, what the window cost, and how much of what ISY said was acted on.
+   * One route because the page needs all three at once and none of them is
+   * worth a round trip of its own.
+   */
+  app.get<{ Querystring: { weeks?: number; repo?: string } }>(
+    "/api/v1/history/summary",
+    {
+      onRequest: authenticate,
+      schema: {
+        querystring: {
+          type: "object",
+          properties: {
+            weeks: { type: "integer", minimum: 1, maximum: MAX_TREND_WEEKS },
+            repo: { type: "string" },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const weeks = request.query.weeks ?? TREND_WEEKS;
+      const repo = request.query.repo;
+      const empty = {
+        weeks,
+        trend: [] as TrendBucket[],
+        spend: spendSummary([]),
+        followThrough: followThrough([]),
+      };
+
+      const repos = await userRepos(request.auth!.userId);
+      const scope = repo ? repos.filter((name) => name === repo) : repos;
+      if (scope.length === 0) return empty;
+
+      const now = Date.now();
+      const rows = await historyAnalyses(scope, new Date(now - weeks * 7 * DAY_MS));
       return {
-        rows: logbookRows(page, await sessionsFor(page), states),
-        total: split[view].length,
-        counts: viewCounts(split),
+        weeks,
+        trend: trendBuckets(rows, { weeks, now }),
+        spend: spendSummary(rows),
+        followThrough: followThrough(rows),
       };
     },
   );

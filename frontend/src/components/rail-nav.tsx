@@ -1,6 +1,5 @@
 "use client"
 
-import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
@@ -24,17 +23,11 @@ export interface RailNavProps {
 /** DESIGN_SYSTEM_PATCH §2 — the product has no top header; this rail is it. */
 export function RailNav({}: RailNavProps = {}) {
   const pathname = usePathname()
-  const [hash, setHash] = useState("")
 
-  useEffect(() => {
-    const read = () => setHash(window.location.hash)
-    read()
-    window.addEventListener("hashchange", read)
-    return () => window.removeEventListener("hashchange", read)
-  }, [])
-
-  const dashboardActive = pathname === "/dashboard" && hash !== "#history"
-  const historyActive = pathname === "/dashboard" && hash === "#history"
+  // History used to be an anchor on the dashboard (`/dashboard#history`); it is
+  // a screen of its own now, so the rail no longer watches the hash.
+  const dashboardActive = pathname === "/dashboard"
+  const historyActive = pathname === "/history"
   const settingsActive = pathname === "/settings"
   const supportActive = pathname === "/support"
 
@@ -91,7 +84,7 @@ export function RailNav({}: RailNavProps = {}) {
         <TooltipTrigger
           render={
             <Link
-              href="/dashboard#history"
+              href="/history"
               aria-label="History"
               aria-current={historyActive ? "true" : undefined}
               className="relative flex h-12 w-full items-center justify-center"

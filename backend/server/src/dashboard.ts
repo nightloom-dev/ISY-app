@@ -29,6 +29,16 @@ export interface AnalysisRow {
   outcome: string;
   signals: unknown;
   createdAt: Date;
+  /**
+   * Columns only the history screen selects. Optional so the triage queries can
+   * keep asking for the narrow row: a card has no use for what a run cost.
+   */
+  prHeadSha?: string;
+  stage?: string;
+  costUsd?: number | null;
+  durationMs?: number | null;
+  tokensIn?: number | null;
+  tokensOut?: number | null;
 }
 
 export interface SessionRow {
@@ -36,6 +46,13 @@ export interface SessionRow {
   agent: string | null;
   startedAt: Date;
   endedAt: Date;
+}
+
+/** A session as the history screen lists it, which is more than an analysis knows. */
+export interface SessionLogSource extends SessionRow {
+  repoFullName: string;
+  branch: string;
+  hasFileEdits: boolean | null;
 }
 
 export type PrStatus = "ready" | "pending" | "reanalyzing";
@@ -61,18 +78,6 @@ export interface ActivePR {
   href: string;
 }
 
-export interface LogbookRow {
-  id: string;
-  date: string;
-  repo: string;
-  number: number;
-  title: string;
-  state: PrState;
-  score: number;
-  durationSec: number;
-  insightCount: number;
-  href: string;
-}
 
 /** One finding as `isy notes` prints it: what the reviewer scans, plus the task itself. */
 export interface TerminalNote {
@@ -279,46 +284,10 @@ export function durationSecOf(
 }
 
 /**
- * Zone 2: one row per pull request that is no longer open, newest first
- * (HOMEPAGE_SPEC §2.D — "плотная матрица закрытых PR").
- *
- * Both halves are why the caller pages over this array instead of over SQL:
- * `skip`/`take` on `Analysis` counts runs, and five pushes to one pull request
- * are five runs but one line.
- *
- * ponytail: the archive is therefore whatever `HISTORY_SCAN` reaches — a pull
- * request whose every run has scrolled past it is not listed at all, and
- * `total` counts what the window holds rather than the table. `DISTINCT ON
- * (repoFullName, prNumber)` joined to `PrState` lifts the cap when the archive
- * outgrows the window.
+ * Zone 2 of the triage screen used to be the archive of closed pull requests;
+ * it is now a screen of its own — `history.ts`, which lists open ones too and
+ * keeps the runs the split below throws away.
  */
-export function archivedPrs(rows: readonly AnalysisRow[], states: PrStates): AnalysisRow[] {
-  return latestPerPr(rows).filter((row) => stateOf(row, states) !== "open");
-}
-
-export function logbookRows(
-  rows: readonly AnalysisRow[],
-  sessions: ReadonlyMap<string, SessionRow>,
-  states: PrStates,
-): LogbookRow[] {
-  return rows
-    .filter((row) => row.outcome !== "error")
-    .map((row) => {
-      const signals = signalsOf(row);
-      return {
-        id: row.id,
-        date: row.createdAt.toISOString().slice(0, 10),
-        repo: row.repoFullName,
-        number: row.prNumber,
-        title: titleOf(row),
-        state: stateOf(row, states),
-        score: scoreOfSignals(signals),
-        durationSec: durationSecOf(row, sessions),
-        insightCount: signals.length,
-        href: href(row),
-      };
-    });
-}
 
 const HOT_SPOT_LIMIT = 6;
 const SEVERITY_RANK: Record<UiSeverity, number> = { critical: 3, friction: 2, assumption: 1 };

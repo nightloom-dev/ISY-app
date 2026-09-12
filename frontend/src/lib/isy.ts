@@ -282,16 +282,66 @@ export type ActivePR = PRSummary & {
   counts: Partial<Record<Severity, number>>
 }
 
-export type LogbookRow = {
+/**
+ * Why a run said what it said (`history.ts:verdictOf`). Derived server-side
+ * from the outcome and the stage the cascade stopped at — silence is a decision
+ * with a reason, and the history log is where the reason is printed.
+ */
+export type Verdict =
+  | "published"
+  | "reused"
+  | "error"
+  | "no_sessions"
+  | "no_candidates"
+  | "triage_declined"
+  | "below_threshold"
+  | "nothing_found"
+
+export const VERDICT_LABEL: Record<Verdict, string> = {
+  published: "published",
+  reused: "reused",
+  error: "error",
+  no_sessions: "no sessions",
+  no_candidates: "no candidates",
+  triage_declined: "triage declined",
+  below_threshold: "below threshold",
+  nothing_found: "nothing found",
+}
+
+/** What each verdict means, in the words a reader asking "why nothing?" needs. */
+export const VERDICT_HINT: Record<Verdict, string> = {
+  published: "A comment was posted on the pull request.",
+  reused: "Nothing changed since the last run, so no model was called.",
+  error: "The run failed before it reached a verdict.",
+  no_sessions: "No uploaded session matched this pull request.",
+  no_candidates: "The detectors found nothing worth paying a model for.",
+  triage_declined: "Triage read the session and judged it not worth a deep analysis.",
+  below_threshold: "The deep analysis found signals; the gate held them back.",
+  nothing_found: "The deep analysis read the session and found nothing.",
+}
+
+/** Only `error` is worth colour: every other verdict is a normal day. */
+export const VERDICT_CLASS: Partial<Record<Verdict, string>> = {
+  error: "text-critical",
+  published: "text-fg-muted",
+}
+
+export type HistoryMode = "prs" | "sessions"
+
+export type HistoryRow = {
   id: string
   date: string
   repo: string
   number: number
   title: string
   state: PRState
+  agent: AgentKind
+  verdict: Verdict
   score: number
   durationSec: number
   insightCount: number
+  /** Runs on this pull request inside the window — how long the chain is. */
+  runs: number
   href: string
 }
 
@@ -307,6 +357,84 @@ export type ViewCounts = Record<DashboardView, number>
 
 export function parseView(value: string | undefined): DashboardView {
   return value === "clean" ? "clean" : "work"
+}
+
+/** One upload, including the ones no pull request ever claimed. */
+export type SessionLogRow = {
+  id: string
+  date: string
+  agent: AgentKind
+  repo: string
+  branch: string
+  durationSec: number
+  /** Null means no version of this session has been parsed yet. */
+  hasFileEdits: boolean | null
+  pr: { repo: string; number: number; href: string } | null
+}
+
+/** One run inside a pull request's chain, with the delta against the run before. */
+export type RunRow = {
+  id: string
+  at: string
+  sha: string | null
+  stage: string | null
+  verdict: Verdict
+  insightCount: number
+  added: number
+  resolved: number
+  href: string
+}
+
+export type TrendBucket = {
+  start: string
+  prs: number
+  counts: Record<Severity, number>
+}
+
+export type SpendSummary = {
+  runs: number
+  reused: number
+  paid: number
+  costUsd: number
+  tokensIn: number
+  tokensOut: number
+  medianDurationMs: number | null
+}
+
+export type FollowThrough = {
+  resolved: number
+  outstanding: number
+  prs: number
+}
+
+export type HistorySummary = {
+  weeks: number
+  trend: TrendBucket[]
+  spend: SpendSummary
+  followThrough: FollowThrough
+}
+
+/** `report.ts:CATEGORY_LABELS`, for the filter that has to name them. */
+export const CATEGORY_LABEL: Record<string, string> = {
+  abandoned_approach: "Abandoned approach",
+  unverified_assumption: "Unverified assumption",
+  known_gap: "Known gap",
+  test_modified_to_pass: "Test weakened to pass",
+  external_dependency: "New dependency",
+  unverified_fix: "Never run after the change",
+  error_suppressed: "Error suppressed",
+  destructive_command: "Destructive command",
+  user_correction_ignored: "Correction not applied",
+  stale_context: "Resumed on stale context",
+}
+
+/** Two letters, because the log has room for two. Full name lives in the tooltip. */
+export const AGENT_SHORT: Record<AgentKind, string> = {
+  "claude-code": "CC",
+  "codex-cli": "CX",
+  "kimi-cli": "KI",
+  "gemini-cli": "GM",
+  unknown: "··",
 }
 
 export type HotSpot = { path: string; failures: number; dominant: Severity }
