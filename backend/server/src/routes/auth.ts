@@ -1,8 +1,15 @@
-import { randomUUID } from "node:crypto";
-import type { FastifyInstance } from "fastify";
-import { authenticateAny, clearSessionCookie, setSessionCookie, waitlistOn } from "../auth.js";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import type { FastifyInstance, FastifyReply } from "fastify";
+import {
+  authenticateAny,
+  clearSessionCookie,
+  readCookie,
+  setSessionCookie,
+  waitlistOn,
+} from "../auth.js";
 import { prisma } from "../db.js";
-import { createExpiringSet, generateToken, hashToken, tokenPreview } from "../tokens.js";
+import { DEFAULT_RETURN_TO, safeReturnTo } from "../return-to.js";
+import { createExpiringMap, generateToken, hashToken, tokenPreview } from "../tokens.js";
 
 const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
@@ -18,7 +25,75 @@ const WEB_STATE_PREFIX = "web:";
 /** Where the dashboard keeps this account's keys (`frontend/src/app/(app)/settings/api_keys`). */
 const KEYS_PATH = "/settings/api_keys";
 
-const pendingStates = createExpiringSet(STATE_TTL_MS);
+/**
+ * `state` and the path the sign-in was headed for. The pair has to be stored,
+ * not carried: GitHub echoes back whatever it was given, so a `returnTo` read
+ * off the callback's own query string is a destination an attacker chose. Bound
+ * to the state instead, it can only be the one this server validated when it
+ * started the round trip. The CLI flow stores the empty string — it has no page
+ * to return to.
+ */
+const pendingStates = createExpiringMap<string>(STATE_TTL_MS);
+
+/**
+ * The same `state`, in a cookie, for the browser flow only.
+ *
+ * Without it `state` proves the round trip started here but not that it started
+ * in *this* browser: an attacker can run the flow against their own GitHub
+ * account, stop at the redirect holding a valid `code` and `state`, and lead a
+ * victim to the callback — whose browser then gets a cookie for the attacker's
+ * account, and whose next few clicks happen inside it. Requiring the state to
+ * come back in a cookie as well as in the query binds the two ends together;
+ * `SameSite=Lax` still sends it, because the callback is a top-level GET.
+ *
+ * Two sign-ins started in one browser leave only the newer one working — the
+ * older tab's cookie is overwritten. That is the honest cost, and it is smaller
+ * than the hole.
+ *
+ * The CLI flow does not get one: its browser is not where the token ends up,
+ * and there is no session to plant.
+ */
+const STATE_COOKIE = "isy_oauth_state";
+
+function setStateCookie(reply: FastifyReply, state: string, secure: boolean): void {
+  const attributes = [
+    `${STATE_COOKIE}=${encodeURIComponent(state)}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    // Outlives nothing: the same ten minutes the state itself gets.
+    `Max-Age=${Math.floor(STATE_TTL_MS / 1000)}`,
+  ];
+  if (secure) attributes.push("Secure");
+  reply.header("set-cookie", attributes.join("; "));
+}
+
+function clearStateCookie(reply: FastifyReply): void {
+  reply.header("set-cookie", `${STATE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+}
+
+/** Constant-time, because the comparison is between two secrets. */
+function sameState(a: string | undefined, b: string): boolean {
+  if (a === undefined) return false;
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/**
+ * Why a sign-in ended early, in the vocabulary `/signin` prints. The browser
+ * gets this code and nothing else: GitHub's own answer can carry the code or
+ * the token it refused, and that belongs in the log.
+ */
+type SignInFailure = "state_expired" | "github_denied" | "exchange_failed" | "profile_failed";
+
+/** The same failures for the CLI flow, which has no page to redirect to. */
+const FAILURE_MESSAGE: Record<SignInFailure, string> = {
+  state_expired: "state is unknown or expired, restart the sign-in",
+  github_denied: "GitHub did not authorise the sign-in",
+  exchange_failed: "GitHub rejected the code, restart the sign-in",
+  profile_failed: "could not read the GitHub profile",
+};
 
 interface OauthConfig {
   clientId: string;
@@ -31,6 +106,21 @@ export function webBaseUrl(): string {
   const url = process.env.PUBLIC_WEB_URL ?? process.env.PUBLIC_BASE_URL;
   if (!url) throw new Error("PUBLIC_WEB_URL or PUBLIC_BASE_URL must be set");
   return url.replace(/\/+$/, "");
+}
+
+/**
+ * The sign-in page, carrying why it is being shown again. `returnTo` rides
+ * along so "Try again" still knows where the visitor was headed — it is only
+ * ever a value `safeReturnTo` already passed, never one off this request.
+ *
+ * Which means `state_expired` is the one failure that cannot carry it: the
+ * destination lived in the binding that just expired. Retrying from there ends
+ * at the default, and that is the cost of not reading it off the callback.
+ */
+function signInUrl(failure: SignInFailure, returnTo: string): string {
+  const query = new URLSearchParams({ error: failure });
+  if (returnTo && returnTo !== DEFAULT_RETURN_TO) query.set("returnTo", returnTo);
+  return `${webBaseUrl()}/signin?${query.toString()}`;
 }
 
 /**
@@ -84,7 +174,10 @@ async function exchangeCode(code: string, config: OauthConfig): Promise<string> 
   };
 
   if (!response.ok || !payload.access_token) {
-    throw new Error(payload.error_description ?? payload.error ?? "GitHub rejected the code");
+    // The status belongs in the message: the browser is only ever told
+    // `exchange_failed`, so this line is the whole diagnosis.
+    const said = payload.error_description ?? payload.error ?? "no access_token in the answer";
+    throw new Error(`GitHub rejected the code (${response.status}): ${said}`);
   }
   return payload.access_token;
 }
@@ -98,9 +191,12 @@ async function fetchGithubUser(accessToken: string): Promise<{ id: number; login
     },
   });
 
-  const payload = (await response.json()) as { id?: number; login?: string };
+  const payload = (await response.json()) as { id?: number; login?: string; message?: string };
   if (!response.ok || typeof payload.id !== "number" || typeof payload.login !== "string") {
-    throw new Error("could not read the GitHub profile");
+    // Same reason as above, and here the status is the only thing that tells a
+    // revoked token (401) from a rate limit (403) from a body we cannot read.
+    const said = payload.message ? `: ${payload.message}` : "";
+    throw new Error(`could not read the GitHub profile (${response.status}${said})`);
   }
   return { id: payload.id, login: payload.login };
 }
@@ -165,39 +261,101 @@ uploading the moment access opens.</p>
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.get<{ Querystring: { web?: string } }>("/auth/github", async (request, reply) => {
-    const web = request.query.web !== undefined;
-    const config = oauthConfig(web);
-    const state = (web ? WEB_STATE_PREFIX : "") + randomUUID();
-    pendingStates.issue(state);
+  app.get<{ Querystring: { web?: string; returnTo?: string } }>(
+    "/auth/github",
+    async (request, reply) => {
+      const web = request.query.web !== undefined;
+      const config = oauthConfig(web);
+      const state = (web ? WEB_STATE_PREFIX : "") + randomUUID();
+      // Validated here rather than on the callback, so the only `returnTo` that
+      // can ever reach a `Location` header is one this server already approved.
+      pendingStates.issue(state, web ? safeReturnTo(request.query.returnTo) : "");
+      if (web) setStateCookie(reply, state, config.redirectUri.startsWith("https:"));
 
-    const url = new URL(AUTHORIZE_URL);
-    url.searchParams.set("client_id", config.clientId);
-    url.searchParams.set("redirect_uri", config.redirectUri);
-    url.searchParams.set("state", state);
-    // No scopes: GET /user already returns the id and login we need.
-    url.searchParams.set("scope", "");
+      const url = new URL(AUTHORIZE_URL);
+      url.searchParams.set("client_id", config.clientId);
+      url.searchParams.set("redirect_uri", config.redirectUri);
+      url.searchParams.set("state", state);
+      // No scopes: GET /user already returns the id and login we need.
+      url.searchParams.set("scope", "");
 
-    return reply.redirect(url.toString(), 302);
-  });
+      return reply.redirect(url.toString(), 302);
+    },
+  );
 
-  app.get<{ Querystring: { code?: string; state?: string; error_description?: string } }>(
+  app.get<{
+    Querystring: {
+      code?: string;
+      state?: string;
+      error?: string;
+      error_description?: string;
+    };
+  }>(
     "/auth/github/callback",
     async (request, reply) => {
-      const { code, state } = request.query;
-      if (!code || !state) {
-        return reply.code(400).send({ error: "code and state are required" });
-      }
-      if (!pendingStates.consume(state)) {
-        return reply.code(400).send({ error: "state is unknown or expired, restart the sign-in" });
-      }
-
+      // Narrowed rather than destructured: a repeated query parameter arrives
+      // as an array, and every string method below would throw on one.
+      const code = typeof request.query.code === "string" ? request.query.code : undefined;
+      const state = typeof request.query.state === "string" ? request.query.state : undefined;
       // `state` is what survived the round trip, so it — not the host this
       // request happened to arrive on — says which redirect_uri was signed for.
-      const web = state.startsWith(WEB_STATE_PREFIX);
+      // It says so even when it is no longer pending: the prefix is enough to
+      // send the failure to a page instead of to raw JSON. Forging the prefix
+      // buys nothing — the reply is the sign-in page either way.
+      const web = state?.startsWith(WEB_STATE_PREFIX) ?? false;
+      // Consumed before anything can go wrong, so a state is one-shot however
+      // the attempt ends. `undefined` means it was never issued here, or the
+      // ten minutes ran out.
+      const pending = state ? pendingStates.consume(state) : undefined;
+      const returnTo = pending ?? DEFAULT_RETURN_TO;
+
+      /** The one way out of this handler that is not a signed-in browser. */
+      const fail = (failure: SignInFailure, detail?: unknown) => {
+        request.log.warn({ err: detail, failure, web }, "github sign-in failed");
+        if (!web) return reply.code(400).send({ error: FAILURE_MESSAGE[failure] });
+        clearStateCookie(reply);
+        return reply
+          .header("cache-control", "no-store")
+          .redirect(signInUrl(failure, returnTo), 302);
+      };
+
+      // GitHub says no by redirecting here with a reason instead of a code —
+      // the user pressing Cancel on the consent screen is the common one.
+      if (request.query.error) {
+        // Straight off the query, so it is as long as the sender cares to make
+        // it; the log takes a clamped copy rather than whatever arrived.
+        const said = request.query.error_description ?? request.query.error;
+        return fail("github_denied", typeof said === "string" ? said.slice(0, 200) : said);
+      }
+      // Split rather than combined: these are the only two failures whose
+      // detail we write ourselves, so collapsing them would put a wrong reason
+      // in the log for free.
+      if (!state) return fail("state_expired", "no state on the callback");
+      if (!code) return fail("exchange_failed", "no code on the callback");
+      if (pending === undefined) return fail("state_expired");
+      // Back through this server, and back through the browser that started it
+      // — see STATE_COOKIE for what the second half is worth.
+      if (web && !sameState(readCookie(request.headers.cookie, STATE_COOKIE), state)) {
+        return fail("state_expired", "state did not come back in the cookie that issued it");
+      }
+
       const config = oauthConfig(web);
-      const accessToken = await exchangeCode(code, config);
-      const githubUser = await fetchGithubUser(accessToken);
+
+      let accessToken: string;
+      try {
+        accessToken = await exchangeCode(code, config);
+      } catch (error) {
+        // The body of GitHub's answer can carry the code it refused; it goes to
+        // the log, and the browser gets nothing but the failure's name.
+        return fail("exchange_failed", error);
+      }
+
+      let githubUser: { id: number; login: string };
+      try {
+        githubUser = await fetchGithubUser(accessToken);
+      } catch (error) {
+        return fail("profile_failed", error);
+      }
 
       const user = await prisma.user.upsert({
         where: { githubId: githubUser.id },
@@ -220,11 +378,15 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         // Same token as the CLI gets, kept in an HttpOnly cookie so the browser
         // never has to hold it in reachable storage.
         setSessionCookie(reply, token, config.redirectUri.startsWith("https:"));
-        // The dashboard, not the landing: it is also the page that tells a
-        // waitlisted account where it stands.
+        // Spent, and Fastify appends rather than replaces `set-cookie`, so it
+        // leaves with the session cookie rather than lingering for ten minutes.
+        clearStateCookie(reply);
+        // A waitlisted account goes to the dashboard whatever it was headed
+        // for: that is the one screen that explains where it stands, and most
+        // of the others answer a 403 with an error page.
         return reply
           .header("cache-control", "no-store")
-          .redirect(`${webBaseUrl()}/dashboard`, 302);
+          .redirect(webBaseUrl() + (admitted ? returnTo : DEFAULT_RETURN_TO), 302);
       }
 
       return reply

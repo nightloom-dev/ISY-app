@@ -25,10 +25,17 @@ export function SignOut() {
     setError(null)
     try {
       const response = await fetch("/auth/logout", { method: "POST" })
-      if (!response.ok) throw new Error(`the server answered ${response.status}`)
+      // 401 is the same end state by another route: the token was already gone,
+      // and the server clears the cookie on its way to saying so.
+      if (!response.ok && response.status !== 401) {
+        throw new Error(`the server answered ${response.status}`)
+      }
       // `replace`, not `push`: the dashboard behind this page now needs a
-      // sign-in, and Back should not walk into it.
+      // sign-in, and Back should not walk into it. `refresh()` on top, because
+      // every product screen is a server component and the router cache would
+      // otherwise re-render the signed-in payload it still holds.
       router.replace("/")
+      router.refresh()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "could not sign out")
       setPending(false)

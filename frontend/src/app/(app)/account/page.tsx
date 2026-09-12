@@ -2,8 +2,9 @@ import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 
 import { AccountView } from "@/components/account-view"
-import { SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import { Unauthorized, api } from "@/lib/api"
 import type { AccountData } from "@/lib/isy"
+import { signInHref } from "@/lib/routes"
 
 export const metadata: Metadata = {
   title: "Account — ISY",
@@ -20,7 +21,7 @@ export default async function AccountPage() {
   try {
     account = await api<AccountData>("/api/v1/account")
   } catch (error) {
-    if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
+    if (error instanceof Unauthorized) redirect(signInHref("/account"))
     throw error
   }
 

@@ -4,8 +4,9 @@ import type { Repo } from "@/components/repo-select"
 import { parseSection } from "@/components/settings-nav"
 import { SettingsView } from "@/components/settings-view"
 import { WaitlistScreen } from "@/components/waitlist-screen"
-import { SIGN_IN_PATH, Unauthorized, Waitlisted, api } from "@/lib/api"
+import { Unauthorized, Waitlisted, api } from "@/lib/api"
 import type { RepoConfigResponse, UserSettings } from "@/lib/isy"
+import { signInHref } from "@/lib/routes"
 
 /**
  * The account's analysis settings — the object `isy settings` prints — with the
@@ -21,6 +22,15 @@ import type { RepoConfigResponse, UserSettings } from "@/lib/isy"
  * it. It is only how a link from the keys page says which group to open on.
  */
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
+  const query = await searchParams
+  const asked = query.repo
+  // Rebuilt rather than read: a server component has no URL of its own, and
+  // coming back to Settings without the repository that was open would lose it.
+  const here =
+    typeof asked === "string"
+      ? `/settings?repo=${encodeURIComponent(asked)}`
+      : "/settings"
+
   let data: [{ settings: UserSettings }, { repos: Repo[] }]
   try {
     data = await Promise.all([
@@ -28,14 +38,12 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       api<{ repos: Repo[] }>("/api/v1/repos"),
     ])
   } catch (error) {
-    if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
+    if (error instanceof Unauthorized) redirect(signInHref(here))
     if (error instanceof Waitlisted) return <WaitlistScreen />
     throw error
   }
 
   const [{ settings }, { repos }] = data
-  const query = await searchParams
-  const asked = query.repo
   const selected =
     typeof asked === "string" && repos.some((repo) => repo.id === asked)
       ? asked

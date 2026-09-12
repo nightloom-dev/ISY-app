@@ -2,9 +2,10 @@ import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 
 import { ApiKeysView } from "@/components/api-keys-view"
-import { SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import { Unauthorized, api } from "@/lib/api"
 import type { ApiKeysResponse } from "@/lib/isy"
 import { requestNow } from "@/lib/now"
+import { API_KEYS_PATH, signInHref } from "@/lib/routes"
 
 export const metadata: Metadata = {
   title: "API keys — ISY",
@@ -23,7 +24,7 @@ export default async function ApiKeysPage() {
   try {
     data = await api<ApiKeysResponse>("/api/v1/keys")
   } catch (error) {
-    if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
+    if (error instanceof Unauthorized) redirect(signInHref(API_KEYS_PATH))
     throw error
   }
 
