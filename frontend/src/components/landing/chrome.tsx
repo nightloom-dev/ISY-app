@@ -1,5 +1,5 @@
-import type { ReactNode } from "react"
 import Link from "next/link"
+import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 import { IsyMark } from "@/components/isy-mark"
@@ -88,15 +88,22 @@ export function Section({
 }
 
 /**
- * `rhythm.md: scale`. Three steps off the landing type scale:
- * pinnacle = `l-hero`, normal = `l-h2`, minor = `l-h2-sm`.
+ * `rhythm.md: scale`. Four steps off the landing type scale:
+ * pinnacle = `l-hero`, major = `l-h1`, normal = `l-h2`, minor = `l-h2-sm`.
  *
- * The pinnacle exists once, in 01, and `--text-l-hero` exists for it alone.
+ * `major` is the step between the peak and the body of a page, and only a page
+ * whose peak is its own claim can afford it: at 56/40 the two are a step apart
+ * rather than the 56/30 the landing needs, where the first screen has to read
+ * as the top of a page nine sections long.
+ *
+ * The pinnacle exists once per page — the landing spends it in 01, `/pricing`
+ * on its own first screen — and `--text-l-hero` exists for that one claim.
  * Below `md` all three drop a step — the peak to `l-h1-sm`, because 56px on a
  * 375 viewport is the whole first screen and nothing else.
  */
 const SCALE = {
   pinnacle: "text-l-h1-sm md:text-l-hero max-w-[20em]",
+  major: "text-l-h1-sm md:text-l-h1 max-w-[22em]",
   normal: "text-l-h2-sm md:text-l-h2 max-w-[24em]",
   minor: "text-l-h2-sm max-w-[26em]",
 } as const
@@ -269,11 +276,11 @@ export function Split({
 /**
  * ponytail: stub top bar — lockup, three nav links and one CTA; no scroll
  * state, no mobile menu, and the nav is hidden below `md` rather than folded
- * into one. Docs points at its route; Pricing and Contact do not exist yet and
- * stay `#` until they do.
+ * into one. Pricing and Docs point at their routes; Contact stays `#` until
+ * it has one.
  */
 const NAV = [
-  { label: "Pricing", href: "#" },
+  { label: "Pricing", href: "/pricing" },
   { label: "Docs", href: "/docs" },
   { label: "Contact", href: "#" },
 ] as const
@@ -336,5 +343,42 @@ export function TopBar({
         </nav>
       </div>
     </header>
+  )
+}
+
+/**
+ * The landing is drawn without one on purpose, so this is not on it: a page
+ * that is only three sections long needs somewhere to end, and the links are
+ * the nav's own array rather than a second copy that can drift from it.
+ */
+export function Footer() {
+  return (
+    <footer className="w-full border-t border-border-subtle bg-canvas">
+      <div className="mx-auto flex w-full flex-col items-start gap-l-stack px-l-gutter-sm py-8 md:flex-row md:items-center md:justify-between md:px-16">
+        <Link
+          href="/"
+          className="text-l-lead font-semibold tracking-tight text-fg-strong transition-opacity duration-[var(--duration-base)] ease-out hover:opacity-[0.72] hover:duration-[var(--duration-fast)]"
+        >
+          ISY
+        </Link>
+
+        <ul className="flex items-center gap-6">
+          {NAV.map(({ label, href }) => (
+            <li key={label}>
+              <a
+                href={href}
+                className="text-l-caption text-fg-muted transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:duration-[var(--duration-fast)]"
+              >
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
+
+        <p className="text-l-caption text-fg-muted tabular">
+          © {new Date().getFullYear()} ISY
+        </p>
+      </div>
+    </footer>
   )
 }
