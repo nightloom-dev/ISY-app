@@ -6,7 +6,15 @@ import { cn } from "@/lib/utils"
 
 type Plan = {
   name: string
-  /** USD per month on monthly billing. 0 = Free. */
+  /**
+   * USD per month on monthly billing. 0 = Free. Sized against the measured cost
+   * of a paid run (`account.ts:PLANS`), which is why none of these is the round
+   * number just below it: at $10 a Solo subscriber who spends their whole month
+   * costs more than half of what they pay.
+   *
+   * Eleven months over twelve turns 12, 24 and 18 into 11, 22 and 16.50 a
+   * month, billed 132, 264 and 198 a year.
+   */
   monthly: number
   /** Team is billed per member; the other three are one flat account price. */
   perSeat?: boolean
@@ -24,63 +32,76 @@ type Plan = {
 }
 
 /**
- * Ten months for twelve — the whole yearly discount, as one number. The annual
- * prices are divided out of the monthly ones below, so there is no second set
- * of figures that can disagree with this one.
+ * Eleven months for twelve — the whole yearly discount, as one number. The
+ * annual prices are divided out of the monthly ones below, so there is no
+ * second set of figures that can disagree with this one.
  */
-const YEARLY_MONTHS = 10
+const YEARLY_MONTHS = 11
 
+/**
+ * The four plans, and nothing a plan does not actually change.
+ *
+ * Every line here is a limit the server enforces in one named place
+ * (`account.ts:PLANS`): repositories in `visibleRepos`, pull requests and runs
+ * per pull request in `billing.ts:checkQuota`, the hot spots window in
+ * `windowDaysFor`, history behind `auth.ts:requirePaid`, keys in
+ * `routes/keys.ts`. The full cascade, the local stage 0, `.isy.yml` and
+ * `isy settings` are on every plan including Free, so they are not sold here —
+ * a feature list that quotes what the free plan already has is the fastest way
+ * to make the paid ones look like nothing.
+ *
+ * The pull request counts are the advertised `prs`, not the enforced
+ * `analyses`: what is metered is a paid model run, and at the measured 0.53
+ * runs per pull request these are the same allowance said in the unit the
+ * reader has.
+ */
 const PLANS: Plan[] = [
   {
     name: "Free",
     monthly: 0,
-    blurb: "One repository, the local detectors, and a comment when there is one to leave.",
+    blurb: "One repository, the local detectors, and a comment only when there is one to leave.",
     features: [
       "1 repository",
-      "10 analyzed pull requests / month",
-      "Local stage 0, unmetered",
-      "Sticky comment on the pull request",
+      "10 pull requests a month",
+      "1 analysis per pull request",
+      "Hot spots for the last 24 hours",
     ],
     cta: "Start free",
   },
   {
-    name: "Advanced",
-    monthly: 15,
-    blurb: "For one developer running agents across more than one project.",
+    name: "Solo",
+    monthly: 12,
+    blurb: "For one developer running agents across every project they own.",
     inherits: "Free",
     features: [
-      "5 repositories",
-      "150 analyzed pull requests / month",
-      "Full cascade: triage and deep pass",
-      "Per-repository .isy.yml",
+      "Every repository",
+      "50 pull requests a month",
+      "3 analyses per pull request",
+      "History and hot spots over any window",
+      "Credits when the month runs out",
     ],
-    cta: "Choose Advanced",
+    cta: "Choose Solo",
   },
   {
     name: "Pro",
-    monthly: 30,
-    blurb: "Every repository you own, analyzed with the full context pass.",
-    inherits: "Advanced",
-    features: [
-      "Unlimited repositories",
-      "1000 analyzed pull requests / month",
-      "Call sites pulled into the deep pass",
-      "Personal category settings",
-    ],
+    monthly: 24,
+    blurb: "The same product with twice the month in it.",
+    inherits: "Solo",
+    features: ["100 pull requests a month", "5 analyses per pull request"],
     cta: "Choose Pro",
     featured: true,
   },
   {
     name: "Team",
-    monthly: 20,
+    monthly: 18,
     perSeat: true,
-    blurb: "One bill, one dashboard, every author on the pull request.",
-    inherits: "Pro, for each member",
+    blurb: "One pool of analyses, and it does not matter which member spends it.",
+    inherits: "Solo, for every member",
     features: [
-      "All authors' sessions on one report",
-      "Shared repository dashboard",
-      "Org-wide category defaults",
-      "Priority support",
+      "80 pull requests a month per member",
+      "5 analyses per pull request",
+      "Seats share one pool — one member may use all of it",
+      "20 CLI keys",
     ],
     cta: "Choose Team",
   },
@@ -99,7 +120,11 @@ const PERIODS = [
    * stays lit while Monthly is selected — where it is not true of the price on
    * screen.
    */
-  { label: "Yearly", note: `${12 - YEARLY_MONTHS} months free`, yearly: true },
+  {
+    label: "Yearly",
+    note: `${12 - YEARLY_MONTHS} month${12 - YEARLY_MONTHS === 1 ? "" : "s"} free`,
+    yearly: true,
+  },
 ] as const
 
 /**

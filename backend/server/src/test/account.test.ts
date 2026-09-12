@@ -179,20 +179,34 @@ test("an unknown plan reads as free", () => {
 
 test("every paid plan can pay for what it allows", () => {
   // The sizing rule the numbers came from: models may eat at most half of what
-  // a plan brings in, at EUR 0.16 a run (the measured 90th percentile) and a 2%
-  // payment fee. `free` is not in it — it earns nothing, so it is sized by what
+  // a plan brings in, at USD 0.186 a run (the measured 90th percentile) and a
+  // 2% payment fee. The prices are the ones on `/pricing`. `free` is not in it — it earns nothing, so it is sized by what
   // it may cost instead.
-  const price = { solo: 9, pro: 19, team: 15 };
+  const price = { solo: 12, pro: 24, team: 18 };
   for (const [tier, monthly] of Object.entries(price)) {
     const plan = PLANS[tier as keyof typeof price];
     assert.ok(
-      plan.analyses * 0.16 <= (monthly * 0.98) / 2 + 0.001,
+      plan.analyses * 0.186 <= (monthly * 0.98) / 2 + 0.001,
       `${tier}: ${plan.analyses} analyses cost more than half its price`,
     );
   }
 
+  // A year is bought at eleven months' price, and buys the same monthly
+  // allowance (`account.ts:PLANS`). The half-of-revenue rule barely survives
+  // the discount — 52% at the p90 cost — but the margin has to hold outright:
+  // a subscriber who spends every analysis they are given may never cost more
+  // than they pay.
+  for (const [tier, monthly] of Object.entries(price)) {
+    const plan = PLANS[tier as keyof typeof price];
+    const yearly = ((monthly * 11) / 12) * 0.98;
+    assert.ok(
+      plan.analyses * 0.186 <= yearly + 0.001,
+      `${tier}: a yearly subscriber can cost more than they pay`,
+    );
+  }
+
   // What one free account can cost if it uses everything it is given.
-  assert.ok(PLANS.free.analyses * 0.16 <= 1);
+  assert.ok(PLANS.free.analyses * 0.186 <= 1);
 
   for (const [tier, plan] of Object.entries(PLANS)) {
     // One pull request may never spend a whole cycle on its own.

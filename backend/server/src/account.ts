@@ -177,15 +177,27 @@ export function spendSummary(rows: readonly SpendRow[], weeks = SPEND_WEEKS): Sp
  * here is per-account.
  *
  * The numbers come from measured production cost, not from a round figure. One
- * paid run costs EUR 0.16 at the 90th percentile; the payment fee is 2%; and
+ * paid run costs USD 0.186 at the 90th percentile; the payment fee is 2%; and
  * the rule is that models may eat at most half of what a plan brings in:
  *
- *     analyses = price * 0.98 / 2 / 0.16
+ *     analyses = price * 0.98 / 2 / 0.186
+ *
+ * Which is also why the prices on `/pricing` are $12, $24 and $18 a seat
+ * rather than the rounder figures under them: at $10 a Solo subscriber who
+ * spends their whole allowance costs more than half of what they pay.
  *
  * `analyses` is therefore the number that is enforced, and `prs` is the number
  * that is advertised — roughly what those analyses are worth in pull requests
  * at the measured 0.53 paid runs per pull request. Only the first is a promise
  * this code can keep, so it is also the one the account screen counts down.
+ *
+ * Paying by the year is eleven months for twelve, and it buys the same
+ * allowance: the cycle is a calendar month whatever the subscription's term
+ * (`cycleWindow`), so nothing in this table knows which one was bought. What
+ * that costs is margin, not money — at 11/12 of the price the models' worst
+ * case is 52% of the revenue rather than half, and their measured average is
+ * 35%. The second half of the sizing rule is the one that has to hold on a
+ * yearly price, and `account.test.ts` checks it there.
  */
 export interface Plan {
   /** Paid model runs per cycle. The cap the cascade actually enforces. */
