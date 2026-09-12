@@ -42,7 +42,7 @@ export interface LlmProvider {
  * No default endpoint on purpose. Model ids belong to whichever gateway
  * `ISY_LLM_URL` names, so a wrong-but-plausible default answers a valid request
  * with "Model <id> is not supported" and the misconfiguration reads as a model
- * problem. Missing config fails loudly instead, like `DEEPSEEK_API_KEY` does.
+ * problem. Missing config fails loudly instead, like `ISY_LLM_KEY` does.
  */
 const DEFAULT_TIMEOUT_MS = 120_000;
 
@@ -54,8 +54,10 @@ const DEFAULT_TIMEOUT_MS = 120_000;
  * under-reports. Re-check the prices before anyone reads the numbers (§7.4).
  */
 const PRICE_PER_MTOK: Record<string, { in: number; out: number }> = {
-  "deepseek-v4-flash": { in: 0.07, out: 0.28 },
-  "deepseek-v4-pro": { in: 0.28, out: 1.12 },
+  "meta/muse-spark-1.3": { in: 1.25, out: 4.25 },
+  // The contributor tier is cheap because Meta may train on what is sent, and
+  // what is sent here is the user's transcript: test only, never prod.
+  "meta/muse-spark-1.3-contributor": { in: 0.1, out: 0.2 },
 };
 
 export function costUsd(model: string, tokensIn: number, tokensOut: number): number {
@@ -67,7 +69,7 @@ export function costUsd(model: string, tokensIn: number, tokensOut: number): num
 interface ChatCompletion {
   /** `reasoning` is an OpenRouter extension; a gateway without it simply omits it. */
   choices?: { message?: { content?: string; reasoning?: string } }[];
-  /** `cost` is an OpenRouter extension; DeepSeek and the Zen gateway omit it. */
+  /** `cost` is an OpenRouter extension; most gateways omit it. */
   usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
 }
 
@@ -111,8 +113,8 @@ export function parseCompletion(body: ChatCompletion, model: string): LlmRespons
 /**
  * How the provider is asked for JSON, strongest first.
  *
- * `json_schema` is what OpenAI and DeepSeek accept directly and it is the only
- * one that guarantees the shape. Gateways in front of them often do not: the
+ * `json_schema` is what a vendor's own endpoint accepts directly and it is the
+ * only one that guarantees the shape. Gateways in front of them often do not: the
  * OpenCode Zen gateway answers `400 This response_format type is unavailable
  * now`. Since the operator picks the gateway and cannot be expected to know
  * which modes it speaks, the provider finds out for itself.
@@ -209,11 +211,25 @@ function systemFor(format: ResponseFormat, req: LlmRequest): string {
   return `${req.system}\n\nReturn one JSON object and nothing else. It must match this JSON Schema exactly:\n${JSON.stringify(req.responseSchema)}`;
 }
 
-export function deepseekProvider(): LlmProvider {
+/**
+ * ponytail: `DEEPSEEK_API_KEY` is the name this variable had while the gateway
+ * was DeepSeek's. Read as a fallback so a deploy does not have to land in the
+ * same minute as the edit to the environment file; drop it once every
+ * environment names it `ISY_LLM_KEY`. The eval scripts check the same two.
+ */
+export function gatewayKey(): string | undefined {
+  return process.env.ISY_LLM_KEY ?? process.env.DEEPSEEK_API_KEY;
+}
+
+/**
+ * Named for the gateway, not for whoever is behind it today: the model is an
+ * `ISY_MODEL_*` id and the vendor changes without this file changing with it.
+ */
+export function gatewayProvider(): LlmProvider {
   return {
     async complete(req: LlmRequest): Promise<LlmResponse> {
-      const apiKey = process.env.DEEPSEEK_API_KEY;
-      if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not set");
+      const apiKey = gatewayKey();
+      if (!apiKey) throw new Error("ISY_LLM_KEY is not set");
 
       const url = process.env.ISY_LLM_URL;
       if (!url) throw new Error("ISY_LLM_URL is not set");

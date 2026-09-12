@@ -848,8 +848,11 @@ export function parseDeepResponse(json: unknown): ModelSignalsResponse {
   return json;
 }
 
+/** No default, for the reason `stage1.ts:triageModel` gives. */
 export function deepModel(): string {
-  return process.env.ISY_MODEL_DEEP ?? "deepseek-v4-pro";
+  const model = process.env.ISY_MODEL_DEEP;
+  if (!model) throw new Error("ISY_MODEL_DEEP is not set");
+  return model;
 }
 
 export async function runStage2(

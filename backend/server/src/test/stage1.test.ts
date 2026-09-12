@@ -170,6 +170,10 @@ test("the triage call carries the schema, so the gateway answers in shape", asyn
   const parsed = eligibleSession();
   const input = buildTriageInput([{ session: parsed, stage0: runStage0(parsed) }]);
 
+  // `triageModel` has no default any more: the id is the operator's, and the
+  // assertion below is that the request carries whatever it is.
+  process.env.ISY_MODEL_TRIAGE = "test/triage-model";
+
   let sent: LlmRequest | undefined;
   const { triage } = await runStage1(input, {
     async complete(request) {

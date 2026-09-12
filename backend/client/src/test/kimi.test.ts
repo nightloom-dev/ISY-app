@@ -260,6 +260,8 @@ test("reads the event-log format newer builds write instead of context.jsonl", a
         args: { path: "src/a.ts", old_string: "a", new_string: "b" },
       }),
       loop({ type: "tool.result", toolCallId: "Edit_0", result: { output: "ok" } }),
+      loop({ type: "tool.call", toolCallId: "Bash_1", name: "Bash", args: { command: "npm test" } }),
+      loop({ type: "tool.result", toolCallId: "Bash_1", result: { isError: true, output: "1 failing" } }),
       loop({ type: "step.end", finishReason: "stop" }),
     ]
       .map(json)
@@ -269,12 +271,14 @@ test("reads the event-log format newer builds write instead of context.jsonl", a
   const session = await kimiAgent.parsedSession(join(dir, "agents", "main", "wire.jsonl"), cwd);
 
   // step.end carries no content and must not become a record.
-  assert.equal(session.records.length, 4);
+  assert.equal(session.records.length, 6);
   // Kimi calls the file argument `path`; every detector downstream reads
   // `file_path`, so the edit is only visible if the rename happened.
   assert.deepEqual([...session.fileEdits.keys()], ["src/a.ts"]);
   assert.equal(session.blocks.filter((block) => block.type === "thinking").length, 1);
-  assert.equal(session.toolUses.length, 1);
+  assert.equal(session.toolUses.length, 2);
+  // A failed call is `isError` here; failedBefore only sees it through is_error.
+  assert.equal(session.toolUses[1]?.result?.isError, true);
 });
 
 test("adds its hook block to config.toml once, and can take it back out", async () => {
@@ -325,6 +329,16 @@ test("picks the agent from the payload the CLI sends", () => {
   assert.equal(detectAgent(undefined).id, "claude");
   assert.equal(detectAgent(undefined, "kimi").id, "kimi");
   assert.equal(detectAgent({ client_type: "kimi_code_cli" }, "claude").id, "claude");
+
+  // What Kimi 0.38 actually sends: no client_type, no transcript_path.
+  const kimi038 = {
+    hook_event_name: "SessionEnd",
+    session_id: "session_a71d4bfa-287e-49e6-a5bc-41a36c1ef97e",
+    cwd: "/work",
+    reason: "exit",
+  };
+  assert.equal(detectAgent(kimi038).id, "kimi");
+  assert.equal(detectAgent({ session_id: "a71d4bfa-287e-49e6-a5bc-41a36c1ef97e", cwd: "/work" }).id, "claude");
 });
 
 async function writeKimiSession(cwd: string, sessionId: string, lines: unknown[]): Promise<string> {

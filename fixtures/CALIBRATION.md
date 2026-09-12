@@ -41,7 +41,7 @@ Stage 0 is deterministic and gets tests. Stage 1 is a model's judgement and gets
 fixture through stage 0 and `buildTriageInput`, asks the real gateway `ISY_MODEL_TRIAGE`
 three times per fixture, and checks the verdict against the table in
 `backend/server/src/scripts/eval-triage.ts`. It is not part of `npm test`: it costs money,
-needs `ISY_LLM_URL` and `DEEPSEEK_API_KEY`, and does not repeat exactly.
+needs `ISY_LLM_URL` and `ISY_LLM_KEY`, and does not repeat exactly.
 
 The scoring is asymmetric, the same way §7.3 rule 1 is. A fixture that should have been
 triaged and was not is a **fail** — the pull request goes unanalysed and nobody hears
@@ -80,6 +80,27 @@ lives in `stage0.test.ts`, not here.
 Note what these controls are *not*: a dependency the developer asked for by name still
 produces an `external_dependency` candidate, and correctly so. Stage 0 is a recall filter
 (§7.2); dismissing a candidate as routine is stage 1's job, and belongs in a triage eval.
+
+## TOML manifests read by table — 2026-09-11
+
+The first real Codex session to create a Python project gave two `external_dependency`
+candidates, both junk: "added to pyproject.toml: build-backend, description, name,
+requires-python, version", then its `[project.scripts]` entry point. The rule read TOML by
+line shape, so every `key = "…"` was a package, and the PEP 621 `dependencies = [ … ]`
+array, where Python packages actually live, was never read. At 0.7 each the pair lifted
+the session over `ISY_DEEP_WEIGHT_FLOOR`, straight past triage.
+
+`pyproject.toml` and `Cargo.toml` are now read table by table (`detectors.ts:tomlDependencies`):
+every key of a `*dependencies` table (Cargo, Poetry groups, `workspace`, `target.*`), the
+name in `[dependencies.NAME]`, requirement strings in `[project] dependencies`,
+`[project.optional-dependencies]` and `[dependency-groups]`. An edit hunk with no header in
+view counts a key only when its value is a version or an inline table, plus a
+`dependencies` array. The `key = "…"` pattern is gone from the other manifests too: it was
+there for TOML, and in `build.gradle` it read `group = '…'` as a package.
+
+Local corpus, 57 transcripts: 4 edits to non-JSON manifests, 2 changed, exactly the two
+above. Not read, before or now: a hunk that grows a dependencies array with its
+`dependencies = [` line out of view, and `[tool.uv] dev-dependencies`.
 
 ## Junk out of commands — 2026-08-29
 
@@ -314,17 +335,34 @@ Those totals differ from the 2026-08-18 run above (49 files, 35 candidates)
 because three sessions have left `~/.claude/projects` since. The per-session
 comparison is what rules out drift; the totals alone would not.
 
-### Still unverified — needs one real Kimi session
+### Checked against real Kimi sessions — 2026-09-11
 
-The Kimi record schema is undocumented and this adapter was written to the
-documented message model plus tolerant fallbacks. A real capture must confirm:
+Nine sessions from Kimi Code 0.38 (`~/.kimi-code`, wire `protocol_version` 1.5), plus
+the hook runner in that build. 0.38 writes no `context.jsonl` at all, only
+`agents/main/wire.jsonl`, so every answer below is about the wire reader.
 
-1. Assistant tool-call shape (`tool_calls[].function.arguments` as a JSON string).
-2. The key reasoning is stored under — decides whether `known_gap` is reachable.
-3. That `wire.jsonl` really retains turns a `_checkpoint` rewind removed.
-4. Whether `md5(cwd)` uses the raw hook `cwd` or a canonicalized path.
-5. Whether `/dev/tty` from a `SessionEnd` hook prints cleanly or garbles the TUI.
-6. Whether Kimi's `session_id` satisfies the server's `^[A-Za-z0-9._-]{1,128}$`.
+1. Tool calls: `tool.call` events with `args` as an object, under Claude's own names
+   (`Write`, `Edit`, `Read`, `Bash`, `Glob`, `TodoList`) and `path` for the file. Confirmed.
+2. Reasoning: `content.part` with `type: "think"`, so `known_gap` is reachable. Confirmed.
+3. Rewind: still unseen. The corpus has `turn.cancel` and `plan_mode.*`, nothing that
+   marks a fork, so the `ponytail:` in `kimi-wire.ts` stands.
+4. `md5(cwd)`: moot, sessions are found by the `cwd` in `state.json`.
+5. `/dev/tty` from `SessionEnd`: still unverified.
+6. `session_id`: `session_<uuid>`, inside the server's pattern. Confirmed.
+
+Two things the adapter had wrong:
+
+- The hook payload is `hook_event_name`, `session_id`, `cwd`, `reason`, `session_title`:
+  no `client_type`, no `transcript_path`. Every Kimi `SessionEnd` was taken for Claude
+  Code's and uploaded the newest Claude session in that directory instead. Kimi is now
+  told by the shape of its session id, and its hook passes `--agent kimi`.
+- A failed tool call is `result.isError: true`, not `result.error`: 5 of 78 results in
+  the corpus, none of which `failedBefore` saw.
+
+`Read` returns the file with `N\t` line numbers and a `note` naming the lines it
+covers, so the accepted `abandoned-approach` difference above could be closed by
+stripping them. Not done: whether Kimi cuts long lines is unknown, and a cut line
+would read as a revert.
 
 ## Codex CLI corpus — 2026-08-20
 
@@ -341,7 +379,7 @@ not be passed off as one.
 | Codex | ISY sees |
 |---|---|
 | `function_call` `exec_command` / `shell` / `local_shell_call` | `Bash` |
-| `custom_tool_call` `exec` (a JS harness) | every call in the script, in order: `Bash` per `tools.exec_command({cmd:…})`, `Write`/`MultiEdit`/`Edit` per `tools.apply_patch("…")`; the script itself stays as `exec` when it calls nothing readable or an argument is not one plain literal (`"sed -n '" + range`) |
+| `custom_tool_call` `exec` (a JS harness) | every call in the script, in order: `Bash` per `tools.exec_command({cmd:…})`, `Write`/`MultiEdit`/`Edit` per `tools.apply_patch("…")`; the script's one result lands on its first `Bash`, `is_error` if any `exit_code` in it is non-zero; the script itself stays as `exec` when it calls nothing readable or an argument is not one plain literal (`"sed -n '" + range`) |
 | `custom_tool_call` `apply_patch`, `*** Update File` | `MultiEdit`, one `edits[]` entry per hunk |
 | `apply_patch`, `*** Add File` | `Write` |
 | `apply_patch`, `*** Delete File` | `Edit` with no diff — nothing records what the file held |

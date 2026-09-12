@@ -1,0 +1,450 @@
+"use client"
+
+import { Check, Copy, KeyRound, TriangleAlert } from "lucide-react"
+import { useState } from "react"
+import { useRouter } from "next/navigation"
+
+import { SettingsNav } from "@/components/settings-nav"
+import { Separator } from "@/components/ui/separator"
+import { absolute, ago } from "@/lib/format"
+import type { ApiKey } from "@/lib/isy"
+import { cn } from "@/lib/utils"
+
+export interface ApiKeysViewProps {
+  keys: ApiKey[]
+  /** How many may be active at once; the form stops asking at this number. */
+  max: number
+  /** Resolved on the server so the ages hydrate to the same strings. */
+  now: number
+}
+
+/** The command a key exists for. */
+const initCommand = (token: string) => `npx isy init --token ${token}`
+
+type Status = "idle" | "working" | "error"
+
+/**
+ * The keys this account signs with.
+ *
+ * A key is what `isy init` binds a machine with, and it is the same grant the
+ * cookie in this browser carries — so the browser's own session is in the list,
+ * marked. The screen is built around the one fact that cannot be undone: the
+ * token is shown once, by the response that creates it, because only its hash
+ * is kept. Everything else here is a name and two dates.
+ */
+export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
+  const router = useRouter()
+  const [keys, setKeys] = useState(initial)
+  const [name, setName] = useState("")
+  const [status, setStatus] = useState<Status>("idle")
+  const [error, setError] = useState<string | null>(null)
+  /** The token just minted. Null once the reader dismisses it — it does not come back. */
+  const [fresh, setFresh] = useState<{ token: string; key: ApiKey } | null>(null)
+
+  const full = keys.length >= max
+
+  const create = async () => {
+    if (full || status === "working") return
+    setStatus("working")
+    setError(null)
+    try {
+      const response = await fetch("/api/v1/keys", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      })
+      const body = (await response.json()) as {
+        token?: string
+        key?: ApiKey
+        error?: string
+      }
+      if (!response.ok || !body.token || !body.key) {
+        throw new Error(body.error ?? `the server answered ${response.status}`)
+      }
+      setFresh({ token: body.token, key: body.key })
+      setKeys((current) => [body.key!, ...current])
+      setName("")
+      setStatus("idle")
+      // The list is also rendered on the server; keep the two in step for the
+      // next navigation, which would otherwise restore the page without it.
+      router.refresh()
+    } catch (cause) {
+      setStatus("error")
+      setError(cause instanceof Error ? cause.message : "the key could not be created")
+    }
+  }
+
+  const revoke = async (key: ApiKey) => {
+    setStatus("working")
+    setError(null)
+    try {
+      const response = await fetch(`/api/v1/keys/${encodeURIComponent(key.id)}`, {
+        method: "DELETE",
+      })
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { error?: string }
+        throw new Error(body.error ?? `the server answered ${response.status}`)
+      }
+
+      // Revoking the key this browser signed in with is a sign-out: the cookie
+      // came back cleared, so refreshing the page here would only bounce
+      // through GitHub and hand out a new one. `replace` for the reason
+      // `SignOut` uses it — this page now needs a sign-in, and Back should not
+      // walk into it.
+      if (key.current) {
+        router.replace("/")
+        return
+      }
+
+      setKeys((current) => current.filter((one) => one.id !== key.id))
+      if (fresh?.key.id === key.id) setFresh(null)
+      setStatus("idle")
+      router.refresh()
+    } catch (cause) {
+      setStatus("error")
+      setError(cause instanceof Error ? cause.message : "the key could not be revoked")
+    }
+  }
+
+  return (
+    <div className="flex min-h-full">
+      <div className="min-w-0 flex-1 px-8 py-6">
+        <div className="flex flex-col gap-6">
+          {/* Fixed height, not the tallest child: the repository select stands
+              on one of these two screens and not the other, and without it the
+              page below would start a few pixels higher on the keys page. */}
+          <header className="flex h-7 items-center justify-between">
+            <h1 className="text-display font-semibold text-fg-strong">Settings</h1>
+            <span
+              role="status"
+              aria-live="polite"
+              className={cn(
+                "text-meta",
+                status === "error" ? "text-critical" : "text-fg-muted"
+              )}
+            >
+              {status === "working" ? "Working…" : (error ?? "")}
+            </span>
+          </header>
+
+          <div className="flex min-w-0 items-start gap-6">
+            <SettingsNav
+              active="api_keys"
+              counts={{ api_keys: `${keys.length}/${max}` }}
+            />
+
+            <div className="flex min-w-0 max-w-160 flex-1 flex-col gap-4">
+              <div className="flex items-start gap-2.5 rounded-md border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.02)] px-4 py-3">
+                <KeyRound
+                  aria-hidden
+                  className="mt-0.5 size-3.5 shrink-0 text-[#8A9AB0]"
+                />
+                <p className="text-[12px] leading-[1.55] text-[rgba(255,255,255,0.6)]">
+                  A key is what a machine signs with. Make one here, run{" "}
+                  <code className="font-mono text-[12px] text-white">
+                    npx isy init --token &lt;key&gt;
+                  </code>{" "}
+                  there, and that machine&apos;s sessions upload under this
+                  account. The key is shown once, when it is made — only its hash
+                  is stored, so a lost one is replaced rather than recovered.
+                </p>
+              </div>
+
+              {fresh && (
+                <FreshKey
+                  token={fresh.token}
+                  onDismiss={() => setFresh(null)}
+                />
+              )}
+
+              <section className="flex flex-col">
+                <h2 className="eyebrow px-1 py-3 text-fg-muted">New key</h2>
+                <form
+                  className="flex items-center gap-2 px-1 pb-2"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void create()
+                  }}
+                >
+                  <input
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    maxLength={64}
+                    spellCheck={false}
+                    aria-label="What to call this key"
+                    placeholder="work laptop"
+                    disabled={full}
+                    className={cn(
+                      "min-w-0 flex-1 rounded-sm border border-border-subtle bg-raised px-2.5 py-1.5",
+                      "text-body text-fg placeholder:text-fg-faint",
+                      "transition-[border-color] duration-fast ease-isy hover:border-border-default",
+                      "disabled:cursor-not-allowed disabled:opacity-40"
+                    )}
+                  />
+                  <button
+                    type="submit"
+                    disabled={full || status === "working"}
+                    className={cn(
+                      "h-8 shrink-0 cursor-pointer rounded-sm border border-border-subtle px-3 text-body text-fg",
+                      "transition-[background-color,border-color,color] duration-fast ease-isy",
+                      "hover:border-border-default hover:bg-hover hover:text-fg-strong",
+                      "disabled:cursor-not-allowed disabled:opacity-40"
+                    )}
+                  >
+                    Create key
+                  </button>
+                </form>
+                <p className="px-1 pb-2 text-meta text-fg-muted">
+                  {full
+                    ? `${max} keys are active already — revoke one to make room.`
+                    : "The name is for you. It is never sent anywhere but here."}
+                </p>
+              </section>
+
+              <section className="flex flex-col">
+                <h2 className="eyebrow px-1 py-3 text-fg-muted">Active keys</h2>
+                {keys.length === 0 ? (
+                  <p className="px-1 py-2 text-meta text-fg-muted">
+                    No key is active. Nothing can upload a session under this
+                    account until one is.
+                  </p>
+                ) : (
+                  <ul className="flex flex-col">
+                    {keys.map((key) => (
+                      <KeyRow
+                        key={key.id}
+                        entry={key}
+                        now={now}
+                        busy={status === "working"}
+                        onRevoke={() => void revoke(key)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside className="sticky top-0 flex h-fit w-[var(--layout-aside)] shrink-0 flex-col gap-6 self-start border-l border-border-default bg-canvas px-5 py-6">
+        <section className="flex flex-col gap-2">
+          <h2 className="eyebrow text-fg-muted">Connecting a machine</h2>
+          <ol className="flex flex-col gap-2 text-meta text-fg-muted">
+            <Step n={1}>Create a key here and copy the command it prints.</Step>
+            <Step n={2}>
+              Run it in any repository on that machine. It stores the key in{" "}
+              <code className="font-mono text-code text-fg">
+                ~/.isy/config.json
+              </code>{" "}
+              and installs the agent and post-commit hooks.
+            </Step>
+            <Step n={3}>
+              Every session on that machine uploads under this account from then
+              on. One key per machine keeps the list worth reading.
+            </Step>
+          </ol>
+        </section>
+
+        <Separator />
+
+        <section className="flex flex-col gap-2">
+          <h2 className="eyebrow text-fg-muted">Revoking</h2>
+          <p className="text-meta text-fg-muted">
+            A revoked key stops working at once, on every machine that holds it.
+            Sessions already uploaded stay — the key is how they arrived, not
+            what they belong to.
+          </p>
+          <p className="text-meta text-fg-muted">
+            This browser signed in with a key too, and it is in the list. Revoke
+            that one and you are signed out.
+          </p>
+        </section>
+      </aside>
+    </div>
+  )
+}
+
+function Step({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <li className="flex gap-2">
+      <span className="tabular shrink-0 font-mono text-meta text-fg-faint">
+        {n}
+      </span>
+      <span className="min-w-0">{children}</span>
+    </li>
+  )
+}
+
+/**
+ * The one time the token is on screen. It carries the command rather than only
+ * the string, because the command is what the reader is about to go and run —
+ * and a token pasted into the wrong half of it is a key spent for nothing.
+ */
+function FreshKey({ token, onDismiss }: { token: string; onDismiss: () => void }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-md border border-friction-border bg-friction-bg px-4 py-3.5">
+      <div className="flex items-start gap-2.5">
+        <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-friction" />
+        <p className="text-meta text-fg">
+          Copy it now. This is the only time it is shown — the server keeps its
+          hash and nothing else.
+        </p>
+      </div>
+
+      <Field label="Key" value={token} />
+      <Field label="Run on the machine" value={initCommand(token)} />
+
+      <button
+        type="button"
+        onClick={onDismiss}
+        className="cursor-pointer self-start text-meta text-fg-muted underline transition-[color] duration-fast ease-isy hover:text-fg"
+      >
+        I have it
+      </button>
+    </section>
+  )
+}
+
+function Field({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="eyebrow text-fg-muted">{label}</span>
+      <div className="flex items-center gap-2">
+        <code className="min-w-0 flex-1 overflow-x-auto whitespace-pre rounded-sm border border-border-subtle bg-raised px-2.5 py-1.5 font-mono text-code text-fg-strong">
+          {value}
+        </code>
+        <CopyButton text={value} label={label} />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * ponytail: no `document.execCommand` fallback — the Clipboard API is
+ * everywhere the dashboard is opened, and the value stays selectable by hand.
+ */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(() => {
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1200)
+        })
+      }}
+      aria-label={`Copy ${label.toLowerCase()}`}
+      className={cn(
+        "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm border border-border-subtle px-2.5",
+        "font-mono text-meta text-fg-muted transition-[background-color,border-color,color] duration-fast ease-isy",
+        "hover:border-border-default hover:bg-hover hover:text-fg-strong"
+      )}
+    >
+      {copied ? (
+        <Check aria-hidden className="size-3.5 text-ok" />
+      ) : (
+        <Copy aria-hidden className="size-3.5" />
+      )}
+      {copied ? "copied" : "copy"}
+    </button>
+  )
+}
+
+/**
+ * One row. Revoking asks twice — the click that does it cannot be taken back,
+ * and on the browser's own key it also ends the session reading the page.
+ */
+function KeyRow({
+  entry,
+  now,
+  busy,
+  onRevoke,
+}: {
+  entry: ApiKey
+  now: number
+  busy: boolean
+  onRevoke: () => void
+}) {
+  const [confirming, setConfirming] = useState(false)
+
+  return (
+    <li className="flex items-center gap-3 border-b border-border-subtle px-1 py-3 last:border-b-0">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="clamp-1 text-body text-fg">
+            {entry.name ?? "Unnamed key"}
+          </span>
+          {entry.current && <Tag>this browser</Tag>}
+          {!entry.current && entry.kind === "web" && <Tag>browser session</Tag>}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-meta text-fg-muted">
+          <span className="font-mono text-code text-fg-muted">
+            {entry.preview ?? "isy_…"}
+          </span>
+          <span title={absolute(entry.createdAt)}>
+            created {ago(entry.createdAt, now)}
+          </span>
+          <span title={entry.lastUsedAt ? absolute(entry.lastUsedAt) : undefined}>
+            {entry.lastUsedAt ? `last used ${ago(entry.lastUsedAt, now)}` : "never used"}
+          </span>
+        </div>
+      </div>
+
+      {confirming ? (
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-meta text-friction">
+            {entry.current ? "Signs you out. Revoke?" : "Revoke?"}
+          </span>
+          <RowButton onClick={onRevoke} disabled={busy} tone="danger">
+            Yes
+          </RowButton>
+          <RowButton onClick={() => setConfirming(false)}>Cancel</RowButton>
+        </div>
+      ) : (
+        <RowButton onClick={() => setConfirming(true)} disabled={busy}>
+          Revoke
+        </RowButton>
+      )}
+    </li>
+  )
+}
+
+function RowButton({
+  onClick,
+  disabled,
+  tone = "plain",
+  children,
+}: {
+  onClick: () => void
+  disabled?: boolean
+  tone?: "plain" | "danger"
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        "h-7 shrink-0 cursor-pointer rounded-sm border border-border-subtle px-2.5 text-body",
+        "transition-[background-color,border-color,color] duration-fast ease-isy",
+        "hover:border-border-default hover:bg-hover",
+        "disabled:cursor-not-allowed disabled:opacity-40",
+        tone === "danger" ? "text-critical hover:text-critical" : "text-fg-muted hover:text-fg"
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+function Tag({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="shrink-0 rounded-sm border border-border-subtle px-1 py-px text-meta text-fg-muted">
+      {children}
+    </span>
+  )
+}

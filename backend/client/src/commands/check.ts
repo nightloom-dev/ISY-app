@@ -41,6 +41,8 @@ export interface CheckReport {
   lastUploadAt?: string;
   /** Set when the last upload heard the server expects a newer client. */
   update?: string;
+  /** From the config, or from the server when pinged. */
+  waitlisted?: boolean;
   api?: string;
   action?: string;
 }
@@ -109,6 +111,7 @@ export async function collectCheck(
     journalErrors: unresolvedErrors(config.lastUploadAt).length,
     lastUploadAt: config.lastUploadAt,
     ...(update ? { update } : {}),
+    ...(config.waitlisted ? { waitlisted: true } : {}),
   };
 
   if (!token) {
@@ -124,13 +127,17 @@ export async function collectCheck(
     });
     report.api = verified.ok ? "ok" : verified.error;
     if (verified.ok && verified.githubLogin) report.githubLogin = verified.githubLogin;
+    if (verified.ok) report.waitlisted = verified.waitlisted;
   }
 
   const incomplete = missingHooks.length > 0 || gitHook === "missing";
   if (incomplete) report.action = "run: isy init";
   else if (report.journalErrors > 0) report.action = "run: isy health";
   report.ok =
-    !incomplete && report.journalErrors === 0 && (report.api === undefined || report.api === "ok");
+    !incomplete &&
+    report.journalErrors === 0 &&
+    (report.api === undefined || report.api === "ok") &&
+    !report.waitlisted;
 
   return report;
 }
@@ -165,6 +172,7 @@ export function formatCheck(report: CheckReport, now: number): string {
 
   const parts: string[] = [report.ok ? `ISY ${report.version} active` : `ISY ${report.version}`];
   if (report.githubLogin) parts.push(report.githubLogin);
+  if (report.waitlisted) parts.push("on the waitlist, uploads start once access opens");
 
   parts.push(missingDescription(report) ?? "hooks ok");
 

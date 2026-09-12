@@ -282,16 +282,66 @@ export type ActivePR = PRSummary & {
   counts: Partial<Record<Severity, number>>
 }
 
-export type LogbookRow = {
+/**
+ * Why a run said what it said (`history.ts:verdictOf`). Derived server-side
+ * from the outcome and the stage the cascade stopped at — silence is a decision
+ * with a reason, and the history log is where the reason is printed.
+ */
+export type Verdict =
+  | "published"
+  | "reused"
+  | "error"
+  | "no_sessions"
+  | "no_candidates"
+  | "triage_declined"
+  | "below_threshold"
+  | "nothing_found"
+
+export const VERDICT_LABEL: Record<Verdict, string> = {
+  published: "published",
+  reused: "reused",
+  error: "error",
+  no_sessions: "no sessions",
+  no_candidates: "no candidates",
+  triage_declined: "triage declined",
+  below_threshold: "below threshold",
+  nothing_found: "nothing found",
+}
+
+/** What each verdict means, in the words a reader asking "why nothing?" needs. */
+export const VERDICT_HINT: Record<Verdict, string> = {
+  published: "A comment was posted on the pull request.",
+  reused: "Nothing changed since the last run, so no model was called.",
+  error: "The run failed before it reached a verdict.",
+  no_sessions: "No uploaded session matched this pull request.",
+  no_candidates: "The detectors found nothing worth paying a model for.",
+  triage_declined: "Triage read the session and judged it not worth a deep analysis.",
+  below_threshold: "The deep analysis found signals; the gate held them back.",
+  nothing_found: "The deep analysis read the session and found nothing.",
+}
+
+/** Only `error` is worth colour: every other verdict is a normal day. */
+export const VERDICT_CLASS: Partial<Record<Verdict, string>> = {
+  error: "text-critical",
+  published: "text-fg-muted",
+}
+
+export type HistoryMode = "prs" | "sessions"
+
+export type HistoryRow = {
   id: string
   date: string
   repo: string
   number: number
   title: string
   state: PRState
+  agent: AgentKind
+  verdict: Verdict
   score: number
   durationSec: number
   insightCount: number
+  /** Runs on this pull request inside the window — how long the chain is. */
+  runs: number
   href: string
 }
 
@@ -309,10 +359,132 @@ export function parseView(value: string | undefined): DashboardView {
   return value === "clean" ? "clean" : "work"
 }
 
+/** One upload, including the ones no pull request ever claimed. */
+export type SessionLogRow = {
+  id: string
+  date: string
+  agent: AgentKind
+  repo: string
+  branch: string
+  durationSec: number
+  /** Null means no version of this session has been parsed yet. */
+  hasFileEdits: boolean | null
+  pr: { repo: string; number: number; href: string } | null
+}
+
+/** One run inside a pull request's chain, with the delta against the run before. */
+export type RunRow = {
+  id: string
+  at: string
+  sha: string | null
+  stage: string | null
+  verdict: Verdict
+  insightCount: number
+  added: number
+  resolved: number
+  href: string
+}
+
+export type TrendBucket = {
+  start: string
+  prs: number
+  counts: Record<Severity, number>
+}
+
+export type SpendSummary = {
+  runs: number
+  reused: number
+  paid: number
+  costUsd: number
+  tokensIn: number
+  tokensOut: number
+  medianDurationMs: number | null
+}
+
+/**
+ * The one window on the history screen: the log, the trend strip and every
+ * panel beside them are counted over it. Weeks, because the trend buckets by
+ * week — a window shorter than a few of them would be a chart with two bars.
+ */
+export const HISTORY_WINDOWS = [
+  { weeks: 4, label: "4 weeks" },
+  { weeks: 12, label: "12 weeks" },
+  { weeks: 26, label: "26 weeks" },
+  { weeks: 52, label: "52 weeks" },
+] as const
+
+export const DEFAULT_HISTORY_WEEKS = 12
+
+export type CleanPrs = {
+  clean: number
+  prs: number
+}
+
+export type AgentStat = {
+  agent: AgentKind
+  prs: number
+  signals: number
+  perPr: number
+}
+
+export type CategoryCount = {
+  category: string
+  count: number
+  dominant: Severity
+}
+
+export type HistorySummary = {
+  weeks: number
+  /** How wide one bar of the trend is: 1 on a short window, 7 on a long one. */
+  trendUnitDays: number
+  trend: TrendBucket[]
+  categories: CategoryCount[]
+  agents: AgentStat[]
+  spend: SpendSummary
+  cleanPrs: CleanPrs
+}
+
+/** `report.ts:CATEGORY_LABELS`, for the filter that has to name them. */
+export const CATEGORY_LABEL: Record<string, string> = {
+  abandoned_approach: "Abandoned approach",
+  unverified_assumption: "Unverified assumption",
+  known_gap: "Known gap",
+  test_modified_to_pass: "Test weakened to pass",
+  external_dependency: "New dependency",
+  unverified_fix: "Never run after the change",
+  error_suppressed: "Error suppressed",
+  destructive_command: "Destructive command",
+  user_correction_ignored: "Correction not applied",
+  stale_context: "Resumed on stale context",
+}
+
+/** The CLI as a person names it — for panels with room for the whole word. */
+export const AGENT_LABEL: Record<AgentKind, string> = {
+  "claude-code": "Claude Code",
+  "codex-cli": "Codex CLI",
+  "kimi-cli": "Kimi CLI",
+  "gemini-cli": "Gemini CLI",
+  unknown: "Unknown",
+}
+
+/** Two letters, because the log has room for two. Full name lives in the tooltip. */
+export const AGENT_SHORT: Record<AgentKind, string> = {
+  "claude-code": "CC",
+  "codex-cli": "CX",
+  "kimi-cli": "KI",
+  "gemini-cli": "GM",
+  unknown: "··",
+}
+
 export type HotSpot = { path: string; failures: number; dominant: Severity }
 
 export type HotSpotPeriod = "6h" | "24h" | "1d" | "2w" | "1m"
-export type UserTier = "free" | "pro"
+export type UserTier = "free" | "solo" | "pro" | "team"
+
+/** Everything a free plan does not include is gated on this and nothing else. */
+export function isPaidTier(tier: UserTier): boolean {
+  return tier !== "free"
+}
 
 export interface HotSpotPeriodOption {
   id: HotSpotPeriod
@@ -320,9 +492,16 @@ export interface HotSpotPeriodOption {
   proOnly?: boolean
 }
 
+/**
+ * Which periods each plan may ask for. The line between them is the server's
+ * `FREE_WINDOW_DAYS` (`backend/server/src/account.ts`), which clamps free to a
+ * day — so everything up to a day is unlocked here and everything past it is
+ * not. A lock drawn stricter than the gate is its own kind of lie: it would
+ * hide a period `?window=1d` hands over anyway.
+ */
 export const HOT_SPOT_PERIODS: readonly HotSpotPeriodOption[] = [
   { id: "6h", label: "6 hours", proOnly: false },
-  { id: "1d", label: "1 day", proOnly: true },
+  { id: "1d", label: "1 day", proOnly: false },
   { id: "2w", label: "2 weeks", proOnly: true },
   { id: "1m", label: "1 month", proOnly: true },
 ] as const
@@ -333,6 +512,85 @@ export type SystemStatusData = {
   lastSyncAt: string | null
   connectedRepos: number
   agentsSeen: AgentKind[]
+  /**
+   * The plan, as a fact from the server rather than a default in a prop. It
+   * rides on this endpoint because every product screen already asks for it,
+   * and `/api/v1/account` — which also carries it — recomputes lifetime
+   * counters the dashboard has no use for every 30 seconds.
+   */
+  tier: UserTier
+  /**
+   * Has anything on this account ever been analysed — what decides between the
+   * onboarding and an empty tab. It rides here rather than on `/api/v1/history`
+   * because that screen needs a paid plan and the dashboard does not.
+   */
+  analysedEver: boolean
+}
+
+/**
+ * The account screen. Every number here is an aggregate the server computed,
+ * and the two scopes are kept apart on purpose: `cycle` is the current month —
+ * the only scope that can say whether the next push is still covered — while
+ * `spend` covers `spend.weeks` and the panel says so.
+ */
+export type AccountData = {
+  profile: {
+    login: string
+    githubId: number
+    /** Derived from `githubId`, so a renamed account keeps its picture. */
+    avatarUrl: string
+    /** ISO. Null only if the account row vanished mid-request. */
+    since: string | null
+  }
+  plan: {
+    tier: UserTier
+    /** Prepaid dollars, shown as credits. Null until a payment provider exists. */
+    creditsUsd: number | null
+    renewsAt: string | null
+    /** Counted on the server: a browser in another zone would round differently. */
+    daysLeft: number | null
+  }
+  /**
+   * The current cycle — a UTC calendar month until a provider writes renewal
+   * dates (`account.ts:cycleWindow`). Lifetime counters used to stand here and
+   * answered nothing: they only grow.
+   */
+  cycle: {
+    start: string
+    resetsAt: string
+    /** Null never happens in practice; the month boundary is always ahead of now. */
+    resetsInDays: number | null
+    /**
+     * What the plan allows this cycle, and what is left of it. Paid model runs
+     * rather than pull requests: that is the number the cascade counts before
+     * it spends anything (`backend/server/src/billing.ts`), so it is the only
+     * one whose countdown ends at the same moment the analyses do.
+     */
+    analyses: { used: number; limit: number; left: number }
+    /** Pull requests analysed this cycle. A tally, not an allowance. */
+    prs: number
+    findings: number
+    sessions: number
+  }
+  /** Repositories that have ever uploaded a session — a state, not a tally. */
+  repos: number
+  agents: AgentKind[]
+  spend: SpendData
+}
+
+export type SpendData = {
+  /** The window the numbers cover, in weeks. Printed beside them. */
+  weeks: number
+  runs: number
+  /** Runs an unchanged stage 0 digest answered without calling a model. */
+  reused: number
+  /** Runs that actually cost something — not simply the ones that were not reused. */
+  paid: number
+  costUsd: number
+  tokensIn: number
+  tokensOut: number
+  /** Null when no run in the window recorded a duration. */
+  medianDurationMs: number | null
 }
 
 /**
@@ -406,4 +664,30 @@ export type RepoConfigResponse = {
   /** The repository's rules narrowed by this account's — computed server-side. */
   effective: RepoConfigData
   categories: string[]
+}
+
+/**
+ * One key the account signs with. The token itself is returned once, by the
+ * request that created it, and is never stored — so every later read of a key
+ * is the name, the ends of the string and the two dates.
+ */
+export type ApiKey = {
+  id: string
+  /** What it was called. Null on keys made before the screen could name them. */
+  name: string | null
+  /** `cli` is a key for `isy init`; `web` is a browser session's own cookie. */
+  kind: "cli" | "web"
+  /** `isy_abcd…wxyz`. Null on keys issued before previews were stored. */
+  preview: string | null
+  createdAt: string
+  /** Null until something signs with it. */
+  lastUsedAt: string | null
+  /** The key this browser is signed in with: revoking it signs out. */
+  current: boolean
+}
+
+export type ApiKeysResponse = {
+  keys: ApiKey[]
+  /** How many may be active at once. The form stops asking at this number. */
+  max: number
 }

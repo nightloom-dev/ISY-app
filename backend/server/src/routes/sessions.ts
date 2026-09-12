@@ -5,7 +5,7 @@ import { Prisma } from "../generated/prisma/client.js";
 import { enqueueForSession } from "../queue.js";
 import { parseUserSettings, serializeUserSettings } from "../repo-config.js";
 import { deleteTranscript, storeTranscript } from "../storage.js";
-import { authenticate } from "../auth.js";
+import { authenticate, authenticateAny } from "../auth.js";
 import { createRateLimiter } from "../tokens.js";
 
 export const MAX_BODY_BYTES = 50 * 1024 * 1024;
@@ -128,9 +128,15 @@ function parseTimestamp(value: string): Date | undefined {
 }
 
 export async function registerSessionRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/api/v1/me", { onRequest: authenticate }, async (request) => {
+  // Past the waitlist on purpose: it is how `isy init` learns the account is on it.
+  app.get("/api/v1/me", { onRequest: authenticateAny }, async (request) => {
     const auth = request.auth!;
-    return { id: auth.userId, githubId: auth.githubId, githubLogin: auth.githubLogin };
+    return {
+      id: auth.userId,
+      githubId: auth.githubId,
+      githubLogin: auth.githubLogin,
+      waitlisted: !auth.admitted,
+    };
   });
 
   /**

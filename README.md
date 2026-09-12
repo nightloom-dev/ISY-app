@@ -260,12 +260,18 @@ for it is on `/settings`.
 
 ## Deployment
 
-Production: **https://isy-production.up.railway.app** (Railway, database over the private network
-at `postgres.railway.internal`).
+Production is a VPS: `.github/workflows/deploy.yml` builds `ghcr.io/nightloom-dev/isy-{backend,frontend}`
+and calls `/opt/isy/deploy.sh` over SSH, which brings `docker-compose.prod.yml` up with
+`--env-file /opt/isy/.env` — Postgres, backend, frontend and Caddy in front of them.
 
-The root `Dockerfile` builds `isy-server` only and runs on any PaaS that speaks Docker. There is
-no `railway.json`, the service is configured through the dashboard. The container starts with
-`prisma migrate deploy && node dist/index.js`, so no separate release command is needed.
+The domain is **iseeyaai.com**; until its A record and the named site in `Caddyfile` are in
+place, Caddy answers on the address itself with `tls internal`, and `backend/client/src/api.ts`
+still points the CLI at the retired Railway stand (a self-signed certificate is not something
+Node will upload through).
+
+The root `Dockerfile` builds `isy-server` only and runs on anything that speaks Docker. The
+container starts with `prisma migrate deploy && node dist/index.js`, so no separate release
+command is needed.
 
 Check it locally:
 
@@ -292,6 +298,27 @@ On the PaaS side:
 `GITHUB_APP_PRIVATE_KEY` is a multi-line PEM. Most dashboards mangle newlines on paste, so the
 key is stored base64 encoded (`base64 -w0 key.pem`) and decoded on read.
 
+### Waitlist
+
+A new account signs in with GitHub and waits: every authenticated route answers
+`403 {"error":"waitlisted"}` until the account is admitted, and `/api/v1/me` says
+`waitlisted: true`. The landing's "Join waitlist with GitHub" is that sign-in. Accounts that
+existed before the waitlist were admitted by its migration. `ISY_WAITLIST=off` turns the gate off.
+
+The list is managed by a script in the server package:
+
+```bash
+npm run waitlist -w isy-server -- list
+npm run waitlist -w isy-server -- admit alice bob     # or --next 10, or --all
+npm run waitlist -w isy-server -- revoke alice        # back onto the waitlist
+```
+
+`--dry-run` prints what would change. In production the same command runs inside the backend
+container: `docker compose -f /opt/isy/docker-compose.prod.yml exec backend npm run waitlist -w isy-server -- list`.
+
+An admitted account finds out by itself: the dashboard's waitlist screen polls and turns into the
+dashboard, and the next upload from the CLI goes through and says `access is open`.
+
 ## Environment
 
 Variables live in `backend/server/.env`, the full list is in `backend/server/.env.example`.
@@ -302,13 +329,14 @@ Postgres runs in Docker on port 5433 because the system Postgres usually holds 5
 | `DATABASE_URL` | Postgres connection string |
 | `GITHUB_APP_*`, `GITHUB_OAUTH_*` | GitHub App identity, webhook secret, OAuth client |
 | `ISY_LLM_URL` | Gateway, OpenAI compatible protocol, required and without a default |
-| `DEEPSEEK_API_KEY` | Gateway key, the name is historical |
-| `ISY_MODEL_TRIAGE`, `ISY_MODEL_DEEP` | Model ids from the catalogue of that gateway |
+| `ISY_LLM_KEY` | Gateway key, `DEEPSEEK_API_KEY` still read as a fallback |
+| `ISY_MODEL_TRIAGE`, `ISY_MODEL_DEEP` | Model ids from the catalogue of that gateway, required and without a default |
 | `ISY_DEEP_MAX_CHARS`, `ISY_DEEP_MAX_DIFF_CHARS` | Input ceilings for stage 2 |
 | `ISY_DATA_DIR` | Local storage for raw material, `S3_*` are empty placeholders for later |
 | `ISY_LLM_LOG` | Dump every model call, `0` turns it off |
 | `ISY_CONTEXT` | Look up call sites of the changed code the agent never opened, `0` turns it off |
 | `ISY_SKIP_STAGE0`, `ISY_SKIP_STAGE1` | Development shortcuts past a stage, `1` skips |
+| `ISY_WAITLIST` | `off` lets every signed-in account in; the waitlist is on otherwise |
 | `PUBLIC_BASE_URL`, `PUBLIC_WEB_URL` | Public URLs of the API and the dashboard |
 
 ### Prisma

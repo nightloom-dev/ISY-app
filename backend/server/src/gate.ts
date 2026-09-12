@@ -54,7 +54,7 @@ function downgrade(signal: Signal): Signal {
  * prefix. Cheap and good enough for two sessions describing the same edit;
  * revisit only if the corpus shows it merging unrelated signals (§13).
  */
-function dedupeKey(signal: Signal): string {
+export function dedupeKey(signal: Signal): string {
   const title = signal.title.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 40);
   return [signal.category, signal.files[0] ?? "", title].join(KEY_SEP);
 }

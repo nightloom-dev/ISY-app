@@ -5,7 +5,7 @@ import { parseLines } from "isy/parser";
 import { runStage0 } from "isy/stage0";
 import type { SignalCategory } from "isy/types";
 import { applyGate } from "../gate.js";
-import { deepseekProvider } from "../llm.js";
+import { gatewayKey, gatewayProvider } from "../llm.js";
 import { maskTranscript } from "../mask.js";
 import type { TriageResponse } from "../stage1.js";
 import { buildDeepInput, deepModel, runStage2 } from "../stage2.js";
@@ -158,7 +158,7 @@ async function evaluate(file: string, runs: number): Promise<Result> {
     triage,
   );
 
-  const provider = deepseekProvider();
+  const provider = gatewayProvider();
   const answers: Run[] = [];
   for (let i = 0; i < runs; i += 1) {
     const { signals, usage } = await runStage2(input, provider);
@@ -179,8 +179,8 @@ const SYMBOL: Record<Verdict, string> = {
 };
 
 async function main(): Promise<void> {
-  if (!process.env.ISY_LLM_URL || !process.env.DEEPSEEK_API_KEY) {
-    console.error("eval:stage2 needs ISY_LLM_URL and DEEPSEEK_API_KEY (backend/server/.env)");
+  if (!process.env.ISY_LLM_URL || !gatewayKey()) {
+    console.error("eval:stage2 needs ISY_LLM_URL and ISY_LLM_KEY (backend/server/.env)");
     process.exit(2);
   }
 

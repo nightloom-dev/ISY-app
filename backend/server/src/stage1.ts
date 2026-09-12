@@ -222,8 +222,16 @@ export function parseTriageResponse(json: unknown): TriageResponse {
   return json;
 }
 
+/**
+ * No default, for the reason `llm.ts` gives the endpoint: a model id belongs to
+ * the catalogue of whichever gateway `ISY_LLM_URL` names, so a hardcoded one is
+ * wrong the moment the gateway or the model changes, and it fails as a gateway
+ * 400 rather than as the misconfiguration it is.
+ */
 export function triageModel(): string {
-  return process.env.ISY_MODEL_TRIAGE ?? "deepseek-v4-flash";
+  const model = process.env.ISY_MODEL_TRIAGE;
+  if (!model) throw new Error("ISY_MODEL_TRIAGE is not set");
+  return model;
 }
 
 export async function runStage1(

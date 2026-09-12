@@ -146,7 +146,8 @@ function drainCommand(): string {
 function kimiHooks(): AgentHook[] {
   return [
     { event: "SessionStart", command: "npx isy check --hook --agent kimi" },
-    { event: "SessionEnd", command: "npx isy upload --hook" },
+    // Kimi 0.38 sends no `client_type`, so the hook says who fired it.
+    { event: "SessionEnd", command: "npx isy upload --hook --agent kimi", superseded: ["npx isy upload --hook"] },
     // SessionStart and SessionEnd are observation-only in Kimi and their stdout
     // is discarded, so an alert that could not reach the terminal directly is
     // parked in a file. UserPromptSubmit *is* blockable, so its stdout is shown:
@@ -294,7 +295,7 @@ export const kimiAgent: Agent = {
   async hooksInstalled(): Promise<string[]> {
     const contents = await readConfigToml();
     return kimiHooks()
-      .filter((hook) => contents.includes(hook.command))
+      .filter((hook) => [hook.command, ...(hook.superseded ?? [])].some((command) => contents.includes(command)))
       .map((hook) => hook.event);
   },
 

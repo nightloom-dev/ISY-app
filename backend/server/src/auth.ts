@@ -1,4 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { parseTier } from "./account.js";
+import type { Tier } from "./account.js";
 import { prisma } from "./db.js";
 import { bearerToken, hashToken } from "./tokens.js";
 
@@ -14,6 +16,8 @@ export interface AuthContext {
   tokenId: string;
   githubId: number;
   githubLogin: string;
+  /** False while the account is on the waitlist and the waitlist is on. */
+  admitted: boolean;
 }
 
 declare module "fastify" {
@@ -68,11 +72,19 @@ export function clearSessionCookie(reply: FastifyReply): void {
   reply.header("set-cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
 }
 
+/** `ISY_WAITLIST=off` lets every signed-in account through, as before the waitlist. */
+export function waitlistOn(): boolean {
+  return process.env.ISY_WAITLIST !== "off";
+}
+
 /**
  * Runs on `onRequest`, before the body is read, so an unauthenticated client
  * cannot make us buffer 50 MB.
+ *
+ * Says who is asking, not whether they are let in: `/api/v1/me` and sign-out
+ * have to work for an account that is still on the waitlist.
  */
-export async function authenticate(
+export async function authenticateAny(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
@@ -99,12 +111,56 @@ export async function authenticate(
     tokenId: record.id,
     githubId: record.user.githubId,
     githubLogin: record.user.githubLogin,
+    admitted: record.user.admittedAt !== null || !waitlistOn(),
   };
 
   await prisma.apiToken.update({
     where: { id: record.id },
     data: { lastUsedAt: new Date() },
   });
+}
+
+/**
+ * The guard for everything else: a known token of an account that is let in.
+ * 403 rather than 401 for the waitlist: the token is fine, and a client that
+ * reads 401 as "sign in again" would loop through GitHub forever.
+ */
+export async function authenticate(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  await authenticateAny(request, reply);
+  if (request.auth && !request.auth.admitted) {
+    await reply.code(403).send({ error: "waitlisted" });
+  }
+}
+
+/**
+ * What this user's plan allows, as one read.
+ *
+ * It lives beside `userRepos` because it answers the same kind of question —
+ * what may this account see — and both are asked by routes that have no other
+ * reason to touch the user row. The rule itself is in `account.ts`, which stays
+ * pure; this is only the lookup.
+ */
+/**
+ * Guards a screen a free plan does not include. Runs after `authenticate` and
+ * therefore only ever sees a known, admitted account.
+ *
+ * 402 rather than 403: the request is understood and the caller is who they say
+ * they are — what is missing is a plan, and the frontend tells the two apart to
+ * decide between an error and an upsell.
+ */
+export async function requirePaid(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  if (!request.auth) return;
+  if ((await userTier(request.auth.userId)) === "free") {
+    await reply.code(402).send({ error: "this screen needs a paid plan" });
+  }
+}
+
+export async function userTier(userId: string): Promise<Tier> {
+  const row = await prisma.user.findUnique({ where: { id: userId }, select: { plan: true } });
+  return parseTier(row?.plan);
 }
 
 /**

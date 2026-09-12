@@ -1,7 +1,18 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { age, compactDuration, duration, plural, relTime } from "./format"
+import {
+  age,
+  ago,
+  compactDuration,
+  count,
+  dayStamp,
+  duration,
+  durationMs,
+  plural,
+  relTime,
+  usd,
+} from "./format"
 
 test("relTime switches format at one hour", () => {
   assert.equal(relTime(0), "+00:00")
@@ -43,7 +54,41 @@ test("age buckets", () => {
   assert.equal(age(ago(14 * 86_400_000), now), "2w")
 })
 
+test("ago says just now rather than now ago", () => {
+  const now = Date.parse("2026-09-11T12:00:00Z")
+  const at = (sec: number) => new Date(now - sec * 1000).toISOString()
+
+  assert.equal(ago(at(5), now), "just now")
+  assert.equal(ago(at(600), now), "10m ago")
+  assert.equal(ago(at(86_400 * 3), now), "3d ago")
+})
+
 test("plural only pluralises above one", () => {
   assert.equal(plural(1, "CRITICAL"), "CRITICAL")
   assert.equal(plural(2, "CRITICAL"), "CRITICALS")
+})
+
+test("dayStamp prints a date without a clock, in UTC", () => {
+  assert.equal(dayStamp("2026-04-02T09:15:00.000Z"), "April 2, 2026")
+  // Pinned zone: an evening in UTC is the next day in half the world, and the
+  // server renders this string before the browser does.
+  assert.equal(dayStamp("2026-04-02T23:59:59.000Z"), "April 2, 2026")
+})
+
+test("usd keeps sub-cent runs visible", () => {
+  assert.equal(usd(1.4212), "$1.42")
+  assert.equal(usd(1.4212, 4), "$1.4212")
+  assert.equal(usd(0, 4), "$0.0000")
+})
+
+test("count groups thousands", () => {
+  assert.equal(count(0), "0")
+  assert.equal(count(1204), "1,204")
+})
+
+test("durationMs stays in milliseconds below a second", () => {
+  assert.equal(durationMs(0), "0ms")
+  assert.equal(durationMs(840), "840ms")
+  assert.equal(durationMs(5200), "5s")
+  assert.equal(durationMs(100_000), "1m 40s")
 })

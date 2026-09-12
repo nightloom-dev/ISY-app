@@ -7,6 +7,11 @@ import { gzipSync } from "node:zlib";
 import { deepWeightFloor, runCascade, stageSkipped } from "../cascade.js";
 import type { LlmProvider, LlmRequest, LlmResponse } from "../llm.js";
 
+// The stages read the model id from the environment and no longer fall back to
+// one: the provider below is a stub, so any id will do, but it has to exist.
+process.env.ISY_MODEL_TRIAGE = "test/triage-model";
+process.env.ISY_MODEL_DEEP = "test/deep-model";
+
 const log = { info() {}, warn() {}, error() {} } as never;
 
 function record(index: number, role: string, content: unknown[]): string {

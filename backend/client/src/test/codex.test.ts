@@ -201,6 +201,57 @@ test("reads the quoted-key cmd out of an exec harness script", () => {
   assert.equal(session.toolUses[0]?.input.command, "ls -la");
 });
 
+test("an exec script is read call by call, patches included", () => {
+  // Codex 0.154: one harness script, several tools, the patch among them.
+  const script = [
+    'const patched = await tools.apply_patch("*** Begin Patch\\n*** Update File: src/cache.ts\\n@@\\n-  return store.get(key);\\n+  return remote.fetch(key);\\n*** End Patch");',
+    "text(patched);",
+    'text(await tools.exec_command({cmd:"npm test", yield_time_ms:10000}));',
+    'text(await tools.exec_command({"cmd":"rm -rf dist"}));',
+  ].join("\n");
+  const session = convert([
+    META,
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-1", input: script }),
+    item({
+      type: "custom_tool_call_output",
+      call_id: "call-1",
+      output: [
+        { type: "input_text", text: "Script completed\nWall time 1.2 seconds\nOutput:\n" },
+        { type: "input_text", text: "Done!" },
+        { type: "input_text", text: json({ exit_code: 1, output: 'npm ERR! "exit_code":0' }) },
+        { type: "input_text", text: json({ exit_code: 0, output: "" }) },
+      ],
+    }),
+  ]);
+
+  assert.deepEqual(
+    session.toolUses.map((use) => use.name),
+    ["MultiEdit", "Bash", "Bash"],
+  );
+  assert.equal(session.toolUses[1]?.input.command, "npm test");
+  assert.equal(session.toolUses[2]?.input.command, "rm -rf dist");
+  assert.equal(session.meta.editToolUses, 1);
+  assert.ok(session.fileEdits.has("src/cache.ts"));
+  // One result for the whole script, on its first command; one failing command fails it.
+  assert.equal(session.toolUses[1]?.id, "call-1");
+  assert.equal(session.toolUses[1]?.result?.isError, true);
+  assert.equal(session.toolUses[0]?.result, undefined);
+});
+
+test("an exec script whose commands all pass is not an error", () => {
+  const session = convert([
+    META,
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-1", input: 'text(await tools.exec_command({cmd:"ls"}));' }),
+    item({
+      type: "custom_tool_call_output",
+      call_id: "call-1",
+      output: [{ type: "input_text", text: json({ exit_code: 0, output: '{"exit_code":1}' }) }],
+    }),
+  ]);
+
+  assert.equal(session.toolUses[0]?.result?.isError, false);
+});
+
 test("a local_shell_call carries its command under action.command", () => {
   const session = convert([
     META,

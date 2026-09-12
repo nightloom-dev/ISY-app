@@ -142,4 +142,6 @@ export interface IsyConfig {
   lastUploadAt?: string;
   /** The client version the server last said it expects (§4.2). */
   latestVersion?: string;
+  /** The server last answered "waitlisted"; the first accepted upload clears it. */
+  waitlisted?: boolean;
 }

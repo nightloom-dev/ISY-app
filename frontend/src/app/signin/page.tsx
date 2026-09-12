@@ -26,6 +26,12 @@ const FAILURE_TEXT: Record<string, string> = {
 
 const FAILURE_FALLBACK = "The sign-in did not go through. Try again."
 
+const SCOPE_NOTES = [
+  "Zero-scope authorization",
+  "Read-only identity: your account id and login, nothing else",
+  "Repository access: none — the ISY GitHub App is installed separately",
+]
+
 /**
  * The one page an unauthenticated visitor is sent to.
  *
@@ -61,25 +67,18 @@ export default async function SignInPage({
     : null
 
   return (
-    <main className="flex min-h-full items-center justify-center bg-canvas px-6 py-16">
-      <div className="flex w-full max-w-100 flex-col gap-8">
-        <div className="flex flex-col gap-4">
-          <IsyMark className="h-7 w-auto text-fg-strong" />
-          <div className="flex flex-col gap-2">
-            <h1 className="text-display font-semibold text-fg-strong">
-              Sign in to ISY
-            </h1>
-            <p className="text-body text-fg-muted">
-              ISY reads how an agent got to the diff, and says something on the
-              pull request only when the process left a mark.
-            </p>
-          </div>
-        </div>
+    <main className="flex min-h-full flex-col items-center justify-center bg-canvas px-6 py-16">
+      <div className="flex w-full max-w-100 flex-col items-center gap-6 rounded-md border border-border-default bg-panel p-8">
+        <IsyMark className="h-9 w-auto text-fg-strong" />
+
+        <h1 className="text-display font-semibold text-fg-strong">
+          Sign in to ISY
+        </h1>
 
         {failureText && (
           <p
             role="alert"
-            className="rounded-md border border-critical-border bg-critical-bg px-4 py-3 text-meta text-fg"
+            className="w-full rounded-md border border-critical-border bg-critical-bg px-4 py-3 text-meta text-fg"
           >
             {failureText}
           </p>
@@ -90,13 +89,18 @@ export default async function SignInPage({
           label={failureText ? "Try again" : "Continue with GitHub"}
         />
 
-        <p className="text-meta leading-[1.6] text-fg-muted">
-          The OAuth app asks GitHub for no scopes at all. It reads your account
-          id and login once, to know whose sessions these are, and the GitHub
-          token is dropped the moment it has. Pull requests are read and
-          commented on by the ISY GitHub App, which is installed separately —
-          this sign-in grants it nothing.
-        </p>
+        {/* Three lines under the button, flat: what the sign-in takes, what it
+            does not, and who touches the repository instead. */}
+        <ul className="flex w-full flex-col gap-1.5 text-meta text-fg-muted">
+          {SCOPE_NOTES.map((note) => (
+            <li key={note} className="flex gap-2">
+              <span className="font-mono text-fg-faint" aria-hidden>
+                +
+              </span>
+              {note}
+            </li>
+          ))}
+        </ul>
       </div>
     </main>
   )

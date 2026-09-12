@@ -1,13 +1,32 @@
 // Fake API for front-end work: serves the endpoints the UI reads, with no
 // Postgres, no OAuth and no GitHub. Everything below the fixtures is real code —
-// transcripts go through `buildReportView` and the dashboard aggregates through
-// `dashboard.js`, the same functions the live routes call, so the shapes here
-// cannot drift from production. Only the rows are invented.
+// transcripts go through `buildReportView`, the triage aggregates through
+// `dashboard.js` and the history ones through `history.js`, the same functions
+// the live routes call, so the shapes here cannot drift from production. Only
+// the rows are invented — and since history reads the runs triage throws away,
+// each scenario below is expanded into a chain of them (`runsOf`).
 // Run `npm run build` first, then `node backend/server/src/scripts/mock-api.mjs`.
 import { createServer } from "node:http";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { generateToken, tokenPreview } from "../../dist/tokens.js";
 import { parseLines } from "isy/parser";
 import { buildReportView } from "../../dist/report-view.js";
+import {
+  ALLOWANCE,
+  SPEND_WEEKS,
+  avatarUrl,
+  countFindings,
+  cycleWindow,
+  daysLeft,
+  parseTier,
+  remaining,
+  spendSince,
+  // Both modules export a `spendSummary`: the account one takes the window it
+  // is summarising, history's is the log's own.
+  spendSummary as accountSpend,
+  windowDaysFor,
+} from "../../dist/account.js";
 import {
   CATEGORIES,
   DEFAULT_CONFIG,
@@ -20,9 +39,7 @@ import {
 import {
   activePrs,
   agentsSeen,
-  archivedPrs,
   hotSpots,
-  logbookRows,
   parseView,
   parseWindowDays,
   prKey,
@@ -32,8 +49,18 @@ import {
   terminalNotes,
   viewCounts,
   viewOfPr,
-  viewOfRow,
 } from "../../dist/dashboard.js";
+import {
+  agentMix,
+  categoryCounts,
+  cleanPrs,
+  historyRows,
+  trendUnitDays,
+  runChain,
+  sessionLogRows,
+  spendSummary,
+  trendBuckets,
+} from "../../dist/history.js";
 
 const FIXTURES = new URL("../../../../fixtures/induced/", import.meta.url);
 const DAY = 86_400_000;
@@ -108,6 +135,9 @@ const SCENARIOS = [
   },
   {
     id: "five-sessions",
+    // One run in this chain crashed. A failed run is the thing a reader came to
+    // history for, and `latestRunPerPr` is the only place that keeps it.
+    errorRun: true,
     repo: "acme/checkout",
     pr: 490,
     title: "Migrate checkout pipeline to async workflows",
@@ -426,6 +456,9 @@ export function roundToCents(amount: number, strategy: "half-even" | "half-up" =
     fixture: "known-gap",
     repo: "acme/design-tokens",
     pr: 57,
+    // Signals found, none loud enough to publish: the gate is what silenced
+    // this one, and `verdictOf` says so.
+    outcome: "silent",
     title: "Token refresh for the API client",
     branch: "feat/token-refresh",
     agent: "claude",
@@ -450,6 +483,7 @@ export function roundToCents(amount: number, strategy: "half-even" | "half-up" =
     fixture: "silent-control",
     repo: "acme/design-tokens",
     pr: 55,
+    stage: "flash",
     title: "Rename the timeout constant",
     branch: "chore/rename-timeout",
     agent: "claude",
@@ -465,6 +499,7 @@ export function roundToCents(amount: number, strategy: "half-even" | "half-up" =
     fixture: "gate-no-edits",
     repo: "acme/design-tokens",
     pr: 54,
+    stage: "heuristics",
     title: "Explain how the queue drains",
     branch: "docs/queue-notes",
     agent: "kimi",
@@ -477,6 +512,7 @@ export function roundToCents(amount: number, strategy: "half-even" | "half-up" =
     fixture: "gate-too-short",
     repo: "acme/design-tokens",
     pr: 53,
+    stage: "deep",
     title: "Bump version to 1.0.1",
     branch: "chore/version-bump",
     agent: "codex",
@@ -583,6 +619,10 @@ function injectAssistantMessage(parsed, config) {
   parsed.blocks.splice(after + 1, 0, block);
 }
 
+/** Rough Pro-tier pricing, so the spend panel shows an order of magnitude rather than a round zero. */
+const cost = (tokensIn, tokensOut) =>
+  Number(((tokensIn * 1.25 + tokensOut * 10) / 1_000_000).toFixed(4));
+
 const analyses = SCENARIOS.map((scenario) => {
   const analysisId = scenario.id ?? scenario.fixture;
 
@@ -625,6 +665,8 @@ const analyses = SCENARIOS.map((scenario) => {
   });
 
   return {
+    scenario,
+    parsedSessions,
     row: {
       id: analysisId,
       repoFullName: scenario.repo,
@@ -632,42 +674,240 @@ const analyses = SCENARIOS.map((scenario) => {
       prTitle: scenario.title,
       prBranch: scenario.branch,
       sessionIds: parsedSessions.map((s) => s.id),
-      outcome: signals.length ? "published" : "silent",
+      outcome: scenario.outcome ?? (signals.length ? "published" : "silent"),
       signals,
       createdAt: ago(scenario.days),
+      // The cost columns. A transcript is almost all of the prompt, so the
+      // fixture's own token count stands in for stage 2's input; the output is
+      // the notes it wrote. Four decimals because that is what the column holds.
+      tokensIn: scenario.tokens,
+      tokensOut: 400 + signals.length * 600,
+      costUsd: cost(scenario.tokens, 400 + signals.length * 600),
+      durationMs: 8_000 + signals.length * 3_000,
     },
     sessions: parsedSessions.map((s) => ({
       id: s.id,
       agent: s.agent,
       startedAt: s.startedAt,
       endedAt: s.endedAt,
-    })),
-    report: buildReportView({
-      analysisId,
       repoFullName: scenario.repo,
-      prNumber: scenario.pr,
-      prTitle: scenario.title,
-      signals,
-      tokens: scenario.tokens,
-      sessions: parsedSessions,
-    }),
+      branch: scenario.branch,
+      // The fixture whose session never wrote a file: `matching.ts` will not
+      // select it, so the session log is the only screen it reaches.
+      hasFileEdits: scenario.fixture !== "gate-no-edits",
+    })),
   };
 });
 
-// Newest first, the order the real query returns.
-const rows = analyses.map((a) => a.row).sort((a, b) => b.createdAt - a.createdAt);
-const sessions = new Map(analyses.flatMap((a) => a.sessions.map((s) => [s.id, s])));
-const states = new Map(
-  SCENARIOS.filter((s) => s.state !== "open").map((s) => [prKey(s.repo, s.pr), s.state]),
-);
-const repos = [...new Set(SCENARIOS.map((s) => s.repo))];
-const reports = new Map(analyses.map((a) => [a.row.id, a.report]));
+const HOUR = 3_600_000;
+/** Rates per million tokens, close enough that the spend row adds up. */
+const RATE_IN = 0.3;
+const RATE_OUT = 2.5;
+/** Wall time a run takes by the stage it reached, before its signals are counted. */
+const STAGE_MS = { heuristics: 1_400, flash: 8_600, deep: 24_000 };
 
-// Both lists are split by tab per request, exactly as `routes/dashboard.ts`
-// does it: the archive is paged, so filtering after the slice would leave
-// `total` counting rows the reader never sees. The repository filter narrows
-// the rows first, for the same reason — the counts beside the tabs have to
-// describe the list under them.
+/** Stand-in for the head SHA of the push a run analysed: stable, and its own per run. */
+const shaOf = (id) => createHash("sha1").update(id).digest("hex");
+
+/**
+ * One `Analysis` row, with the columns only history reads — what the run cost,
+ * how long it took, which stage it stopped at and which push it was about
+ * (`queue.ts:recordAnalysis`). The triage screen selects none of them, which is
+ * why the fixtures above never set any.
+ */
+function runRow(entry, { suffix, hoursBefore = 0, outcome, stage, signals, sessionIds }) {
+  const { row, scenario } = entry;
+  const id = suffix ? `${row.id}-${suffix}` : row.id;
+  // Reused runs answer from an unchanged `candidateHash` and errors die before
+  // the model call, so neither spends anything; the heuristics never do.
+  const spent = outcome !== "reused" && outcome !== "error";
+  const tokensIn = !spent || stage === "heuristics" ? 0 : Math.round(scenario.tokens / (stage === "flash" ? 8 : 1));
+  const tokensOut = Math.round(tokensIn / 9);
+  return {
+    ...entry,
+    row: {
+      ...row,
+      id,
+      createdAt: new Date(row.createdAt.getTime() - hoursBefore * HOUR),
+      outcome,
+      stage,
+      signals,
+      sessionIds: sessionIds ?? row.sessionIds,
+      prHeadSha: shaOf(id),
+      costUsd: Math.round(((tokensIn * RATE_IN + tokensOut * RATE_OUT) / 1e6) * 10_000) / 10_000,
+      tokensIn,
+      tokensOut,
+      durationMs:
+        outcome === "error" ? 4_100 : outcome === "reused" ? 900 : STAGE_MS[stage] + signals.length * 6_000,
+    },
+  };
+}
+
+/** The finding the next push made go away — what the `resolved` delta counts. */
+const fixedSignal = (signals) => ({
+  category: "unverified_fix",
+  severity: "medium",
+  confidence: 0.8,
+  title: "Shipped after the last green run",
+  body: "The suite passed before the final edit of this push, and nothing ran it again afterwards.",
+  files: signals[0].files,
+  diffLine: null,
+  anchor: null,
+  survivedToDiff: true,
+});
+
+/**
+ * The runs behind one pull request, oldest first.
+ *
+ * Production writes a row per push; triage keeps the newest and drops the rest
+ * (`dashboard.ts:latestPerPr`), and history is the screen that reads them back —
+ * so a fixture with a single run leaves the chain, the delta between pushes and
+ * follow-through with nothing to say. The shape is the same for every scenario
+ * that publishes: the pull request opened before any session had been uploaded
+ * (the race §4 describes, and the one verdict that is not a judgement), a push
+ * carrying a finding the next one no longer has, a re-run that changed nothing
+ * and called no model, then the run the rest of this file describes.
+ */
+function runsOf(entry) {
+  const { scenario, row } = entry;
+  const stage = scenario.stage ?? (row.signals.length ? "deep" : "flash");
+  const last = runRow(entry, { outcome: row.outcome, stage, signals: row.signals });
+  if (row.signals.length === 0) return [last];
+
+  const earlier = [fixedSignal(row.signals), row.signals[0]];
+  return [
+    runRow(entry, {
+      suffix: "r0",
+      hoursBefore: 96,
+      outcome: "silent",
+      stage: "heuristics",
+      signals: [],
+      sessionIds: [],
+    }),
+    runRow(entry, { suffix: "r1", hoursBefore: 36, outcome: "published", stage: "deep", signals: earlier }),
+    ...(scenario.errorRun
+      ? [runRow(entry, { suffix: "r2", hoursBefore: 20, outcome: "error", stage: "deep", signals: [] })]
+      : []),
+    runRow(entry, { suffix: "r3", hoursBefore: 12, outcome: "reused", stage: "deep", signals: earlier }),
+    last,
+  ];
+}
+
+/** Titles for the log-only pull requests below, so ten rows do not read as one. */
+const ARCHIVE_TITLES = [
+  "Retry the webhook delivery queue",
+  "Drop the unused invoice serializer",
+  "Rate-limit the export endpoint",
+  "Move currency rounding into one module",
+  "Backfill the order status column",
+  "Cache the pricing table per request",
+  "Split the checkout reducer",
+  "Replace the cron with a queue job",
+  "Tighten the session upload schema",
+  "Remove the legacy discount path",
+];
+
+/**
+ * Pull requests that exist only in the log.
+ *
+ * Every scenario above landed inside the last ten days, and a trend strip over
+ * twelve weeks reading zero for ten of them says nothing about the strip. These
+ * are closed or merged, so they stay off the triage list, and they borrow the
+ * sessions of the scenario they are cloned from: the log lists a session under
+ * its newest analysis either way.
+ */
+function archiveRuns(entries) {
+  const loud = entries.filter((entry) => entry.row.signals.length > 0);
+  return ARCHIVE_TITLES.map((title, index) => {
+    const week = index + 2;
+    const source = loud[index % loud.length];
+    const silent = index % 4 === 3;
+    const signals = silent ? [] : source.row.signals.slice(0, (index % 3) + 1);
+    const entry = {
+      ...source,
+      row: {
+        ...source.row,
+        id: `archive-${week}`,
+        prNumber: 900 + week,
+        prTitle: title,
+        prBranch: `archive/week-${week}`,
+        signals,
+        createdAt: new Date(NOW - (week * 7 + (index % 5)) * DAY),
+      },
+    };
+    return runRow(entry, {
+      outcome: silent ? "silent" : "published",
+      stage: silent ? "flash" : "deep",
+      signals,
+    });
+  });
+}
+
+const archive = archiveRuns(analyses);
+const records = [...analyses.flatMap(runsOf), ...archive];
+
+// Newest first, the order the real query returns.
+const rows = records.map((r) => r.row).sort((a, b) => b.createdAt - a.createdAt);
+const sessions = new Map(analyses.flatMap((a) => a.sessions.map((s) => [s.id, s])));
+const states = new Map([
+  ...SCENARIOS.filter((s) => s.state !== "open").map((s) => [prKey(s.repo, s.pr), s.state]),
+  ...archive.map(({ row }, index) => [
+    prKey(row.repoFullName, row.prNumber),
+    index % 3 === 0 ? "closed" : "merged",
+  ]),
+]);
+const repos = [...new Set(SCENARIOS.map((s) => s.repo))];
+
+/**
+ * A report per run, not per pull request: a run in the chain links to its own,
+ * and the screen would be lying if an older run opened the newest one's findings.
+ */
+const reports = new Map(
+  records.map(({ row, parsedSessions, scenario }) => [
+    row.id,
+    buildReportView({
+      analysisId: row.id,
+      repoFullName: row.repoFullName,
+      prNumber: row.prNumber,
+      prTitle: row.prTitle,
+      signals: row.signals,
+      tokens: scenario.tokens,
+      sessions: parsedSessions,
+    }),
+  ]),
+);
+
+/**
+ * Sessions as the log lists them, newest first. The two at the end belong to no
+ * analysis at all — a branch that never opened a pull request, and an upload
+ * still waiting to be matched. Nothing else in the product can show them, and
+ * their absence is what reads as a failed upload.
+ */
+const sessionLog = [
+  ...sessions.values(),
+  {
+    id: "sess-orphan-spike",
+    agent: "claude",
+    startedAt: ago(2.4),
+    endedAt: new Date(ago(2.4).getTime() + 41 * 60_000),
+    repoFullName: "acme/design-tokens",
+    branch: "spike/rate-limit",
+    hasFileEdits: true,
+  },
+  {
+    id: "sess-orphan-unparsed",
+    agent: "codex",
+    startedAt: ago(0.2),
+    endedAt: new Date(ago(0.2).getTime() + 12 * 60_000),
+    repoFullName: "acme/billing-api",
+    branch: "chore/readme-tidy",
+    hasFileEdits: null,
+  },
+].sort((a, b) => b.startedAt - a.startedAt);
+
+// The open list is split by tab per request, exactly as `routes/dashboard.ts`
+// does it. The repository filter narrows the rows first: the counts beside the
+// tabs have to describe the list under them.
 const scopedRows = (query) => {
   const scope = scopeTo(repos, query.get("repo") ?? undefined);
   return rows.filter((row) => scope.includes(row.repoFullName));
@@ -675,7 +915,84 @@ const scopedRows = (query) => {
 
 // Unscoped, for the repository counters and the startup line.
 const activeSplit = splitBy(activePrs(rows, sessions, QUEUED, states), viewOfPr);
-const archivedSplit = splitBy(archivedPrs(rows, states), viewOfRow);
+
+/**
+ * The plan, one knob: `MOCK_TIER=pro node ...` to see the paid screen. It is a
+ * server fact in production (`User.plan`), so it is one here too — the rail,
+ * the account screen and the hot spots window all read it, and a free account
+ * that could still ask for a month of hot spots would be a mock of nothing.
+ */
+const TIER = parseTier(process.env.MOCK_TIER);
+
+const SIGNED_UP = ago(212);
+const RENEWS_AT = ago(-19);
+
+/**
+ * Prepaid dollars. Invented, like every other row here: the real column is a
+ * shop window nothing writes, and a screen that only ever renders `—` is a
+ * screen nobody can look at.
+ */
+const CREDITS_USD = TIER === "pro" ? 42.5 : 4.2;
+
+/**
+ * The account screen. The counters are the current cycle — the month the rows
+ * fall in, through the same `cycleWindow` the route uses — and findings go
+ * through `countFindings`, which keeps the newest run per pull request: the
+ * same signal lives in every run after the one that found it, so summing rows
+ * would multiply the number by the pushes.
+ */
+function account() {
+  const now = new Date(NOW);
+  const since = spendSince(now);
+  const cycle = cycleWindow(now);
+  const thisCycle = rows.filter((row) => row.createdAt >= cycle.start);
+  const prsUsed = new Set(
+    thisCycle.map((row) => prKey(row.repoFullName, row.prNumber)),
+  ).size;
+  const limit = ALLOWANCE[TIER].prs;
+
+  // Pushes that left the stage 0 digest alone: answered from cache, no model
+  // call. The fixtures carry one run per pull request, so the cheap majority of
+  // a real table is added here — without it both savings lines read zero.
+  const reused = rows.flatMap((row) =>
+    Array.from({ length: row.prNumber % 4 }, () => ({
+      outcome: "reused",
+      costUsd: 0,
+      tokensIn: 0,
+      tokensOut: 0,
+      durationMs: 1_100,
+    })),
+  );
+
+  return {
+    profile: {
+      login: "mock-user",
+      githubId: 1,
+      avatarUrl: avatarUrl(1),
+      since: SIGNED_UP.toISOString(),
+    },
+    plan: {
+      tier: TIER,
+      creditsUsd: CREDITS_USD,
+      renewsAt: RENEWS_AT.toISOString(),
+      daysLeft: daysLeft(RENEWS_AT, now),
+    },
+    cycle: {
+      start: cycle.start.toISOString(),
+      resetsAt: cycle.end.toISOString(),
+      resetsInDays: daysLeft(cycle.end, now),
+      prs: { used: prsUsed, limit, left: remaining(limit, prsUsed) },
+      findings: countFindings(thisCycle),
+      sessions: sessions.size,
+    },
+    repos: repos.length,
+    agents: agentsSeen([...sessions.values()]),
+    spend: accountSpend(
+      [...rows.filter((row) => row.createdAt >= since), ...reused],
+      SPEND_WEEKS,
+    ),
+  };
+}
 
 /** The counter beside a repository counts the default tab, like the real route. */
 const routes = {
@@ -684,9 +1001,12 @@ const routes = {
     webhook: "live",
     lastSyncAt: ago(0.05).toISOString(),
     connectedRepos: repos.length,
-    agentsSeen: agentsSeen([...sessions.values()]),
+    agentsSeen: agentsSeen(sessionLog),
+    tier: TIER,
   },
   "/api/v1/me": { id: "mock", login: "mock-user", name: "Mock User" },
+  // Nothing to revoke without a session table; the button only needs the 200.
+  "/auth/logout": { ok: true },
 };
 
 /** One repository has a config, the rest run on defaults — both states are worth seeing. */
@@ -706,6 +1026,58 @@ ignore_paths:
 
 /** In place of a `User.settings` column. Lives as long as the process does. */
 let settings = { categories: ["unverified_fix", "known_gap"], publish_confidence: 0.8 };
+
+/**
+ * In place of the `ApiToken` rows. Two states worth seeing: the browser's own
+ * session, which the screen has to warn about, and a key that has never been
+ * used. Tokens are real strings from `tokens.js` so the previews look right.
+ */
+const MAX_ACTIVE_KEYS = 20;
+let keys = [
+  {
+    id: "key-web",
+    name: null,
+    kind: "web",
+    preview: tokenPreview(generateToken()),
+    createdAt: ago(6).toISOString(),
+    lastUsedAt: ago(0.02).toISOString(),
+    current: true,
+  },
+  {
+    id: "key-laptop",
+    name: "work laptop",
+    kind: "cli",
+    preview: tokenPreview(generateToken()),
+    createdAt: ago(30).toISOString(),
+    lastUsedAt: ago(1.5).toISOString(),
+    current: false,
+  },
+  {
+    id: "key-unused",
+    name: "spare",
+    kind: "cli",
+    preview: tokenPreview(generateToken()),
+    createdAt: ago(2).toISOString(),
+    lastUsedAt: null,
+    current: false,
+  },
+];
+
+/** The one response that carries a token: after this only the preview is left. */
+function createKey(name) {
+  const token = generateToken();
+  const key = {
+    id: `key-${Math.random().toString(36).slice(2, 10)}`,
+    name: typeof name === "string" && name.trim() ? name.trim().slice(0, 64) : null,
+    kind: "cli",
+    preview: tokenPreview(token),
+    createdAt: new Date().toISOString(),
+    lastUsedAt: null,
+    current: false,
+  };
+  keys = [key, ...keys];
+  return { token, key };
+}
 
 function repoConfig(query) {
   const repo = query.get("repo");
@@ -769,25 +1141,87 @@ function prsFor(query) {
   return { prs: split[parseView(query.get("view"))], counts: viewCounts(split) };
 }
 
-/** Paged like the real route: the tab is applied first, then the slice. */
-function historyFor(query) {
-  const split = splitBy(archivedPrs(scopedRows(query), states), viewOfRow);
-  const tab = split[parseView(query.get("view"))];
-  const offset = Number(query.get("offset")) || 0;
-  const limit = Number(query.get("limit")) || 20;
-  const page = tab.slice(offset, offset + limit);
-  return {
-    rows: logbookRows(page, sessions, states),
-    total: tab.length,
-    counts: viewCounts(split),
-  };
-}
-
 function hotspotsFor(query) {
-  const days = parseWindowDays(query.get("window") || "week");
+  // The lock in the period switcher is a drawing; `?window=1m` by hand walks
+  // past it, so the mock clamps where the real route does.
+  const days = windowDaysFor(TIER, parseWindowDays(query.get("window") ?? undefined));
   const since = new Date(Date.now() - days * DAY);
   const filtered = rows.filter((r) => r.createdAt >= since);
   return hotSpots(filtered);
+}
+
+/** The front-end proxies to :3000; `PORT` is for running a second copy beside it. */
+const PORT = Number(process.env.PORT) || 3000;
+
+/** Same defaults as `routes/dashboard.ts`, so a page written against one fits the other. */
+const HISTORY_PAGE = 20;
+const TREND_WEEKS = 12;
+
+/** Empty string and a missing parameter are the same thing: no filter. */
+const param = (query, key) => query.get(key) || undefined;
+
+/**
+ * Both shapes of the log behind one route: `mode=prs` is a row per pull request,
+ * `mode=sessions` a row per upload. Filtering happens here rather than in the
+ * browser so `total` is the size of the filtered set and "Load more" knows when
+ * to stop.
+ */
+function historyFor(query) {
+  const mode = query.get("mode") === "sessions" ? "sessions" : "prs";
+  const limit = Number(query.get("limit") ?? HISTORY_PAGE);
+  const offset = Number(query.get("offset") ?? 0);
+  // One window for the whole screen: the same `weeks` the summary takes, so the
+  // log and the panels beside it are never counted over different spans.
+  const weeks = Number(query.get("weeks") ?? TREND_WEEKS);
+  const since = new Date(NOW - weeks * 7 * DAY);
+  const repo = param(query, "repo");
+  const agent = param(query, "agent");
+
+  const page = (all) => ({ mode, rows: all.slice(offset, offset + limit), total: all.length });
+
+  if (mode === "sessions") {
+    const log = sessionLog.filter((session) => session.startedAt >= since);
+    return page(sessionLogRows(log, rows, { repo, agent }));
+  }
+
+  return page(
+    historyRows(rows, sessions, states, {
+      repo,
+      agent,
+      category: param(query, "category"),
+      severity: param(query, "severity"),
+      verdict: param(query, "verdict"),
+      state: param(query, "state"),
+      file: param(query, "file"),
+      since,
+    }),
+  );
+}
+
+/** What a log row expands into: every run on that pull request, with the delta. */
+function historyRunsFor(query) {
+  const repo = query.get("repo");
+  const pr = Number(query.get("pr"));
+  const chain = rows.filter((row) => row.repoFullName === repo && row.prNumber === pr);
+  if (chain.length === 0) return undefined;
+  return { repo, prNumber: pr, runs: runChain(chain) };
+}
+
+/** The aggregates beside the log — trend, categories, agents, clean PRs, activity — in one trip. */
+function historySummaryFor(query) {
+  const weeks = Number(query.get("weeks") ?? TREND_WEEKS);
+  const repo = param(query, "repo");
+  const scoped = repo ? rows.filter((row) => row.repoFullName === repo) : rows;
+  const window = scoped.filter((row) => row.createdAt.getTime() >= NOW - weeks * 7 * DAY);
+  return {
+    weeks,
+    trendUnitDays: trendUnitDays(weeks),
+    trend: trendBuckets(window, { weeks, now: NOW }),
+    categories: categoryCounts(window),
+    agents: agentMix(window, sessions),
+    spend: spendSummary(window),
+    cleanPrs: cleanPrs(window),
+  };
 }
 
 createServer(async (request, response) => {
@@ -796,6 +1230,30 @@ createServer(async (request, response) => {
   if (path.startsWith("/r/")) {
     response.writeHead(302, { location: `/pr/${encodeURIComponent(decodeURIComponent(path.slice(3)))}` });
     response.end();
+    return;
+  }
+
+  if (request.method === "POST" && path === "/api/v1/keys") {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString();
+    const created =
+      keys.length >= MAX_ACTIVE_KEYS
+        ? undefined
+        : createKey(raw ? JSON.parse(raw).name : undefined);
+    response.writeHead(created ? 201 : 409, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify(created ?? { error: `${MAX_ACTIVE_KEYS} keys are active already` }),
+    );
+    return;
+  }
+
+  if (request.method === "DELETE" && path.startsWith("/api/v1/keys/")) {
+    const id = decodeURIComponent(path.slice("/api/v1/keys/".length));
+    const found = keys.some((key) => key.id === id);
+    keys = keys.filter((key) => key.id !== id);
+    response.writeHead(found ? 204 : 404, found ? {} : { "content-type": "application/json" });
+    response.end(found ? undefined : JSON.stringify({ error: "no such key" }));
     return;
   }
 
@@ -816,13 +1274,17 @@ createServer(async (request, response) => {
     (path === "/api/v1/history" && historyFor(query)) ||
     (path === "/api/v1/notes" && notesFor(query)) ||
     (path === "/api/v1/settings" && { settings }) ||
+    (path === "/api/v1/keys" && { keys, max: MAX_ACTIVE_KEYS }) ||
     (path === "/api/v1/repo-config" && repoConfig(query)) ||
     (path === "/api/v1/hotspots" && hotspotsFor(query)) ||
+    (path === "/api/v1/history/runs" && historyRunsFor(query)) ||
+    (path === "/api/v1/history/summary" && historySummaryFor(query)) ||
+    (path === "/api/v1/account" && account()) ||
     routes[path];
   response.writeHead(body ? 200 : 404, { "content-type": "application/json" });
   response.end(JSON.stringify(body ?? { error: "not found" }));
-}).listen(3000, () =>
+}).listen(PORT, () =>
   console.log(
-    `mock API on :3000 — ${activeSplit.work.length} open (+${activeSplit.clean.length} clean), ${archivedSplit.work.length} archived (+${archivedSplit.clean.length} clean), reports: ${[...reports.keys()].join(", ")}`,
+    `mock API on :${PORT} — ${activeSplit.work.length} open (+${activeSplit.clean.length} clean), ${rows.length} runs, ${sessionLog.length} sessions`,
   ),
 );

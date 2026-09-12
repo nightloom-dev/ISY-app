@@ -2,8 +2,10 @@ import { gunzipSync } from "node:zlib";
 import "dotenv/config";
 import Fastify from "fastify";
 import { startWorker } from "./queue.js";
+import { registerAccountRoutes } from "./routes/account.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerDashboardRoutes } from "./routes/dashboard.js";
+import { registerKeyRoutes } from "./routes/keys.js";
 import { registerReportRoutes } from "./routes/reports.js";
 import { MAX_BODY_BYTES, registerSessionRoutes } from "./routes/sessions.js";
 import { registerWebhookRoutes } from "./routes/webhooks.js";
@@ -51,9 +53,11 @@ app.get("/healthz", async () => ({ ok: true }));
 
 await registerAuthRoutes(app);
 await registerSessionRoutes(app);
+await registerKeyRoutes(app);
 await registerWebhookRoutes(app);
 await registerReportRoutes(app);
 await registerDashboardRoutes(app);
+await registerAccountRoutes(app);
 
 const port = Number(process.env.PORT ?? 3000);
 app

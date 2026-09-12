@@ -33,7 +33,10 @@ export interface UploadPayload {
 export type UploadOutcome =
   | { status: "ok"; sessionId?: string; deduplicated?: boolean; clientVersion?: string }
   | { status: "retry"; error: string }
-  | { status: "permanent"; error: string };
+  | { status: "permanent"; error: string }
+  // Signed in, not let in yet. Nothing is wrong with the session: it is kept
+  // for the first upload after access opens.
+  | { status: "waitlisted" };
 
 export interface ApiOptions {
   baseUrl: string;
@@ -73,6 +76,8 @@ function accepted(body: string): UploadOutcome {
 
 function classify(status: number, body: string): UploadOutcome {
   if (status >= 200 && status < 300) return accepted(body);
+  // Ahead of the generic 403: the token is good, the account is just not in yet.
+  if (status === 403 && body.includes("waitlisted")) return { status: "waitlisted" };
   if (status === 401 || status === 403) {
     return { status: "permanent", error: `authentication rejected (${status}), run: isy init` };
   }
@@ -119,7 +124,7 @@ export async function uploadSession(
 
 export async function verifyToken(
   options: ApiOptions,
-): Promise<{ ok: true; githubLogin?: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; githubLogin?: string; waitlisted: boolean } | { ok: false; error: string }> {
   let response: Response;
   try {
     response = await fetch(new URL("/api/v1/me", options.baseUrl), {
@@ -138,8 +143,10 @@ export async function verifyToken(
     typeof parsed === "object" && parsed !== null && "githubLogin" in parsed
       ? String((parsed as { githubLogin: unknown }).githubLogin)
       : undefined;
+  const waitlisted =
+    typeof parsed === "object" && parsed !== null && "waitlisted" in parsed && parsed.waitlisted === true;
 
-  return { ok: true, githubLogin };
+  return { ok: true, githubLogin, waitlisted };
 }
 
 /** One finding as the terminal shows it, task included (§8). */

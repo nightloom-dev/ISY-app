@@ -1,10 +1,10 @@
 "use client"
 
-import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   CircleHelp,
+  CircleUser,
   History,
   LayoutDashboard,
   SlidersHorizontal,
@@ -24,19 +24,16 @@ export interface RailNavProps {
 /** DESIGN_SYSTEM_PATCH §2 — the product has no top header; this rail is it. */
 export function RailNav({}: RailNavProps = {}) {
   const pathname = usePathname()
-  const [hash, setHash] = useState("")
 
-  useEffect(() => {
-    const read = () => setHash(window.location.hash)
-    read()
-    window.addEventListener("hashchange", read)
-    return () => window.removeEventListener("hashchange", read)
-  }, [])
-
-  const dashboardActive = pathname === "/dashboard" && hash !== "#history"
-  const historyActive = pathname === "/dashboard" && hash === "#history"
-  const settingsActive = pathname === "/settings"
+  // History used to be an anchor on the dashboard (`/dashboard#history`); it is
+  // a screen of its own now, so the rail no longer watches the hash.
+  const dashboardActive = pathname === "/dashboard"
+  const historyActive = pathname === "/history"
+  // `/settings/api_keys` is a settings screen too: the rail marks the area, not
+  // the exact page.
+  const settingsActive = pathname.startsWith("/settings")
   const supportActive = pathname === "/support"
+  const accountActive = pathname === "/account"
 
   return (
     <nav
@@ -91,7 +88,7 @@ export function RailNav({}: RailNavProps = {}) {
         <TooltipTrigger
           render={
             <Link
-              href="/dashboard#history"
+              href="/history"
               aria-label="History"
               aria-current={historyActive ? "true" : undefined}
               className="relative flex h-12 w-full items-center justify-center"
@@ -184,6 +181,37 @@ export function RailNav({}: RailNavProps = {}) {
           </span>
         </TooltipTrigger>
         <TooltipContent side="right">Settings</TooltipContent>
+      </Tooltip>
+
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Link
+              href="/account"
+              aria-label="Profile"
+              aria-current={accountActive ? "true" : undefined}
+              className="relative flex h-12 w-full items-center justify-center"
+            />
+          }
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "absolute inset-y-0 left-0 w-0.5 bg-fg-strong",
+              accountActive ? "block" : "hidden"
+            )}
+          />
+          <span
+            className={cn(
+              "flex size-8 items-center justify-center rounded-sm transition-[background-color,color] duration-fast ease-isy",
+              "hover:bg-hover active:bg-active",
+              accountActive ? "text-fg-strong" : "text-fg-muted hover:text-fg-strong"
+            )}
+          >
+            <CircleUser className="size-4.5" aria-hidden />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="right">Profile</TooltipContent>
       </Tooltip>
     </nav>
   )

@@ -1,5 +1,10 @@
 {
 	admin off
+	# К IP-адресу клиенты не шлют SNI (RFC 6066 запрещает literal-адреса),
+	# поэтому именованный сайт не сматчить без явного значения по умолчанию.
+	default_sni 203.0.113.10
+	# Пока нет домена, редирект на https не ставим: сертификат самоподписанный.
+	auto_https disable_redirects
 }
 
 (common) {
@@ -9,16 +14,29 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 	}
+
+	# Вебхуки GitHub App идут на бэкенд напрямую, мимо фронта: rewrites в
+	# frontend/next.config.ts покрывают только /api, /auth и /healthz, поэтому
+	# через фронт этот путь отдавал 404. Заводить для него ещё один rewrite не
+	# стоит: подпись доставки проверяется по сырому телу запроса
+	# (backend/server/src/routes/webhooks.ts), а лишний хоп рискует его изменить.
+	handle /webhooks/* {
+		reverse_proxy backend:3000
+	}
+
+	# Всё остальное — фронту, он сам проксирует /api, /auth и /healthz.
+	handle {
+		reverse_proxy frontend:3001
+	}
 }
 
 # Домена пока нет, поэтому сайт слушает по IP.
 #
-# Когда появится A-запись isy.play2go.cloud -> 203.0.113.10, эти два блока
+# Когда появится A-запись iseeyaai.com -> 203.0.113.10, эти два блока
 # заменяются одним:
 #
-#     isy.play2go.cloud {
+#     iseeyaai.com {
 #         import common
-#         reverse_proxy frontend:3001
 #     }
 #
 # Caddy сам получит сертификат Let's Encrypt и включит редирект с :80.
@@ -27,12 +45,11 @@
 
 :80 {
 	import common
-	reverse_proxy frontend:3001
 }
 
-:443 {
-	# Внутренний CA Caddy — самоподписанный сертификат, в том числе на IP.
+https://203.0.113.10 {
+	# Внутренний CA Caddy. Имя обязательно: на голом `:443` выпускать
+	# сертификат не на что, и рукопожатие падает с internal error.
 	tls internal
 	import common
-	reverse_proxy frontend:3001
 }

@@ -6,6 +6,7 @@ import {
   createRateLimiter,
   generateToken,
   hashToken,
+  tokenPreview,
 } from "../tokens.js";
 
 test("generated tokens are prefixed, unique and hash deterministically", () => {
@@ -16,6 +17,18 @@ test("generated tokens are prefixed, unique and hash deterministically", () => {
   assert.equal(hashToken(token), hashToken(token));
   assert.match(hashToken(token), /^[a-f0-9]{64}$/);
   assert.notEqual(hashToken(token), hashToken(generateToken()));
+});
+
+test("a preview shows both ends of a token and none of the middle", () => {
+  const token = generateToken();
+  const preview = tokenPreview(token);
+
+  assert.match(preview, /^isy_.{4}\u2026.{4}$/);
+  assert.equal(preview.startsWith(token.slice(0, 8)), true);
+  assert.equal(preview.endsWith(token.slice(-4)), true);
+  // 8 of 47 characters either side: what is left cannot be used as a token.
+  assert.equal(preview.length, 13);
+  assert.notEqual(preview, tokenPreview(generateToken()));
 });
 
 test("bearerToken accepts only a well-formed Bearer header", () => {

@@ -54,6 +54,16 @@ export function age(iso: string, now: number): string {
   return `${Math.floor(sec / 604800)}w`
 }
 
+/**
+ * The same age inside a sentence. `age` answers "how old" in a column, where
+ * the unit alone is enough; a row that says "created 12m ago" needs the word,
+ * and "created now ago" is not a thing anyone writes.
+ */
+export function ago(iso: string, now: number): string {
+  const label = age(iso, now)
+  return label === "now" ? "just now" : `${label} ago`
+}
+
 export function absolute(iso: string): string {
   return new Date(iso).toISOString().replace("T", " ").slice(0, 19) + " UTC"
 }
@@ -72,6 +82,41 @@ export function sessionStamp(iso: string): string {
     minute: "2-digit",
     hour12: false,
   })
+}
+
+/**
+ * `April 2, 2026` — a date with no clock, for the account screen's "member
+ * since". Locale and zone are pinned for the same reason `sessionStamp` pins
+ * them: the server renders this string first and the browser has to agree.
+ */
+export function dayStamp(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  })
+}
+
+/**
+ * `$1.42` / `$0.0125` — money. Two decimals reads as money and four as a
+ * meter, which is what a spend column of sub-cent runs actually is.
+ */
+export function usd(value: number, digits = 2): string {
+  return `$${value.toFixed(digits)}`
+}
+
+/** `1,204` — a counter wide enough to need the grouping. */
+export function count(value: number): string {
+  return value.toLocaleString("en-US")
+}
+
+/**
+ * `840ms` / `5s` / `1m 40s` — what the pipeline measured in milliseconds.
+ * Under a second it stays in milliseconds: `duration` would round it to `0s`.
+ */
+export function durationMs(ms: number): string {
+  return ms < 1000 ? `${Math.round(ms)}ms` : duration(ms / 1000)
 }
 
 /** `1 CRITICAL` / `2 CRITICALS` — HOMEPAGE_SPEC §2.C. */

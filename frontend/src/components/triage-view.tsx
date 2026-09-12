@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 
@@ -9,31 +9,22 @@ import type {
   DashboardView,
   HotSpot,
   HotSpotPeriod,
-  LogbookRow,
   PRSummary,
   UserTier,
   ViewCounts,
 } from "@/lib/isy"
 import { HotSpots } from "@/components/hot-spots"
-import { Logbook } from "@/components/logbook"
 import { PageHeader } from "@/components/page-header"
 import { PRSwitcher } from "@/components/pr-switcher"
 import type { Repo } from "@/components/repo-select"
-import { SectionLabel } from "@/components/section-label"
 import { SystemStatus, type SystemStatusProps } from "@/components/system-status"
 import { dashboardHref } from "@/lib/routes"
 import { ViewTabs } from "@/components/view-tabs"
 import { WidePRCard } from "@/components/wide-pr-card"
 
-/** What one "Load more" pulls from the archive. */
-const HISTORY_PAGE = 20
-
 export interface TriageViewProps {
   repos: Repo[]
   active: ActivePR[]
-  logbook: LogbookRow[]
-  /** Rows the archive holds in total, which is more than the page loaded. */
-  logbookTotal: number
   hotSpots: HotSpot[]
   hotSpotSessions: number
   system: SystemStatusProps
@@ -42,11 +33,11 @@ export interface TriageViewProps {
   view: DashboardView
   /** Which repository the page was rendered for, `null` for all of them. */
   activeRepo: string | null
-  /** What each tab holds among open pull requests. The archive is not counted:
-      the strip stands over the open work, and the tab it switches. */
+  /** What each tab holds among open pull requests. */
   activeCounts: ViewCounts
   now: number
-  /** First run: nothing has ever been analysed, so the archive is hidden. */
+  /** First run: nothing has ever been analysed, so the empty state is the
+      install instructions rather than "nothing interesting here". */
   firstRun?: boolean
   tier?: UserTier
   initialPeriod?: HotSpotPeriod
@@ -55,8 +46,6 @@ export interface TriageViewProps {
 export function TriageView({
   repos,
   active,
-  logbook,
-  logbookTotal,
   hotSpots,
   hotSpotSessions,
   system,
@@ -107,36 +96,6 @@ export function TriageView({
       setLoadingSpots(false)
     }
   }
-  /**
-   * Pages fetched past the one the server rendered. Kept apart from the prop so
-   * the 30-second refresh can replace the first page without duplicating rows —
-   * the overlap is dropped by id below.
-   */
-  const [extra, setExtra] = useState<LogbookRow[]>([])
-  const [loading, setLoading] = useState(false)
-
-  const loaded = useMemo(() => {
-    const seen = new Set(logbook.map((row) => row.id))
-    return [...logbook, ...extra.filter((row) => !seen.has(row.id))]
-  }, [logbook, extra])
-
-  const canLoadMore = loaded.length < logbookTotal
-
-  const loadMore = async () => {
-    if (loading || !canLoadMore) return
-    setLoading(true)
-    try {
-      const scope = activeRepo ? `&repo=${encodeURIComponent(activeRepo)}` : ""
-      const response = await fetch(
-        `/api/v1/history?limit=${HISTORY_PAGE}&offset=${loaded.length}&view=${view}${scope}`
-      )
-      if (!response.ok) return
-      const page = (await response.json()) as { rows: LogbookRow[] }
-      setExtra((previous) => [...previous, ...page.rows])
-    } finally {
-      setLoading(false)
-    }
-  }
 
   return (
     <div className="flex min-h-full">
@@ -147,8 +106,8 @@ export function TriageView({
               repos={repos}
               activeRepo={activeRepo}
               onSelectRepo={(repo) => router.push(dashboardHref({ view, repo }))}
-              // Above both zones: the tab decides what `Active` and `History`
-              // are lists of, so it cannot sit inside either one.
+              // Above the list rather than inside it: the tab decides what the
+              // list is a list of.
               tabs={
                 firstRun ? null : (
                   <ViewTabs
@@ -184,17 +143,6 @@ export function TriageView({
             )}
           </section>
 
-          {!firstRun && (
-            <section id="history" className="flex flex-col gap-3">
-              <SectionLabel label="History" count={`${logbookTotal} closed`} rule />
-              <Logbook
-                rows={loaded}
-                total={logbookTotal}
-                canLoadMore={canLoadMore}
-                onLoadMore={loadMore}
-              />
-            </section>
-          )}
         </div>
       </div>
 

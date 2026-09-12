@@ -35,11 +35,11 @@ export function SignInButton({
         setPending(true)
       }}
       className={cn(
-        "inline-flex h-9 items-center justify-center gap-2 rounded-sm border px-4 text-body",
-        "transition-[background-color,border-color,color,opacity] duration-fast ease-isy",
+        "inline-flex h-10 w-full items-center justify-center gap-2 rounded-sm px-4 text-body font-medium",
+        "transition-[background-color,color,opacity] duration-fast ease-isy",
         pending
-          ? "pointer-events-none cursor-default border-border-subtle bg-raised text-fg-muted"
-          : "border-border-strong bg-raised text-fg-strong hover:border-fg-faint hover:bg-active"
+          ? "pointer-events-none cursor-default bg-raised text-fg-muted"
+          : "bg-fg-strong text-canvas hover:bg-white"
       )}
     >
       {pending ? (

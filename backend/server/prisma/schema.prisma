@@ -14,6 +14,21 @@ model User {
   /// What this developer wants to see: categories, thresholds, ignored paths.
   /// Narrows the repository's `.isy.yml`, never widens it.
   settings     Json?
+  /// Null while the account is on the waitlist: `auth.ts:authenticate` answers
+  /// 403 until `npm run waitlist -- admit` sets it.
+  admittedAt   DateTime?
+  /// "free" | "pro". A string rather than an enum: plans will be added faster
+  /// than a migration per plan is worth. Read as a tier by `parseTier`, which
+  /// treats anything it does not know as `free` — the cautious direction.
+  plan         String    @default("free")
+  /// Shop window until a payment provider exists: nothing increments it and
+  /// nothing draws it down.
+  ///
+  /// ponytail: three columns instead of a `Billing` table, because there are no
+  /// transactions, no provider and no history to keep. The ceiling is the first
+  /// charge — the table arrives with the provider and takes these fields with it.
+  balanceUsd   Decimal?  @db.Decimal(12, 4)
+  renewsAt     DateTime?
   createdAt    DateTime  @default(now())
   tokens       ApiToken[]
   sessions     Session[]
@@ -23,10 +38,22 @@ model ApiToken {
   id         String    @id @default(cuid())
   userId     String
   user       User      @relation(fields: [userId], references: [id])
+  /// What the person called this key on the settings screen. Null on the
+  /// browser's own session token, and on keys issued before it could be named.
+  name       String?
+  /// Where it came from: "cli" is a key a machine runs `isy init` with, "web"
+  /// the cookie the dashboard signed in on. One table, because it is one grant.
+  kind       String    @default("cli")
+  /// The first and last few characters, so one row in a list can be told from
+  /// another. Not a secret: the middle only ever existed in `tokenHash`.
+  preview    String?
   tokenHash  String    @unique
   lastUsedAt DateTime?
   revokedAt  DateTime?
   createdAt  DateTime  @default(now())
+
+  /// The keys screen reads every token one account owns; nothing else did.
+  @@index([userId])
 }
 
 model Session {

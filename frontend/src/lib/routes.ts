@@ -51,3 +51,25 @@ export function dashboardHref(params: {
   const suffix = query.toString()
   return suffix ? `/dashboard?${suffix}` : "/dashboard"
 }
+
+/** The account's keys: a page of its own, read from an endpoint of its own. */
+export const API_KEYS_PATH = "/settings/api_keys"
+
+/**
+ * Which group `/settings` opens on. Inside that page the choice stays component
+ * state — every group edits the same object, and a navigation per click would
+ * throw away what a slider was in the middle of — but a link from another route
+ * has nowhere else to carry it, so the page accepts it as a starting point.
+ */
+export function settingsHref(section?: string): string {
+  return section ? `/settings?section=${encodeURIComponent(section)}` : "/settings"
+}
+
+/**
+ * Where an upsell sends the reader.
+ *
+ * ponytail: an anchor on the landing page, which does not carry a pricing
+ * section yet — it lands on the product rather than on nothing. One constant,
+ * so the page that is being written is a one-line change here.
+ */
+export const PRICING_PATH = "/#pricing"

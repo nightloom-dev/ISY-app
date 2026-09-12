@@ -29,6 +29,16 @@ export interface AnalysisRow {
   outcome: string;
   signals: unknown;
   createdAt: Date;
+  /**
+   * Columns only the history screen selects. Optional so the triage queries can
+   * keep asking for the narrow row: a card has no use for what a run cost.
+   */
+  prHeadSha?: string;
+  stage?: string;
+  costUsd?: number | null;
+  durationMs?: number | null;
+  tokensIn?: number | null;
+  tokensOut?: number | null;
 }
 
 export interface SessionRow {
@@ -36,6 +46,13 @@ export interface SessionRow {
   agent: string | null;
   startedAt: Date;
   endedAt: Date;
+}
+
+/** A session as the history screen lists it, which is more than an analysis knows. */
+export interface SessionLogSource extends SessionRow {
+  repoFullName: string;
+  branch: string;
+  hasFileEdits: boolean | null;
 }
 
 export type PrStatus = "ready" | "pending" | "reanalyzing";
@@ -61,18 +78,6 @@ export interface ActivePR {
   href: string;
 }
 
-export interface LogbookRow {
-  id: string;
-  date: string;
-  repo: string;
-  number: number;
-  title: string;
-  state: PrState;
-  score: number;
-  durationSec: number;
-  insightCount: number;
-  href: string;
-}
 
 /** One finding as `isy notes` prints it: what the reviewer scans, plus the task itself. */
 export interface TerminalNote {
@@ -90,7 +95,10 @@ export interface HotSpot {
   dominant: UiSeverity;
 }
 
-export function signalsOf(row: AnalysisRow): Signal[] {
+// Widened past `AnalysisRow` on purpose: the account screen reads one run per
+// pull request and selects nothing but the signals, and a door only one query
+// shape fits is a door the next query goes around.
+export function signalsOf(row: { signals: unknown }): Signal[] {
   // The one door onto stored signals for every dashboard answer, so masking an
   // analysis written before the rule existed happens once, here (§11).
   return Array.isArray(row.signals) ? maskSignals(row.signals as unknown as Signal[]) : [];
@@ -190,7 +198,7 @@ function titleOf(row: AnalysisRow): string {
 export function latestPerPr(rows: readonly AnalysisRow[]): AnalysisRow[] {
   const seen = new Map<string, AnalysisRow>();
   for (const row of rows) {
-    if (row.outcome === "error") continue;
+    if (row.outcome === "error" || row.outcome === "over_limit") continue;
     const key = `${row.repoFullName}#${row.prNumber}`;
     if (!seen.has(key)) seen.set(key, row);
   }
@@ -279,49 +287,13 @@ export function durationSecOf(
 }
 
 /**
- * Zone 2: one row per pull request that is no longer open, newest first
- * (HOMEPAGE_SPEC §2.D — "плотная матрица закрытых PR").
- *
- * Both halves are why the caller pages over this array instead of over SQL:
- * `skip`/`take` on `Analysis` counts runs, and five pushes to one pull request
- * are five runs but one line.
- *
- * ponytail: the archive is therefore whatever `HISTORY_SCAN` reaches — a pull
- * request whose every run has scrolled past it is not listed at all, and
- * `total` counts what the window holds rather than the table. `DISTINCT ON
- * (repoFullName, prNumber)` joined to `PrState` lifts the cap when the archive
- * outgrows the window.
+ * Zone 2 of the triage screen used to be the archive of closed pull requests;
+ * it is now a screen of its own — `history.ts`, which lists open ones too and
+ * keeps the runs the split below throws away.
  */
-export function archivedPrs(rows: readonly AnalysisRow[], states: PrStates): AnalysisRow[] {
-  return latestPerPr(rows).filter((row) => stateOf(row, states) !== "open");
-}
-
-export function logbookRows(
-  rows: readonly AnalysisRow[],
-  sessions: ReadonlyMap<string, SessionRow>,
-  states: PrStates,
-): LogbookRow[] {
-  return rows
-    .filter((row) => row.outcome !== "error")
-    .map((row) => {
-      const signals = signalsOf(row);
-      return {
-        id: row.id,
-        date: row.createdAt.toISOString().slice(0, 10),
-        repo: row.repoFullName,
-        number: row.prNumber,
-        title: titleOf(row),
-        state: stateOf(row, states),
-        score: scoreOfSignals(signals),
-        durationSec: durationSecOf(row, sessions),
-        insightCount: signals.length,
-        href: href(row),
-      };
-    });
-}
 
 const HOT_SPOT_LIMIT = 6;
-const SEVERITY_RANK: Record<UiSeverity, number> = { critical: 3, friction: 2, assumption: 1 };
+export const SEVERITY_RANK: Record<UiSeverity, number> = { critical: 3, friction: 2, assumption: 1 };
 
 /**
  * Files that keep coming back, worst first. `dominant` is the worst severity
@@ -367,17 +339,22 @@ export function hotSpots(rows: readonly AnalysisRow[]): { items: HotSpot[]; sess
 export function repoList(
   repoFullNames: readonly string[],
   active: readonly ActivePR[],
-): { id: string; name: string; active: number }[] {
+  /** What the plan may be opened on (`account.ts:visibleRepos`); the rest list as locked. */
+  visible: readonly string[] = repoFullNames,
+): { id: string; name: string; active: number; locked: boolean }[] {
+  const allowed = new Set(visible);
   return repoFullNames
     .map((name) => ({
       id: name,
       name,
       active: active.filter((pr) => pr.repo === name).length,
+      locked: !allowed.has(name),
     }))
     .sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
 }
 
-export function agentsSeen(sessions: readonly SessionRow[]): UiAgent[] {
+/** The agent column alone: callers that need no other field should select none. */
+export function agentsSeen(sessions: readonly { agent: string | null }[]): UiAgent[] {
   const seen = new Set<UiAgent>();
   for (const session of sessions) if (session.agent) seen.add(uiAgent(session.agent));
   return [...seen];
