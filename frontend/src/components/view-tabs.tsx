@@ -13,9 +13,12 @@ const LABEL: Record<DashboardView, string> = {
  * The one control above both zones: it decides whether the screen shows the
  * pull requests ISY had something to say about, or the quiet ones.
  *
- * A segmented control rather than underlines, because the strip sits on the
- * title row next to the repo select: on one line a capsule reads as a control,
- * an underline reads as a heading that happens to be clickable.
+ * Two flat rows rather than a filled segmented tray, because the tray was the
+ * only piece of material on the screen: cards, `RepoSelect`, `FilterToggle`
+ * and `SettingsNav` are all hairline-and-fill, and a raised capsule with an
+ * inner shadow next to the title read as a widget pasted in from elsewhere.
+ * The active fill is the same `bg-selected` those controls use, so the strip
+ * still reads as a control rather than a heading that happens to be clickable.
  *
  * Links rather than buttons, because the tab lives in the URL. A `useState`
  * would not survive the 30-second `AutoRefresh`, could not be sent to a
@@ -33,7 +36,7 @@ export function ViewTabs({
   repo: string | null
 }) {
   return (
-    <nav className="flex items-center gap-1 rounded-md border border-border-subtle bg-raised p-1">
+    <nav className="flex items-center gap-1">
       {(["work", "clean"] as const).map((tab) => (
         <Tab
           key={tab}
@@ -67,10 +70,13 @@ function Tab({
   const label = (
     <>
       <span className="text-body">{LABEL[tab]}</span>
+      {/* A plain mono figure, the way `SectionLabel`, `RepoSelect` and
+          `HotSpots` print counts. The badge was a second count style on a
+          screen that already had one. */}
       <span
         className={cn(
-          "tabular flex h-4 min-w-4 items-center justify-center rounded-sm px-1 font-mono text-meta",
-          active ? "bg-selected text-fg-strong" : "bg-hover text-fg-muted"
+          "tabular font-mono text-meta",
+          active ? "text-fg-muted" : "text-fg-faint"
         )}
       >
         {count}
@@ -78,10 +84,11 @@ function Tab({
     </>
   )
 
+  // h-7 to sit on the same baseline as `RepoSelect` across the title row.
   const shape = cn(
-    "flex h-6 items-center gap-1.5 rounded-sm px-2",
+    "flex h-7 items-center gap-1.5 rounded-sm px-2.5",
     "transition-[color,background-color] duration-fast ease-isy",
-    active ? "bg-panel text-fg-strong shadow-xs" : "text-fg-muted"
+    active ? "bg-selected text-fg-strong" : "text-fg-muted"
   )
 
   if (dead) {
