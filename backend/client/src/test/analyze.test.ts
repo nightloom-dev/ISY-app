@@ -83,6 +83,75 @@ test("extracts dependencies from non-npm manifests", () => {
   assert.deepEqual(addedDependencies("/r/pom.xml", "", "<artifactId>guava</artifactId>"), ["guava"]);
 });
 
+test("reads a new pyproject.toml by table, not by line shape", () => {
+  const pyproject = [
+    "[build-system]",
+    'requires = ["hatchling"]',
+    'build-backend = "hatchling.build"',
+    "",
+    "[project]",
+    'name = "dwmt"',
+    'version = "0.1.0"',
+    'description = "Reset a workspace"',
+    'requires-python = ">=3.11"',
+    "dependencies = [",
+    '  "requests[socks]>=2.31",',
+    "  'click',",
+    `  "tomli; python_version < '3.11'",`,
+    "]",
+    "",
+    "[project.optional-dependencies]",
+    'dev = ["pytest>=8"]',
+    "",
+    "[project.scripts]",
+    'dwmt = "dwmt.cli:main"',
+  ].join("\n");
+  assert.deepEqual(addedDependencies("/r/pyproject.toml", "", pyproject), ["click", "pytest", "requests", "tomli"]);
+});
+
+test("reads Poetry and Cargo dependency tables, and nothing beside them", () => {
+  const poetry = [
+    "[tool.poetry]",
+    'name = "app"',
+    "",
+    "[tool.poetry.dependencies]",
+    'python = "^3.11"',
+    'httpx = "^0.27"',
+    "",
+    "[tool.poetry.group.dev.dependencies]",
+    'pytest = "*"',
+  ].join("\n");
+  assert.deepEqual(addedDependencies("/r/pyproject.toml", "", poetry), ["httpx", "pytest"]);
+
+  const cargo = [
+    "[package]",
+    'name = "isy"',
+    'version = "0.1.0"',
+    'edition = "2021"',
+    "",
+    "[dependencies]",
+    'serde = { version = "1", features = ["derive"] }',
+    "",
+    "[target.'cfg(unix)'.dev-dependencies]",
+    'nix = "0.29"',
+    "",
+    "[dependencies.tokio]",
+    'version = "1"',
+    'features = ["full"]',
+  ].join("\n");
+  assert.deepEqual(addedDependencies("/r/Cargo.toml", "", cargo), ["nix", "serde", "tokio"]);
+});
+
+test("a TOML edit with no header in view counts only version-shaped keys", () => {
+  // Growing an existing array: the key line is context on both sides.
+  const before = 'dependencies = [\n  "click>=8",\n]';
+  const after = 'dependencies = [\n  "click>=8",\n  "httpx>=0.27",\n]';
+  assert.deepEqual(addedDependencies("/r/pyproject.toml", before, after), ["httpx"]);
+  // Metadata and an entry point have the same `key = "…"` shape.
+  const metadata = 'name = "dwmt"\nversion = "0.2.0"\nrequires-python = ">=3.11"\ndwmt = "dwmt.cli:main"\n';
+  assert.deepEqual(addedDependencies("/r/pyproject.toml", "", metadata), []);
+});
+
 test("reads package names out of install commands", () => {
   assert.deepEqual(installedPackages("npm install decimal.js"), { manager: "npm", packages: ["decimal.js"] });
   assert.deepEqual(installedPackages("pnpm add -D vitest"), { manager: "pnpm", packages: ["vitest"] });

@@ -1,11 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { FastifyBaseLogger } from "fastify";
 import type { Octokit } from "@octokit/rest";
-import { CascadeError, prCandidateDigest, runCascade } from "./cascade.js";
+import { CascadeError, prCandidateDigest, runCascade, sessionDigests } from "./cascade.js";
 import type { CascadeResult, SessionDigest } from "./cascade.js";
 import { collectContext } from "./context.js";
 import { prisma } from "./db.js";
-import type { Prisma } from "./generated/prisma/client.js";
+import type { Prisma, Session } from "./generated/prisma/client.js";
 import type { Candidate } from "isy/types";
 import {
   fetchRepoConfig,
@@ -412,8 +412,8 @@ export function touchesSignalFiles(signalFiles: readonly string[], changed: read
  * has happened since that could change it — otherwise undefined, and the
  * cascade runs as usual.
  *
- * This is the whole point of storing stage 0 at arrival: ten pushes into one
- * pull request used to be ten full analyses of the same transcripts.
+ * This is the whole point of storing stage 0 (`backfillDigests`): ten pushes
+ * into one pull request used to be ten full analyses of the same transcripts.
  */
 export async function reusableAnalysis(
   octokit: Octokit,
@@ -423,8 +423,8 @@ export async function reusableAnalysis(
   context: Record<string, unknown>,
 ): Promise<{ id: string; candidateHash: string; signals: Signal[] } | undefined> {
   const digests = sessions.map((session) => session.candidateHash);
-  // A session whose stage 0 has not run yet — uploaded before this existed, or
-  // its job has not landed — cannot say whether anything changed.
+  // A session whose stage 0 could not run — its transcript was unreadable —
+  // cannot say whether anything changed.
   if (digests.some((digest) => digest === null)) return undefined;
 
   const candidateHash = prCandidateDigest(digests as string[]);
@@ -490,6 +490,34 @@ async function storeDigests(digests: readonly SessionDigest[]): Promise<void> {
         hasFileEdits: digest.hasFileEdits,
       },
     });
+  }
+}
+
+/**
+ * Stage 0 for the matched sessions that have none, stored and written onto the
+ * rows in place.
+ *
+ * Stage 0 used to be stored only by a run, and every upload clears it — while
+ * the client uploads on every commit. Nearly every push therefore arrived with
+ * a session whose digest was gone, the reuse check could never match, and each
+ * push paid for a full analysis of work already analysed. Stage 0 is local and
+ * deterministic, so the run computes it up front instead.
+ *
+ * ponytail: a pull request that is not reused parses these transcripts twice,
+ * here and in runCascade; hand the parsed sessions over if job times show it.
+ */
+export async function backfillDigests(sessions: Session[], log: FastifyBaseLogger): Promise<void> {
+  const stale = sessions.filter((session) => session.candidateHash === null);
+  if (stale.length === 0) return;
+
+  const digests = await sessionDigests(stale, log);
+  await storeDigests(digests);
+  for (const digest of digests) {
+    const row = sessions.find((session) => session.id === digest.id);
+    if (!row) continue;
+    row.candidateHash = digest.candidateHash;
+    row.candidates = digest.candidates as unknown as Prisma.JsonValue;
+    row.hasFileEdits = digest.hasFileEdits;
   }
 }
 
@@ -563,6 +591,8 @@ async function analyzePr(
     return;
   }
 
+  await backfillDigests(sessions, log);
+
   // Recorded on whatever this run produces, so a later push can compare against
   // it. Only when every session has one: a partial digest would claim an
   // identity a later run could match by accident.
@@ -571,7 +601,7 @@ async function analyzePr(
     : undefined;
 
   if (candidateHash === undefined) {
-    log.info(context, "stage 0 has not run for every matched session, analysing in full");
+    log.info(context, "a matched transcript could not be read, analysing in full");
   }
 
   // Stage 0 already answered this when each session arrived, so a pull request

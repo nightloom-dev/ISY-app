@@ -3,11 +3,8 @@ import { SIGN_IN_PATH } from "@/lib/routes"
 import { Caption, Claim, Frame, Section, Split } from "./chrome"
 import { CopyCommand } from "./copy-command"
 
-/**
- * ponytail: placeholder slug — the App is not published under a public handle
- * yet. Swap for the real installation URL when it is.
- */
-const INSTALL_URL = "https://github.com/apps/isy"
+/** The App's public page; the slug follows the App's name, so a rename moves it. */
+const INSTALL_URL = "https://github.com/apps/iseeyaai"
 
 /** Not `npx`: the CLI is not published yet — same reason as in 08. */
 const COMMAND = "isy init"

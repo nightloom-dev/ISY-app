@@ -9,7 +9,7 @@ import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import { candidateDigest, prCandidateDigest } from "../cascade.js";
 import { prisma } from "../db.js";
-import { reusableAnalysis, touchesSignalFiles } from "../queue.js";
+import { backfillDigests, reusableAnalysis, touchesSignalFiles } from "../queue.js";
 import { registerSessionRoutes, supersedes } from "../routes/sessions.js";
 import { hashToken } from "../tokens.js";
 import type { Candidate } from "isy/types";
@@ -357,4 +357,30 @@ test("reuses the last verdict only when nothing that fed it moved", {
   assert.equal(await reusableAnalysis(octokit, payloadFor, pending, noop, {}), undefined);
 
   await prisma.analysis.deleteMany({ where: { repoFullName: REPO, prNumber } });
+});
+
+test("a re-uploaded session gets its stage 0 back before the reuse check", {
+  skip: !database,
+}, async () => {
+  const noop = { info: () => undefined, error: () => undefined } as unknown as Parameters<
+    typeof backfillDigests
+  >[1];
+
+  assert.equal((await post(payload("sess-backfill", 3, "2026-08-20T10:00:00Z"))).statusCode, 201);
+  const [row] = await prisma.session.findMany({ where: { userId, claudeSessionId: "sess-backfill" } });
+  assert.equal(row!.candidateHash, null);
+
+  await backfillDigests([row!], noop);
+  // Three user lines are too short for any detector: an empty but known digest.
+  assert.equal(row!.candidateHash, candidateDigest([]));
+  assert.deepEqual(row!.candidates, []);
+  const stored = await prisma.session.findUnique({ where: { id: row!.id } });
+  assert.equal(stored?.candidateHash, candidateDigest([]));
+
+  // The upload that grows the session clears it again, and the next run refills it.
+  assert.equal((await post(payload("sess-backfill", 5, "2026-08-20T11:00:00Z"))).statusCode, 200);
+  const [grown] = await prisma.session.findMany({ where: { userId, claudeSessionId: "sess-backfill" } });
+  assert.equal(grown!.candidateHash, null);
+  await backfillDigests([grown!], noop);
+  assert.equal(grown!.candidateHash, candidateDigest([]));
 });

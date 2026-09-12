@@ -474,7 +474,6 @@ function jsonDependencies(text: string): Set<string> {
 function otherDependencies(text: string): Set<string> {
   const names = new Set<string>();
   const patterns = [
-    /^\s*([A-Za-z0-9._-]+)\s*=\s*[{"']/gm,
     /^\s*([A-Za-z0-9._-]+)\s*(?:==|>=|<=|~=|!=)/gm,
     /^\s*gem\s+["']([^"']+)["']/gm,
     /<artifactId>([^<]+)<\/artifactId>/g,
@@ -490,14 +489,95 @@ function otherDependencies(text: string): Set<string> {
   return names;
 }
 
+/** A TOML table of dependencies: Cargo's `[dev-dependencies]`, `[target.'cfg(unix)'.dependencies]`, Poetry's `[tool.poetry.group.dev.dependencies]`. */
+const TOML_DEPENDENCY_TABLE = /(?:^|\.)(?:dev-|build-)?dependencies$/;
+/** Cargo's one-dependency table, `[dependencies.tokio]`. */
+const TOML_DEPENDENCY_SUBTABLE = /(?:^|\.)(?:dev-|build-)?dependencies\.([A-Za-z0-9_-]+)$/;
+/** Tables whose every key holds a list of requirement strings: PEP 621 extras, PEP 735 groups. */
+const TOML_REQUIREMENT_TABLES = new Set(["project.optional-dependencies", "dependency-groups"]);
+/** Keys a TOML manifest gives a version, none of them a package. */
+const TOML_VERSION_KEYS = new Set(["python", "version", "edition", "rust-version", "requires-python"]);
+const TOML_HEADER = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/;
+const TOML_ASSIGNMENT = /^\s*["']?([A-Za-z0-9._-]+)["']?\s*=\s*(.*)$/gm;
+/** `key = [ … ]`, across lines, a `]` inside a quoted requirement (`"requests[socks]"`) included. */
+const TOML_ARRAY = /^\s*["']?([A-Za-z0-9_-]+)["']?\s*=\s*\[((?:"[^"]*"|'[^']*'|[^\]"'])*)/gm;
+
+/** Package names out of the body of a TOML array of PEP 508 requirement strings. */
+function requirementNames(array: string): string[] {
+  const names: string[] = [];
+  for (const match of array.matchAll(/"([^"]*)"|'([^']*)'/g)) {
+    // `tomli; python_version < '3.11'`: the marker is not part of the name.
+    const name = packageName((match[1] ?? match[2] ?? "").split(";")[0]!.trim());
+    if (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) && !NOT_A_DEPENDENCY.has(name)) names.push(name);
+  }
+  return names;
+}
+
+/**
+ * Dependencies out of `pyproject.toml` or `Cargo.toml`, read table by table. A
+ * new manifest is mostly `name = "…"`, `description = "…"` and entry points,
+ * and a guess by line shape reported every one of them as a package — two
+ * false candidates were enough to lift a session over the triage floor.
+ *
+ * An edit is often a fragment with no header in view, and its leading lines
+ * sit in a table nobody can name. There a key counts only when its value reads
+ * as a version or a table (`serde = "1.0"`, `serde = { … }`), which leaves out
+ * metadata and entry points (`dwmt = "dwmt.cli:main"`); a `dependencies`
+ * array is PEP 621's either way.
+ */
+function tomlDependencies(text: string): Set<string> {
+  const names = new Set<string>();
+  const add = (name: string): void => {
+    if (!TOML_VERSION_KEYS.has(name) && !NOT_A_DEPENDENCY.has(name)) names.add(name);
+  };
+
+  // The lines before the first header belong to the table nobody can name.
+  const tables: { name: string | undefined; lines: string[] }[] = [{ name: undefined, lines: [] }];
+  for (const line of text.split("\n")) {
+    const header = TOML_HEADER.exec(line);
+    if (header) tables.push({ name: header[1]!.replace(/["'\s]/g, ""), lines: [] });
+    else tables.at(-1)!.lines.push(line);
+  }
+
+  for (const table of tables) {
+    const body = table.lines.join("\n");
+    const subtable = table.name === undefined ? undefined : TOML_DEPENDENCY_SUBTABLE.exec(table.name);
+    if (subtable) {
+      add(subtable[1]!);
+      continue;
+    }
+
+    const everyArray = table.name !== undefined && TOML_REQUIREMENT_TABLES.has(table.name);
+    if (everyArray || table.name === undefined || table.name === "project") {
+      for (const [, key, array] of body.matchAll(TOML_ARRAY)) {
+        if (everyArray || key === "dependencies") requirementNames(array!).forEach(add);
+      }
+      if (everyArray) continue;
+    }
+
+    const dependencyTable = table.name !== undefined && TOML_DEPENDENCY_TABLE.test(table.name);
+    if (!dependencyTable && table.name !== undefined) continue;
+    for (const [, key, value] of body.matchAll(TOML_ASSIGNMENT)) {
+      const unquoted = value!.replace(/^["']/, "");
+      const versionShaped = value!.startsWith("{") || (/^["']/.test(value!) && VERSION_VALUE.test(unquoted));
+      // Cargo's dotted form, `serde.workspace = true`, names the package first.
+      if (dependencyTable || versionShaped) add(key!.split(".")[0]!);
+    }
+  }
+  return names;
+}
+
 export function addedDependencies(
   filePath: string,
   oldString: string,
   newString: string,
 ): string[] {
-  const extract = basename(filePath) === "package.json" || basename(filePath) === "composer.json"
+  const name = basename(filePath);
+  const extract = name === "package.json" || name === "composer.json"
     ? jsonDependencies
-    : (text: string) => new Set([...jsonDependencies(text), ...otherDependencies(text)]);
+    : name.endsWith(".toml")
+      ? tomlDependencies
+      : (text: string) => new Set([...jsonDependencies(text), ...otherDependencies(text)]);
 
   const before = extract(oldString);
   return [...extract(newString)].filter((name) => !before.has(name)).sort();

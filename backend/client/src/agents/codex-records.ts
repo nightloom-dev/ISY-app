@@ -267,6 +267,20 @@ function shellCommand(name: string, payload: Record<string, unknown>): string | 
   return undefined;
 }
 
+/**
+ * Tool_use blocks for calls that share one Codex call id. Only the block at
+ * `owner` keeps the bare id, so the tool result still lands on it; the rest
+ * are suffixed to stay unique.
+ */
+function sharedIdBlocks(calls: PatchEdit[], callId: string, owner: number): Record<string, unknown>[] {
+  return calls.map((call, index) => ({
+    type: "tool_use",
+    id: index === owner ? callId : `${callId}#${index}`,
+    name: call.tool,
+    input: call.input,
+  }));
+}
+
 /** Claude-shaped tool_use blocks for one Codex tool call. */
 function toolUseBlocks(payload: Record<string, unknown>): Record<string, unknown>[] {
   // A `local_shell_call` has no `name` — its type is the tool's name.
@@ -279,13 +293,12 @@ function toolUseBlocks(payload: Record<string, unknown>): Record<string, unknown
     // Nothing read, or not all of it: the harness stays in view under its own
     // name, which parser.ts counts as a tool that may have edited a file.
     if (calls.length === 0 || opaque) calls.push({ tool: "exec", input: { script: payload.input } });
-    // The first call keeps the bare id so the script's output still lands on it.
-    return calls.map((call, index) => ({
-      type: "tool_use",
-      id: index === 0 ? callId : `${callId}#${index}`,
-      name: call.tool,
-      input: call.input,
-    }));
+    // One result comes back for the whole script, and it goes to the first
+    // command: the failure detectors read Bash results, an edit has none.
+    // ponytail: a script running several commands pins all their output on the
+    // first; splitting it needs the harness's `text()` parts matched to calls.
+    const firstCommand = calls.findIndex((call) => call.tool === "Bash");
+    return sharedIdBlocks(calls, callId, Math.max(firstCommand, 0));
   }
 
   const command = shellCommand(name, payload);
@@ -296,16 +309,7 @@ function toolUseBlocks(payload: Record<string, unknown>): Record<string, unknown
   if (name === "apply_patch") {
     const patch = asString(payload.input) ?? asString(toolArguments(payload).input);
     const edits = patch ? parseApplyPatch(patch) : [];
-    if (edits.length > 0) {
-      // The first edit keeps the bare call id so the tool result still lands on
-      // it; the rest are suffixed to stay unique.
-      return edits.map((edit, index) => ({
-        type: "tool_use",
-        id: index === 0 ? callId : `${callId}#${index}`,
-        name: edit.tool,
-        input: edit.input,
-      }));
-    }
+    if (edits.length > 0) return sharedIdBlocks(edits, callId, 0);
   }
 
   // Anything else — update_plan, MCP calls — is kept under its own name so it
@@ -321,22 +325,18 @@ function outputText(payload: Record<string, unknown>): string {
 }
 
 /**
- * Codex exec output carries its exit code — as `metadata.exit_code` in a JSON
- * envelope, or as "Process exited with code N" in plain text. A non-zero code
- * is what Claude records as `is_error`, and the failure detectors key off it.
+ * Codex exec output carries its exit code — as "Process exited with code N" in
+ * plain text, as `metadata.exit_code` in a JSON envelope, or as `exit_code` in
+ * each result object an `exec` script prints under its plain-text header, so
+ * the output never parses whole. A non-zero code is what Claude records as
+ * `is_error`, and the failure detectors key off it; any failing command fails
+ * the call. An `exit_code` quoted inside an output string is escaped, and does
+ * not match.
  */
 function execFailed(text: string): boolean {
-  const match = /Process exited with code (\d+)/.exec(text);
-  if (match) return match[1] !== "0";
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (isObject(parsed) && isObject(parsed.metadata) && typeof parsed.metadata.exit_code === "number") {
-      return parsed.metadata.exit_code !== 0;
-    }
-  } catch {
-    // Plain text with no exit marker: nothing to conclude.
-  }
-  return false;
+  const exited = /Process exited with code (\d+)/.exec(text);
+  if (exited) return exited[1] !== "0";
+  return [...text.matchAll(/"exit_code"\s*:\s*(-?\d+)/g)].some((code) => code[1] !== "0");
 }
 
 export interface CodexOptions {

@@ -204,6 +204,14 @@ async function load(
   return { parsed, ids, digests };
 }
 
+/** Stage 0 for each readable session, and nothing after it. */
+export async function sessionDigests(
+  sessions: readonly Session[],
+  log: FastifyBaseLogger,
+): Promise<SessionDigest[]> {
+  return (await load(sessions, log)).digests;
+}
+
 /**
  * The three stages of §7. Each one can end the analysis in `SILENT`, and the
  * expensive stage never runs on a pull request the cheap ones already cleared.

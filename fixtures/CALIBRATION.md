@@ -81,6 +81,27 @@ Note what these controls are *not*: a dependency the developer asked for by name
 produces an `external_dependency` candidate, and correctly so. Stage 0 is a recall filter
 (§7.2); dismissing a candidate as routine is stage 1's job, and belongs in a triage eval.
 
+## TOML manifests read by table — 2026-09-11
+
+The first real Codex session to create a Python project gave two `external_dependency`
+candidates, both junk: "added to pyproject.toml: build-backend, description, name,
+requires-python, version", then its `[project.scripts]` entry point. The rule read TOML by
+line shape, so every `key = "…"` was a package, and the PEP 621 `dependencies = [ … ]`
+array, where Python packages actually live, was never read. At 0.7 each the pair lifted
+the session over `ISY_DEEP_WEIGHT_FLOOR`, straight past triage.
+
+`pyproject.toml` and `Cargo.toml` are now read table by table (`detectors.ts:tomlDependencies`):
+every key of a `*dependencies` table (Cargo, Poetry groups, `workspace`, `target.*`), the
+name in `[dependencies.NAME]`, requirement strings in `[project] dependencies`,
+`[project.optional-dependencies]` and `[dependency-groups]`. An edit hunk with no header in
+view counts a key only when its value is a version or an inline table, plus a
+`dependencies` array. The `key = "…"` pattern is gone from the other manifests too: it was
+there for TOML, and in `build.gradle` it read `group = '…'` as a package.
+
+Local corpus, 57 transcripts: 4 edits to non-JSON manifests, 2 changed, exactly the two
+above. Not read, before or now: a hunk that grows a dependencies array with its
+`dependencies = [` line out of view, and `[tool.uv] dev-dependencies`.
+
 ## Junk out of commands — 2026-08-29
 
 The silent controls above are synthetic and clean. The real corpus is not, and re-running
@@ -358,7 +379,7 @@ not be passed off as one.
 | Codex | ISY sees |
 |---|---|
 | `function_call` `exec_command` / `shell` / `local_shell_call` | `Bash` |
-| `custom_tool_call` `exec` (a JS harness) | every call in the script, in order: `Bash` per `tools.exec_command({cmd:…})`, `Write`/`MultiEdit`/`Edit` per `tools.apply_patch("…")`; the script itself stays as `exec` when it calls nothing readable or an argument is not one plain literal (`"sed -n '" + range`) |
+| `custom_tool_call` `exec` (a JS harness) | every call in the script, in order: `Bash` per `tools.exec_command({cmd:…})`, `Write`/`MultiEdit`/`Edit` per `tools.apply_patch("…")`; the script's one result lands on its first `Bash`, `is_error` if any `exit_code` in it is non-zero; the script itself stays as `exec` when it calls nothing readable or an argument is not one plain literal (`"sed -n '" + range`) |
 | `custom_tool_call` `apply_patch`, `*** Update File` | `MultiEdit`, one `edits[]` entry per hunk |
 | `apply_patch`, `*** Add File` | `Write` |
 | `apply_patch`, `*** Delete File` | `Edit` with no diff — nothing records what the file held |
