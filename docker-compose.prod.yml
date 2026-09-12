@@ -57,6 +57,13 @@ services:
   frontend:
     image: ${FRONTEND_IMAGE}
     restart: unless-stopped
+    environment:
+      # Нужна и на сборке, и в рантайме — это разные потребители.
+      # Сборка: next.config запекает rewrites в routes-manifest (build-arg).
+      # Рантайм: src/lib/api.ts читает process.env.API_URL для серверных
+      # компонентов, они ходят в бэкенд напрямую, мимо rewrites. Без неё
+      # дашборд падает с ECONNREFUSED на localhost:3000.
+      API_URL: http://backend:3000
     depends_on:
       backend:
         condition: service_healthy
