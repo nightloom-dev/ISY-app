@@ -314,8 +314,8 @@ Postgres runs in Docker on port 5433 because the system Postgres usually holds 5
 | `DATABASE_URL` | Postgres connection string |
 | `GITHUB_APP_*`, `GITHUB_OAUTH_*` | GitHub App identity, webhook secret, OAuth client |
 | `ISY_LLM_URL` | Gateway, OpenAI compatible protocol, required and without a default |
-| `DEEPSEEK_API_KEY` | Gateway key, the name is historical |
-| `ISY_MODEL_TRIAGE`, `ISY_MODEL_DEEP` | Model ids from the catalogue of that gateway |
+| `ISY_LLM_KEY` | Gateway key, `DEEPSEEK_API_KEY` still read as a fallback |
+| `ISY_MODEL_TRIAGE`, `ISY_MODEL_DEEP` | Model ids from the catalogue of that gateway, required and without a default |
 | `ISY_DEEP_MAX_CHARS`, `ISY_DEEP_MAX_DIFF_CHARS` | Input ceilings for stage 2 |
 | `ISY_DATA_DIR` | Local storage for raw material, `S3_*` are empty placeholders for later |
 | `ISY_LLM_LOG` | Dump every model call, `0` turns it off |

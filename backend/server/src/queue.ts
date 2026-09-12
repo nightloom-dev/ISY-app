@@ -15,7 +15,7 @@ import {
   prCommitShas,
   prDiff,
 } from "./github.js";
-import { deepseekProvider, isPermanentLlmFailure, loggingProvider } from "./llm.js";
+import { gatewayProvider, isPermanentLlmFailure, loggingProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderNoSignals, renderReport, renderStarted } from "./report.js";
@@ -683,7 +683,7 @@ async function analyzePr(
   };
 
   try {
-    const provider = loggingProvider(deepseekProvider(), {
+    const provider = loggingProvider(gatewayProvider(), {
       repoFullName: payload.repoFullName,
       prNumber: payload.prNumber,
       prHeadSha: payload.prHeadSha,
