@@ -15,6 +15,7 @@ import {
   prCommitShas,
   prDiff,
 } from "./github.js";
+import { checkQuota } from "./billing.js";
 import { gatewayProvider, isPermanentLlmFailure, loggingProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
@@ -256,7 +257,7 @@ async function recordAnalysis(
   payload: AnalyzePrPayload,
   result: Pick<CascadeResult, "stage" | "sessionIds"> &
     Partial<CascadeResult> & { candidateHash?: string },
-  outcome: "silent" | "published" | "error" | "reused",
+  outcome: "silent" | "published" | "error" | "reused" | "over_limit",
   error?: string,
 ): Promise<string> {
   const analysis = await prisma.analysis.create({
@@ -647,6 +648,28 @@ async function analyzePr(
       "reused",
     );
     log.info({ ...context, reusedFrom: reusable.id }, "heuristics unchanged, reused the last verdict");
+    return;
+  }
+
+  // The last gate before anything costs money, and deliberately after the two
+  // free exits above: a pull request stage 0 found nothing in, and one whose
+  // verdict is being reused, spend nothing and must not spend quota either.
+  //
+  // Nothing is written to GitHub. A comment saying an account is out of runs
+  // would be published on someone else's pull request, to readers who cannot
+  // act on it; the row is what the account and history screens read.
+  const quota = await checkQuota(
+    sessions.map((session) => session.userId),
+    payload.repoFullName,
+    payload.prNumber,
+  );
+  if (!quota.allowed) {
+    await recordAnalysis(
+      payload,
+      { stage: "heuristics", sessionIds: sessions.map((session) => session.id), candidateHash },
+      "over_limit",
+    );
+    log.warn({ ...context, tier: quota.tier, block: quota.block }, "plan limit reached, not analysing");
     return;
   }
 

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import {
-  ALLOWANCE,
+  PLANS,
   SPEND_WEEKS,
   avatarUrl,
   countFindings,
@@ -14,6 +14,7 @@ import {
 } from "../account.js";
 import type { RunSignals } from "../account.js";
 import { authenticate, userRepos } from "../auth.js";
+import { paidRunsInCycle } from "../billing.js";
 import { agentsSeen } from "../dashboard.js";
 import { prisma } from "../db.js";
 
@@ -61,7 +62,9 @@ export async function prCounts(
   // the same exclusion `dashboard.ts:latestPerPr` makes.
   const where = {
     repoFullName: { in: repos },
-    outcome: { not: "error" },
+    // Neither of these analysed anything: an error computed nothing and a run
+    // over the plan limit never started (`billing.ts`).
+    outcome: { notIn: ["error", "over_limit"] },
     ...(since ? { createdAt: { gte: since } } : {}),
   };
   const groups = await prisma.analysis.groupBy({
@@ -100,8 +103,9 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
     ]);
     const tier = parseTier(user?.plan);
 
-    const [counts, sessions, agents, spendRows] = await Promise.all([
+    const [counts, analyses, sessions, agents, spendRows] = await Promise.all([
       prCounts(repos, cycle.start),
+      paidRunsInCycle(userId, cycle.start),
       prisma.session.count({ where: { userId, createdAt: { gte: cycle.start } } }),
       prisma.session.findMany({
         where: { userId },
@@ -145,11 +149,19 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
         /** The month boundary, not the plan's renewal — see `cycleWindow`. */
         resetsAt: cycle.end.toISOString(),
         resetsInDays: daysLeft(cycle.end, now),
-        prs: {
-          used: counts.prs,
-          limit: ALLOWANCE[tier].prs,
-          left: remaining(ALLOWANCE[tier].prs, counts.prs),
+        /**
+         * The enforced number, and therefore the one the meter draws. Pull
+         * requests are what the plan is sold in, but what the cascade counts
+         * before it spends anything is paid model runs (`billing.ts`), so a
+         * countdown of pull requests would run out at a different moment than
+         * the analysis that actually stops.
+         */
+        analyses: {
+          used: analyses,
+          limit: PLANS[tier].analyses,
+          left: remaining(PLANS[tier].analyses, analyses),
         },
+        prs: counts.prs,
         findings: counts.findings,
         sessions,
       },

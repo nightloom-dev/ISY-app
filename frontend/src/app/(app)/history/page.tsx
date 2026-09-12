@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation"
 
 import { HistoryView } from "@/components/history-view"
+import { UpsellScreen } from "@/components/upsell"
 import type { Filters } from "@/components/history-filters"
-import { Unauthorized, api } from "@/lib/api"
+import { PlanRequired, Unauthorized, api } from "@/lib/api"
 import { DEFAULT_HISTORY_WEEKS, HISTORY_WINDOWS } from "@/lib/isy"
 import type {
   HistoryMode,
@@ -85,6 +86,11 @@ export default async function HistoryPage({
     ])
   } catch (error) {
     if (error instanceof Unauthorized) redirect(signInHref(`/history?${here}`))
+    // The three history routes are guarded on the server (`requirePaid`), so
+    // this is the whole lock: there is no version of the page to render.
+    if (error instanceof PlanRequired) {
+      return <UpsellScreen what="History is a paid feature." />
+    }
     throw error
   }
 

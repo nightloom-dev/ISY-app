@@ -12,10 +12,17 @@ import { signalsOf } from "./dashboard.js";
  */
 
 /** What a plan buys. Anything the column does not spell is `free` — the cautious way to be wrong. */
-export type Tier = "free" | "pro";
+export type Tier = "free" | "solo" | "pro" | "team";
 
+const TIERS = new Set<string>(["free", "solo", "pro", "team"]);
+
+/**
+ * `User.plan` is free text, so an unknown value has to mean something. It means
+ * `free`: a typo that quietly hands out a paid plan is the expensive direction
+ * to be wrong in, and the opposite is a support message.
+ */
 export function parseTier(plan: string | null | undefined): Tier {
-  return plan === "pro" ? "pro" : "free";
+  return typeof plan === "string" && TIERS.has(plan) ? (plan as Tier) : "free";
 }
 
 /**
@@ -163,40 +170,81 @@ export function spendSummary(rows: readonly SpendRow[], weeks = SPEND_WEEKS): Sp
 }
 
 /**
- * How far back hot spots may look on this plan. The lock in the period switcher
- * (`hot-spots.tsx`) is a drawing: `?window=1m` by hand walks straight past it,
- * so the plan has to mean something here, where the rows are actually read.
+ * What one cycle of a plan includes.
+ *
+ * Constants in code rather than a `Plan` table: a table would be a migration
+ * every time a price list that is still moving changes its mind, and nothing
+ * here is per-account.
+ *
+ * The numbers come from measured production cost, not from a round figure. One
+ * paid run costs EUR 0.16 at the 90th percentile; the payment fee is 2%; and
+ * the rule is that models may eat at most half of what a plan brings in:
+ *
+ *     analyses = price * 0.98 / 2 / 0.16
+ *
+ * `analyses` is therefore the number that is enforced, and `prs` is the number
+ * that is advertised — roughly what those analyses are worth in pull requests
+ * at the measured 0.53 paid runs per pull request. Only the first is a promise
+ * this code can keep, so it is also the one the account screen counts down.
+ */
+export interface Plan {
+  /** Paid model runs per cycle. The cap the cascade actually enforces. */
+  analyses: number;
+  /** Pull requests those analyses are worth, for the pricing page to quote. */
+  prs: number;
+  /** Paid runs one pull request may spend, however often it is pushed. */
+  runsPerPr: number;
+  /** Active CLI keys. The browser's own session token does not count (`routes/keys.ts`). */
+  keys: number;
+  /** Repositories the dashboard may be opened on. The rest are listed and locked. */
+  repos: number;
+  /** Whether credits can be bought at all: below the paid tier they cannot. */
+  credits: boolean;
+  /**
+   * How far back hot spots and history may look. `free` sees the last day and
+   * nothing longer; everything above it sees the whole window it asks for.
+   */
+  windowDays: number;
+}
+
+export const FREE_WINDOW_DAYS = 1;
+
+export const PLANS: Record<Tier, Plan> = {
+  free: { analyses: 5, prs: 10, runsPerPr: 1, keys: 1, repos: 1, credits: false, windowDays: FREE_WINDOW_DAYS },
+  solo: { analyses: 27, prs: 50, runsPerPr: 3, keys: 1, repos: Infinity, credits: true, windowDays: Infinity },
+  pro: { analyses: 58, prs: 100, runsPerPr: 5, keys: 1, repos: Infinity, credits: true, windowDays: Infinity },
+  // Per seat. Seats share one pool, which is the part that does not exist yet:
+  // until a workspace does, a `team` account is one person with a bigger plan.
+  team: { analyses: 45, prs: 80, runsPerPr: 5, keys: 20, repos: Infinity, credits: true, windowDays: Infinity },
+};
+
+/**
+ * How far back hot spots and history may look on this plan. The lock in the
+ * period switcher (`hot-spots.tsx`) is a drawing: `?window=1m` by hand walks
+ * straight past it, so the plan has to mean something here, where the rows are
+ * actually read.
  *
  * One helper rather than a check per route: a second copy is a second place to
  * forget when a plan is added.
  */
-export const FREE_WINDOW_DAYS = 1;
-
 export function windowDaysFor(tier: Tier, days: number): number {
-  return tier === "free" ? Math.min(days, FREE_WINDOW_DAYS) : days;
+  return Math.min(days, PLANS[tier].windowDays);
 }
 
 /**
- * What one cycle of a plan includes.
+ * Which repositories this plan may actually be shown. A free account gets one,
+ * and every route has to agree on which — so it is picked by name and not by
+ * how busy it is: activity moves between requests, and a scope that moved with
+ * it would hand `/api/v1/prs` a different repository than the list the reader
+ * is looking at.
  *
- * Constants rather than a `Plan` table: nothing bills against these yet, and a
- * table would be a migration every time an unsettled price list changes its
- * mind. The screen reads them as "what is left", which is the only question an
- * account page answers that a dashboard cannot.
- *
- * ponytail: placeholder numbers with no provider behind them. The ceiling is
- * the first charge — the real allowance arrives with the provider, in the same
- * move that takes `balanceUsd` and `renewsAt` into a `Billing` table.
+ * The rest are not hidden: `/api/v1/repos` still lists them, marked, because a
+ * lock the reader cannot see is indistinguishable from lost data.
  */
-export interface Allowance {
-  /** Pull requests analysed per cycle. */
-  prs: number;
+export function visibleRepos(tier: Tier, repos: readonly string[]): string[] {
+  const limit = PLANS[tier].repos;
+  return limit === Infinity ? [...repos] : [...repos].sort().slice(0, limit);
 }
-
-export const ALLOWANCE: Record<Tier, Allowance> = {
-  free: { prs: 25 },
-  pro: { prs: 500 },
-};
 
 /**
  * The cycle every counter on the account screen is measured against: the

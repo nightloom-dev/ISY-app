@@ -24,6 +24,17 @@ export class Waitlisted extends Error {
   }
 }
 
+/**
+ * Thrown when the plan does not include what was asked for. Distinct from
+ * `Unauthorized`: the caller is who they say they are, so the page answers with
+ * an upsell rather than with a sign-in.
+ */
+export class PlanRequired extends Error {
+  constructor() {
+    super("this needs a paid plan")
+  }
+}
+
 /** Thrown when the API says the row is gone. Pages turn this into a 404. */
 export class NotFound extends Error {
   constructor() {
@@ -43,6 +54,8 @@ export async function api<T>(path: string): Promise<T> {
   if (response.status === 401) throw new Unauthorized()
   // The only 403 the API sends: `auth.ts:authenticate`, for the waitlist.
   if (response.status === 403) throw new Waitlisted()
+  // `auth.ts:requirePaid`, on the screens a free plan does not include.
+  if (response.status === 402) throw new PlanRequired()
   if (response.status === 404) throw new NotFound()
   if (!response.ok) {
     throw new Error(`GET ${path} answered ${response.status}`)

@@ -33,10 +33,12 @@ before(async () => {
 
   // `admittedAt` on both halves: `authenticate` 403s a waitlisted account, and
   // an upsert that only sets it on create leaves a row made before the gate out.
+  // On a plan that allows more than one key: every test below but the last one
+  // is about what the route does, not about what a plan permits.
   const user = await prisma.user.upsert({
     where: { githubId: -4 },
-    create: { githubId: -4, githubLogin: "keys-db-test", admittedAt: new Date() },
-    update: { admittedAt: new Date() },
+    create: { githubId: -4, githubLogin: "keys-db-test", admittedAt: new Date(), plan: "team" },
+    update: { admittedAt: new Date(), plan: "team" },
   });
   userId = user.id;
 
@@ -180,4 +182,29 @@ test("serializeKey narrows a kind the screen would not know how to label", () =>
   assert.equal(serializeKey(row, "k1").current, true);
   assert.equal(serializeKey({ ...row, kind: "web" }, "k9").kind, "web");
   assert.equal(serializeKey(row, "k9").createdAt, "2026-09-01T10:00:00.000Z");
+});
+
+test("a one-key plan issues one key and then says so", { skip: !database }, async () => {
+  await prisma.user.update({ where: { id: userId }, data: { plan: "solo" } });
+  try {
+    const listed = await request("GET", "/api/v1/keys");
+    assert.equal((listed.json() as { max: number }).max, 1);
+
+    // The browser's own session is in that list and must not count against the
+    // one key the plan is selling.
+    await prisma.apiToken.deleteMany({ where: { userId, kind: "cli" } });
+    const first = await request("POST", "/api/v1/keys");
+    assert.equal(first.statusCode, 201);
+
+    const second = await request("POST", "/api/v1/keys");
+    assert.equal(second.statusCode, 409);
+    assert.match((second.json() as { error: string }).error, /revoke it to issue another/);
+
+    // Replaceable, not collectable: revoking the one key frees the slot.
+    const { key } = first.json() as { key: { id: string } };
+    assert.equal((await request("DELETE", `/api/v1/keys/${key.id}`)).statusCode, 204);
+    assert.equal((await request("POST", "/api/v1/keys")).statusCode, 201);
+  } finally {
+    await prisma.user.update({ where: { id: userId }, data: { plan: "team" } });
+  }
 });

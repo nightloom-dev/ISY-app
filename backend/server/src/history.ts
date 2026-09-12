@@ -33,16 +33,30 @@ export type Verdict =
   | "published"
   | "reused"
   | "error"
+  | "over_limit"
   | "no_sessions"
   | "no_candidates"
   | "triage_declined"
   | "below_threshold"
   | "nothing_found";
 
+/**
+ * A run that produced no verdict at all: it crashed, or the plan stopped it
+ * before the first model call (`billing.ts`). Neither one found anything and
+ * neither one found nothing, so every counter on this screen has to skip both.
+ */
+function ranNothing(outcome: string): boolean {
+  return outcome === "error" || outcome === "over_limit";
+}
+
 export function verdictOf(row: AnalysisRow): Verdict {
   if (row.outcome === "published") return "published";
   if (row.outcome === "reused") return "reused";
   if (row.outcome === "error") return "error";
+  // The plan ran out before the cascade started (`billing.ts`). Named rather
+  // than folded into "no candidates": there were candidates, and the reader can
+  // do something about this one.
+  if (row.outcome === "over_limit") return "over_limit";
   if (row.stage === "heuristics") {
     return row.sessionIds.length === 0 ? "no_sessions" : "no_candidates";
   }
@@ -98,8 +112,8 @@ export function latestRunPerPr(rows: readonly AnalysisRow[]): AnalysisRow[] {
       continue;
     }
     // Rows arrive newest first, so the held row is never older. It is replaced
-    // only when it errored and this one did not: a verdict beats a crash.
-    if (held.outcome === "error" && row.outcome !== "error") best.set(key, row);
+    // only when it produced nothing and this one did: a verdict beats a crash.
+    if (ranNothing(held.outcome) && !ranNothing(row.outcome)) best.set(key, row);
   }
   return [...best.values()];
 }
@@ -209,9 +223,9 @@ export function runChain(rows: readonly AnalysisRow[]): RunRow[] {
   return ordered.map((row) => {
     const signals = signalsOf(row);
     const keys = new Set(signals.map(dedupeKey));
-    // An errored run computed nothing, so it neither adds nor resolves — and it
-    // must not reset the baseline the next real run is compared against.
-    const failed = row.outcome === "error";
+    // A run that computed nothing neither adds nor resolves — and it must not
+    // reset the baseline the next real run is compared against.
+    const failed = ranNothing(row.outcome);
     const added = failed ? 0 : [...keys].filter((key) => !previous.has(key)).length;
     const resolved = failed ? 0 : [...previous].filter((key) => !keys.has(key)).length;
     if (!failed) previous = keys;
@@ -412,7 +426,7 @@ export function cleanPrs(rows: readonly AnalysisRow[]): CleanPrs {
   const latest = latestRunPerPr(
     [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
   );
-  const judged = latest.filter((row) => row.outcome !== "error" && row.sessionIds.length > 0);
+  const judged = latest.filter((row) => !ranNothing(row.outcome) && row.sessionIds.length > 0);
   return {
     clean: judged.filter((row) => signalsOf(row).length === 0).length,
     prs: judged.length,
@@ -495,7 +509,7 @@ export function sessionLogRows(
   // Newest analysis last so it wins: a session re-analysed on a later push
   // belongs to the run a reader would open.
   for (const row of [...analyses].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
-    if (row.outcome === "error") continue;
+    if (ranNothing(row.outcome)) continue;
     for (const id of row.sessionIds) {
       pr.set(id, { repo: row.repoFullName, number: row.prNumber, href: `/pr/${row.id}` });
     }

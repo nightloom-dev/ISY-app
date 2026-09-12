@@ -3,9 +3,20 @@
 import { useEffect, useRef, useState } from "react"
 import { ChevronDown } from "lucide-react"
 
+import { UpsellOverlay } from "@/components/upsell"
 import { cn } from "@/lib/utils"
 
-export type Repo = { id: string; name: string; active: number }
+export type Repo = {
+  id: string
+  name: string
+  active: number
+  /**
+   * Listed but not openable on this plan (`account.ts:visibleRepos`). Optional
+   * because the screens that reuse this selector for a filter get their list
+   * from routes that are paid already.
+   */
+  locked?: boolean
+}
 
 export interface RepoSelectProps {
   repos: Repo[]
@@ -49,6 +60,11 @@ export function RepoSelect({
   if (repos.length <= 1) return null
 
   const current = repos.find((r) => r.id === activeRepo)
+  const open_ = repos.filter((repo) => !repo.locked)
+  const locked = repos.filter((repo) => repo.locked)
+  // "All repositories" would mean "the one this plan opens", which is a
+  // different sentence. With a lock in the list the row is left out.
+  const showAll = allowAll && locked.length === 0
 
   const choose = (id: string | null) => {
     onSelectRepo(id)
@@ -79,14 +95,14 @@ export function RepoSelect({
           role="listbox"
           className="absolute top-full right-0 z-[var(--z-popover)] mt-1 w-60 overflow-hidden rounded-md border border-border-default bg-panel shadow-float"
         >
-          {allowAll && (
+          {showAll && (
             <SelectRow
               label={ALL}
               selected={activeRepo === null}
               onSelect={() => choose(null)}
             />
           )}
-          {repos.map((repo) => (
+          {open_.map((repo) => (
             <SelectRow
               key={repo.id}
               label={repo.name}
@@ -95,6 +111,28 @@ export function RepoSelect({
               onSelect={() => choose(repo.id)}
             />
           ))}
+          {locked.length > 0 && (
+            // Tall enough for the overlay to hold a line and a button, even
+            // when a single repository is locked behind it.
+            <li className="relative min-h-28">
+              {/* Kept in the list rather than dropped: a repository missing
+                  from the switcher reads as lost data, a blurred one reads as
+                  a plan. Hidden from the accessibility tree and from the tab
+                  order, because unreadable text is still read aloud. */}
+              <ul aria-hidden inert className="pointer-events-none select-none blur-[3px]">
+                {locked.map((repo) => (
+                  <SelectRow
+                    key={repo.id}
+                    label={repo.name}
+                    count={repo.active}
+                    selected={false}
+                    onSelect={() => {}}
+                  />
+                ))}
+              </ul>
+              <UpsellOverlay className="rounded-none" />
+            </li>
+          )}
         </ul>
       )}
     </div>

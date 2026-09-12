@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ALLOWANCE,
+  PLANS,
   avatarUrl,
   countFindings,
   cycleWindow,
@@ -153,20 +153,51 @@ test("the spend window is the one it says it is", () => {
   assert.equal(spendSince(NOW, 1).toISOString(), "2026-09-04T12:00:00.000Z");
 });
 
-test("free clamps the hot spots window to a day, pro does not", () => {
+test("free clamps the hot spots window to a day, a paid plan does not", () => {
   assert.equal(windowDaysFor("free", 30), 1);
   assert.equal(windowDaysFor("free", 7), 1);
   // Shorter than the cap is left alone: the clamp is a ceiling, not a value.
   assert.equal(windowDaysFor("free", 0.25), 0.25);
-  assert.equal(windowDaysFor("pro", 30), 30);
-  assert.equal(windowDaysFor("pro", 0.25), 0.25);
+  assert.equal(windowDaysFor("free", 1), 1);
+  for (const tier of ["solo", "pro", "team"] as const) {
+    assert.equal(windowDaysFor(tier, 30), 30);
+    assert.equal(windowDaysFor(tier, 0.25), 0.25);
+  }
 });
 
 test("an unknown plan reads as free", () => {
+  assert.equal(parseTier("solo"), "solo");
   assert.equal(parseTier("pro"), "pro");
+  assert.equal(parseTier("team"), "team");
   assert.equal(parseTier("free"), "free");
   assert.equal(parseTier(null), "free");
   assert.equal(parseTier("enterprise-2027"), "free");
+  // The expensive direction to be wrong in: a typo must not buy a plan.
+  assert.equal(parseTier("Pro"), "free");
+  assert.equal(parseTier(" pro"), "free");
+});
+
+test("every paid plan can pay for what it allows", () => {
+  // The sizing rule the numbers came from: models may eat at most half of what
+  // a plan brings in, at EUR 0.16 a run (the measured 90th percentile) and a 2%
+  // payment fee. `free` is not in it — it earns nothing, so it is sized by what
+  // it may cost instead.
+  const price = { solo: 9, pro: 19, team: 15 };
+  for (const [tier, monthly] of Object.entries(price)) {
+    const plan = PLANS[tier as keyof typeof price];
+    assert.ok(
+      plan.analyses * 0.16 <= (monthly * 0.98) / 2 + 0.001,
+      `${tier}: ${plan.analyses} analyses cost more than half its price`,
+    );
+  }
+
+  // What one free account can cost if it uses everything it is given.
+  assert.ok(PLANS.free.analyses * 0.16 <= 1);
+
+  for (const [tier, plan] of Object.entries(PLANS)) {
+    // One pull request may never spend a whole cycle on its own.
+    assert.ok(plan.runsPerPr <= plan.analyses, `${tier}: one PR can exhaust the cycle`);
+  }
 });
 
 test("the avatar is addressed by id, so a rename does not break it", () => {
@@ -193,7 +224,7 @@ test("the first instant of a month belongs to that month, not the one before", (
 });
 
 test("an overrun allowance has nothing left, never a negative remainder", () => {
-  assert.equal(remaining(ALLOWANCE.free.prs, 0), ALLOWANCE.free.prs);
+  assert.equal(remaining(PLANS.free.analyses, 0), PLANS.free.analyses);
   assert.equal(remaining(25, 24), 1);
   assert.equal(remaining(25, 25), 0);
   assert.equal(remaining(25, 90), 0);

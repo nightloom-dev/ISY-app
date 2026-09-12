@@ -16,7 +16,8 @@ import type {
 import { requestNow } from "@/lib/now"
 import { dashboardHref, signInHref } from "@/lib/routes"
 
-type Repo = { id: string; name: string; active: number }
+/** `locked` on every repository the plan may not open (`account.ts:visibleRepos`). */
+type Repo = { id: string; name: string; active: number; locked: boolean }
 
 async function load(view: DashboardView, repo: string | null) {
   // The repository filter is the server's too: the tab counts are computed over
@@ -28,9 +29,6 @@ async function load(view: DashboardView, repo: string | null) {
       `/api/v1/prs?view=${view}${scope}`
     ),
     api<{ repos: Repo[] }>("/api/v1/repos"),
-    // Only the count: the log itself lives on /history now, but "has anything
-    // ever been analysed" is still what decides the first-run empty state.
-    api<{ total: number }>("/api/v1/history?limit=1"),
     api<{ items: HotSpot[]; sessions: number }>("/api/v1/hotspots?window=6h"),
     api<SystemStatusData>("/api/v1/system"),
   ])
@@ -58,8 +56,7 @@ export default async function TriagePage({
     throw error
   }
 
-  const [{ prs, counts: activeCounts }, { repos }, history, hotspots, system] =
-    data
+  const [{ prs, counts: activeCounts }, { repos }, hotspots, system] = data
   // The plan is a fact from the server, not a default in a prop: the lock in
   // the hot spots period switcher is drawn from it, and the same value clamps
   // the window in `/api/v1/hotspots`.
@@ -70,10 +67,12 @@ export default async function TriagePage({
   // been analysed plenty, and must not be shown the onboarding. Never with a
   // repository filter on: the counts are scoped to it then, and a quiet
   // repository is not a new account.
+  // `analysedEver` rides on /api/v1/system: the history route it used to be
+  // counted from needs a paid plan, and the dashboard is on every plan.
   const firstRun =
     repo === null &&
     activeCounts.work + activeCounts.clean === 0 &&
-    history.total === 0
+    !system.analysedEver
 
   return (
     <>

@@ -479,7 +479,12 @@ export const AGENT_SHORT: Record<AgentKind, string> = {
 export type HotSpot = { path: string; failures: number; dominant: Severity }
 
 export type HotSpotPeriod = "6h" | "24h" | "1d" | "2w" | "1m"
-export type UserTier = "free" | "pro"
+export type UserTier = "free" | "solo" | "pro" | "team"
+
+/** Everything a free plan does not include is gated on this and nothing else. */
+export function isPaidTier(tier: UserTier): boolean {
+  return tier !== "free"
+}
 
 export interface HotSpotPeriodOption {
   id: HotSpotPeriod
@@ -514,6 +519,12 @@ export type SystemStatusData = {
    * counters the dashboard has no use for every 30 seconds.
    */
   tier: UserTier
+  /**
+   * Has anything on this account ever been analysed — what decides between the
+   * onboarding and an empty tab. It rides here rather than on `/api/v1/history`
+   * because that screen needs a paid plan and the dashboard does not.
+   */
+  analysedEver: boolean
 }
 
 /**
@@ -549,8 +560,15 @@ export type AccountData = {
     resetsAt: string
     /** Null never happens in practice; the month boundary is always ahead of now. */
     resetsInDays: number | null
-    /** What the plan allows this cycle, and what is left of it. */
-    prs: { used: number; limit: number; left: number }
+    /**
+     * What the plan allows this cycle, and what is left of it. Paid model runs
+     * rather than pull requests: that is the number the cascade counts before
+     * it spends anything (`backend/server/src/billing.ts`), so it is the only
+     * one whose countdown ends at the same moment the analyses do.
+     */
+    analyses: { used: number; limit: number; left: number }
+    /** Pull requests analysed this cycle. A tally, not an allowance. */
+    prs: number
     findings: number
     sessions: number
   }
