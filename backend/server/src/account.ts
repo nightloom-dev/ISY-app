@@ -213,8 +213,9 @@ export const PLANS: Record<Tier, Plan> = {
   free: { analyses: 5, prs: 10, runsPerPr: 1, keys: 1, repos: 1, credits: false, windowDays: FREE_WINDOW_DAYS },
   solo: { analyses: 27, prs: 50, runsPerPr: 3, keys: 1, repos: Infinity, credits: true, windowDays: Infinity },
   pro: { analyses: 58, prs: 100, runsPerPr: 5, keys: 1, repos: Infinity, credits: true, windowDays: Infinity },
-  // Per seat. Seats share one pool, which is the part that does not exist yet:
-  // until a workspace does, a `team` account is one person with a bigger plan.
+  // Per seat: a workspace's allowance is this times the number of seats, and
+  // the seats share it (`billing.ts:BillingAccount`). A `team` account without
+  // a workspace is one person on a plan this size.
   team: { analyses: 45, prs: 80, runsPerPr: 5, keys: 20, repos: Infinity, credits: true, windowDays: Infinity },
 };
 

@@ -41,7 +41,13 @@ export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
   /** The token just minted. Null once the reader dismisses it — it does not come back. */
   const [fresh, setFresh] = useState<{ token: string; key: ApiKey } | null>(null)
 
-  const full = keys.length >= max
+  // What the plan limits is keys a machine signs with. This browser's own
+  // session is a row in the same list (marked, because the screen offers to
+  // revoke it) but the server does not count it — `routes/keys.ts` asks for
+  // `kind: "cli"` — and counting it here left an account on a one-key plan
+  // looking at a disabled form the moment it signed in.
+  const issued = keys.filter((key) => key.kind === "cli").length
+  const full = issued >= max
 
   const create = async () => {
     if (full || status === "working") return
@@ -130,7 +136,7 @@ export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
           <div className="flex min-w-0 items-start gap-6">
             <SettingsNav
               active="api_keys"
-              counts={{ api_keys: `${keys.length}/${max}` }}
+              counts={{ api_keys: `${issued}/${max}` }}
             />
 
             <div className="flex min-w-0 max-w-160 flex-1 flex-col gap-4">
@@ -321,34 +327,73 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * ponytail: no `document.execCommand` fallback — the Clipboard API is
- * everywhere the dashboard is opened, and the value stays selectable by hand.
+ * `navigator.clipboard` exists only in a secure context, and `http://<host>` is
+ * not one — the API is not merely refused there, it is absent, so the old call
+ * threw on the property access and the button did nothing at all. That is the
+ * worst possible answer on the one screen where the value cannot be shown
+ * again: the reader clicks, sees nothing, and reloads the token away.
  */
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false)
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    // The selection trick: deprecated, needs no permission and no HTTPS.
+    const field = document.createElement("textarea")
+    field.value = text
+    field.setAttribute("readonly", "")
+    field.style.position = "fixed"
+    field.style.top = "-1000px"
+    document.body.append(field)
+    field.select()
+    try {
+      return document.execCommand("copy")
+    } catch {
+      return false
+    } finally {
+      field.remove()
+    }
+  }
+}
+
+function CopyButton({
+  text,
+  label,
+  title,
+  className,
+}: {
+  text: string
+  label: string
+  title?: string
+  className?: string
+}) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle")
 
   return (
     <button
       type="button"
       onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => {
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1200)
+        void copyText(text).then((ok) => {
+          setState(ok ? "copied" : "failed")
+          setTimeout(() => setState("idle"), ok ? 1200 : 2500)
         })
       }}
       aria-label={`Copy ${label.toLowerCase()}`}
+      title={title}
       className={cn(
         "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm border border-border-subtle px-2.5",
         "font-mono text-meta text-fg-muted transition-[background-color,border-color,color] duration-fast ease-isy",
-        "hover:border-border-default hover:bg-hover hover:text-fg-strong"
+        "hover:border-border-default hover:bg-hover hover:text-fg-strong",
+        state === "failed" && "border-critical text-critical",
+        className
       )}
     >
-      {copied ? (
+      {state === "copied" ? (
         <Check aria-hidden className="size-3.5 text-ok" />
       ) : (
         <Copy aria-hidden className="size-3.5" />
       )}
-      {copied ? "copied" : "copy"}
+      {state === "copied" ? "copied" : state === "failed" ? "select it by hand" : "copy"}
     </button>
   )
 }
@@ -392,6 +437,15 @@ function KeyRow({
           </span>
         </div>
       </div>
+
+      {!confirming && entry.preview && (
+        <CopyButton
+          text={entry.preview}
+          label="the visible part of this key"
+          title="Copies the fragment shown here. The key itself is kept as a hash and cannot be read again."
+          className="h-7"
+        />
+      )}
 
       {confirming ? (
         <div className="flex shrink-0 items-center gap-2">
