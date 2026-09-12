@@ -3,7 +3,7 @@ import { redirect } from "next/navigation"
 import { HistoryView } from "@/components/history-view"
 import { UpsellScreen } from "@/components/upsell"
 import type { Filters } from "@/components/history-filters"
-import { PlanRequired, SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import { PlanRequired, Unauthorized, api } from "@/lib/api"
 import { DEFAULT_HISTORY_WEEKS, HISTORY_WINDOWS } from "@/lib/isy"
 import type {
   HistoryMode,
@@ -12,6 +12,7 @@ import type {
   SessionLogRow,
   SystemStatusData,
 } from "@/lib/isy"
+import { signInHref } from "@/lib/routes"
 
 /** The first page of the log; "Load more" fetches the rest by offset. */
 const LIMIT = 40
@@ -55,9 +56,14 @@ export default async function HistoryPage({
     ? asked
     : DEFAULT_HISTORY_WEEKS
 
-  const query = new URLSearchParams({ mode, limit: String(LIMIT) })
-  for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value)
-  query.set("weeks", String(weeks))
+  // The screen's own URL, rebuilt: a server component has none, and a sign-in
+  // that dropped the filters would send the reader back to a different log.
+  const here = new URLSearchParams({ mode })
+  for (const [key, value] of Object.entries(filters)) if (value) here.set(key, value)
+  here.set("weeks", String(weeks))
+
+  const query = new URLSearchParams(here)
+  query.set("limit", String(LIMIT))
 
   // The summary follows the repository and the window and nothing else: a trend
   // that moved because the reader picked one severity would be a trend of the
@@ -79,7 +85,7 @@ export default async function HistoryPage({
       api<SystemStatusData>("/api/v1/system"),
     ])
   } catch (error) {
-    if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
+    if (error instanceof Unauthorized) redirect(signInHref(`/history?${here}`))
     // The three history routes are guarded on the server (`requirePaid`), so
     // this is the whole lock: there is no version of the page to render.
     if (error instanceof PlanRequired) {

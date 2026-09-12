@@ -56,34 +56,40 @@ export function createRateLimiter(limit: number, windowMs: number): RateLimiter 
   };
 }
 
-export interface ExpiringSet {
-  issue(value: string, now?: number): void;
-  consume(value: string, now?: number): boolean;
+export interface ExpiringMap<T> {
+  issue(key: string, value: T, now?: number): void;
+  /** The stored value, or `undefined` when the key is unknown or has expired. */
+  consume(key: string, now?: number): T | undefined;
 }
 
 /**
- * One-shot values that expire. Used for OAuth `state`.
+ * One-shot keys that expire, each carrying a value. Used for OAuth `state`,
+ * which has to remember where the sign-in was headed: the callback cannot take
+ * that from its own query string without handing anyone an open redirect.
  *
  * ponytail: single-process only. With more than one instance, sign the state
- * with a server secret instead of remembering it.
+ * and its payload with a server secret instead of remembering them.
  */
-export function createExpiringSet(ttlMs: number): ExpiringSet {
-  const issued = new Map<string, number>();
+export function createExpiringMap<T>(ttlMs: number): ExpiringMap<T> {
+  const issued = new Map<string, { value: T; expiresAt: number }>();
 
   const prune = (now: number) => {
-    for (const [value, expiresAt] of issued) {
-      if (expiresAt <= now) issued.delete(value);
+    for (const [key, entry] of issued) {
+      if (entry.expiresAt <= now) issued.delete(key);
     }
   };
 
   return {
-    issue(value, now = Date.now()) {
+    issue(key, value, now = Date.now()) {
       prune(now);
-      issued.set(value, now + ttlMs);
+      issued.set(key, { value, expiresAt: now + ttlMs });
     },
-    consume(value, now = Date.now()) {
+    consume(key, now = Date.now()) {
       prune(now);
-      return issued.delete(value);
+      const entry = issued.get(key);
+      if (!entry) return undefined;
+      issued.delete(key);
+      return entry.value;
     },
   };
 }

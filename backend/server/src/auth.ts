@@ -27,19 +27,31 @@ declare module "fastify" {
 }
 
 /**
- * ponytail: one cookie read by name, no dependency. Swap in @fastify/cookie the
- * day anything needs signing or more than one cookie.
+ * ponytail: cookies read by hand, no dependency. There are two of them now —
+ * the session and the OAuth state — which is still not enough to be worth
+ * @fastify/cookie; swap it in the day one of them needs signing.
  */
-export function cookieToken(header: string | undefined): string | undefined {
+export function readCookie(header: string | undefined, name: string): string | undefined {
   if (!header) return undefined;
   for (const part of header.split(";")) {
     const eq = part.indexOf("=");
     if (eq < 0) continue;
-    if (part.slice(0, eq).trim() !== SESSION_COOKIE) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
     const value = part.slice(eq + 1).trim();
-    return value.length > 0 ? decodeURIComponent(value) : undefined;
+    if (value.length === 0) return undefined;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      // Anyone can send `%zz`, and an exception here would be a 500 on every
+      // request carrying it. A cookie we cannot decode is one we do not have.
+      return undefined;
+    }
   }
   return undefined;
+}
+
+export function cookieToken(header: string | undefined): string | undefined {
+  return readCookie(header, SESSION_COOKIE);
 }
 
 export function setSessionCookie(reply: FastifyReply, token: string, secure: boolean): void {

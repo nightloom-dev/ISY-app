@@ -62,5 +62,3 @@ export async function api<T>(path: string): Promise<T> {
   }
   return (await response.json()) as T
 }
-
-export { SIGN_IN_PATH } from "./routes"

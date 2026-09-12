@@ -1,9 +1,10 @@
 import { notFound, redirect } from "next/navigation"
 
 import { ReportView } from "@/components/report-view"
-import { NotFound, SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import { NotFound, Unauthorized, api } from "@/lib/api"
 import type { ActivePR, ReportViewData } from "@/lib/isy"
 import { requestNow } from "@/lib/now"
+import { signInHref } from "@/lib/routes"
 
 /**
  * The report, keyed by analysis id — the same id the sticky comment links to
@@ -19,7 +20,8 @@ export default async function ReportPage({ params }: PageProps<"/pr/[id]">) {
   try {
     report = await api<ReportViewData>(`/api/v1/reports/${encodeURIComponent(id)}`)
   } catch (error) {
-    if (error instanceof Unauthorized) redirect(SIGN_IN_PATH)
+    if (error instanceof Unauthorized)
+      redirect(signInHref(`/pr/${encodeURIComponent(id)}`))
     // Only a missing row is a missing page. An API that is down has to surface
     // as an error, or every outage reads as "this report never existed".
     if (error instanceof NotFound) notFound()
