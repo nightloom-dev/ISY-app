@@ -401,17 +401,47 @@ export type SpendSummary = {
   medianDurationMs: number | null
 }
 
-export type FollowThrough = {
-  resolved: number
-  outstanding: number
+/**
+ * The one window on the history screen: the log, the trend strip and every
+ * panel beside them are counted over it. Weeks, because the trend buckets by
+ * week — a window shorter than a few of them would be a chart with two bars.
+ */
+export const HISTORY_WINDOWS = [
+  { weeks: 4, label: "4 weeks" },
+  { weeks: 12, label: "12 weeks" },
+  { weeks: 26, label: "26 weeks" },
+  { weeks: 52, label: "52 weeks" },
+] as const
+
+export const DEFAULT_HISTORY_WEEKS = 12
+
+export type CleanPrs = {
+  clean: number
   prs: number
+}
+
+export type AgentStat = {
+  agent: AgentKind
+  prs: number
+  signals: number
+  perPr: number
+}
+
+export type CategoryCount = {
+  category: string
+  count: number
+  dominant: Severity
 }
 
 export type HistorySummary = {
   weeks: number
+  /** How wide one bar of the trend is: 1 on a short window, 7 on a long one. */
+  trendUnitDays: number
   trend: TrendBucket[]
+  categories: CategoryCount[]
+  agents: AgentStat[]
   spend: SpendSummary
-  followThrough: FollowThrough
+  cleanPrs: CleanPrs
 }
 
 /** `report.ts:CATEGORY_LABELS`, for the filter that has to name them. */
@@ -426,6 +456,15 @@ export const CATEGORY_LABEL: Record<string, string> = {
   destructive_command: "Destructive command",
   user_correction_ignored: "Correction not applied",
   stale_context: "Resumed on stale context",
+}
+
+/** The CLI as a person names it — for panels with room for the whole word. */
+export const AGENT_LABEL: Record<AgentKind, string> = {
+  "claude-code": "Claude Code",
+  "codex-cli": "Codex CLI",
+  "kimi-cli": "Kimi CLI",
+  "gemini-cli": "Gemini CLI",
+  unknown: "Unknown",
 }
 
 /** Two letters, because the log has room for two. Full name lives in the tooltip. */

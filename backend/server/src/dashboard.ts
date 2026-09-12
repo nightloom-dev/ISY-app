@@ -290,7 +290,7 @@ export function durationSecOf(
  */
 
 const HOT_SPOT_LIMIT = 6;
-const SEVERITY_RANK: Record<UiSeverity, number> = { critical: 3, friction: 2, assumption: 1 };
+export const SEVERITY_RANK: Record<UiSeverity, number> = { critical: 3, friction: 2, assumption: 1 };
 
 /**
  * Files that keep coming back, worst first. `dominant` is the worst severity

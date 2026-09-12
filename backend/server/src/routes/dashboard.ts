@@ -17,14 +17,17 @@ import {
 } from "../dashboard.js";
 import type { AnalysisRow, PrStates, SessionRow } from "../dashboard.js";
 import {
-  followThrough,
+  agentMix,
+  categoryCounts,
+  cleanPrs,
   historyRows,
+  trendUnitDays,
   runChain,
   sessionLogRows,
   spendSummary,
   trendBuckets,
 } from "../history.js";
-import type { TrendBucket, Verdict } from "../history.js";
+import type { AgentStat, CategoryCount, TrendBucket, Verdict } from "../history.js";
 import type { UiAgent, UiSeverity } from "../serialize.js";
 import { prisma } from "../db.js";
 import { fetchRepoConfigFile, installationOctokit } from "../github.js";
@@ -375,7 +378,8 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       severity?: UiSeverity;
       verdict?: Verdict;
       state?: PrState;
-      window?: string;
+      file?: string;
+      weeks?: number;
     };
   }>(
     "/api/v1/history",
@@ -394,25 +398,25 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
             severity: { type: "string", enum: ["critical", "friction", "assumption"] },
             verdict: { type: "string" },
             state: { type: "string", enum: ["open", "closed", "merged"] },
-            window: { type: "string" },
+            file: { type: "string" },
+            weeks: { type: "integer", minimum: 1, maximum: MAX_TREND_WEEKS },
           },
         },
       },
     },
     async (request) => {
-      const { mode = "prs", repo, agent, category, severity, verdict, state } = request.query;
+      const { mode = "prs", repo, agent, category, severity, verdict, state, file } =
+        request.query;
       const userId = request.auth!.userId;
       const repos = await userRepos(userId);
       if (repos.length === 0) return { mode, rows: [], total: 0 };
 
       const limit = request.query.limit ?? HISTORY_PAGE;
       const offset = request.query.offset ?? 0;
-      // No window given is the whole scan, not a default week: the archive is
-      // what this screen is for.
-      const since =
-        request.query.window === undefined
-          ? undefined
-          : new Date(Date.now() - parseWindowDays(request.query.window) * DAY_MS);
+      // One window for the whole screen: the same `weeks` the summary takes, so
+      // the log and the panels beside it are never counted over different spans.
+      const weeks = request.query.weeks ?? TREND_WEEKS;
+      const since = new Date(Date.now() - weeks * 7 * DAY_MS);
 
       const analyses = await historyAnalyses(repos, since);
 
@@ -443,6 +447,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         severity,
         verdict,
         state,
+        file,
       });
       return { mode, rows: rows.slice(offset, offset + limit), total: rows.length };
     },
@@ -505,9 +510,12 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       const repo = request.query.repo;
       const empty = {
         weeks,
+        trendUnitDays: trendUnitDays(weeks),
         trend: [] as TrendBucket[],
+        categories: [] as CategoryCount[],
+        agents: [] as AgentStat[],
         spend: spendSummary([]),
-        followThrough: followThrough([]),
+        cleanPrs: cleanPrs([]),
       };
 
       const repos = await userRepos(request.auth!.userId);
@@ -516,11 +524,19 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
 
       const now = Date.now();
       const rows = await historyAnalyses(scope, new Date(now - weeks * 7 * DAY_MS));
+      // The agent of a run lives on its sessions, so this aggregate is the one
+      // that needs them; the other three read the analysis rows alone.
+      const sessions = await sessionsFor(rows);
       return {
         weeks,
+        // The bar's width in days: a month is read day by day, longer windows
+        // by week, and the strip has to label what one bar means.
+        trendUnitDays: trendUnitDays(weeks),
         trend: trendBuckets(rows, { weeks, now }),
+        categories: categoryCounts(rows),
+        agents: agentMix(rows, sessions),
         spend: spendSummary(rows),
-        followThrough: followThrough(rows),
+        cleanPrs: cleanPrs(rows),
       };
     },
   );

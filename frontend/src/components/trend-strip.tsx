@@ -18,29 +18,41 @@ function total(bucket: TrendBucket): number {
 }
 
 /**
- * Signals per week, worst at the bottom of the bar.
+ * Signals per bucket, worst at the bottom of the bar.
  *
  * The one thing a log cannot answer: whether it is getting better. Heights are
- * relative to the tallest week in the window, so the strip compares the window
- * with itself and never pretends to an absolute scale it does not have.
+ * relative to the tallest bucket in the window, so the strip compares the
+ * window with itself and never pretends to an absolute scale it does not have.
+ *
+ * One bar is a day on a short window and a week on a long one (`unitDays`, set
+ * by the server), so the heading names the bar rather than the window — the
+ * window is chosen in the page header and printing it twice says nothing.
  */
-export function TrendStrip({ buckets }: { buckets: TrendBucket[] }) {
+export function TrendStrip({
+  buckets,
+  unitDays,
+}: {
+  buckets: TrendBucket[]
+  unitDays: number
+}) {
   const peak = Math.max(1, ...buckets.map(total))
-  const weeks = buckets.length
   const signals = buckets.reduce((sum, bucket) => sum + total(bucket), 0)
 
   return (
     <section className="flex flex-col gap-2">
       <header className="flex items-baseline justify-between">
         <h2 className="eyebrow text-fg-muted">
-          Signals · {weeks} weeks
+          Signals · by {unitDays === 1 ? "day" : "week"}
         </h2>
         <p className="tabular font-mono text-meta text-fg-faint">
           {signals} in {buckets.reduce((sum, bucket) => sum + bucket.prs, 0)} pull requests
         </p>
       </header>
 
-      <div className="flex items-end gap-1" style={{ height: HEIGHT }}>
+      <div
+        className={cn("flex items-end", unitDays === 1 ? "gap-px" : "gap-1")}
+        style={{ height: HEIGHT }}
+      >
         {buckets.map((bucket) => {
           const count = total(bucket)
           return (
@@ -70,7 +82,9 @@ export function TrendStrip({ buckets }: { buckets: TrendBucket[] }) {
                 )}
               </TooltipTrigger>
               <TooltipContent side="top">
-                {`${bucket.start} · ${count} signal${count === 1 ? "" : "s"} · ${bucket.prs} PR`}
+                {`${unitDays === 1 ? bucket.start : `week of ${bucket.start}`} · ${count} signal${
+                  count === 1 ? "" : "s"
+                } · ${bucket.prs} PR`}
               </TooltipContent>
             </Tooltip>
           )

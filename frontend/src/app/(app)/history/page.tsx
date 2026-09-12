@@ -3,24 +3,30 @@ import { redirect } from "next/navigation"
 import { HistoryView } from "@/components/history-view"
 import type { Filters } from "@/components/history-filters"
 import { SIGN_IN_PATH, Unauthorized, api } from "@/lib/api"
+import { DEFAULT_HISTORY_WEEKS, HISTORY_WINDOWS } from "@/lib/isy"
 import type {
   HistoryMode,
-  HotSpotPeriod,
   HistoryRow,
   HistorySummary,
-  HotSpot,
   SessionLogRow,
   SystemStatusData,
 } from "@/lib/isy"
 
 /** The first page of the log; "Load more" fetches the rest by offset. */
 const LIMIT = 40
-/** How far back the hot files on this screen look — the long window, not the triage one. */
-const HOT_SPOT_WINDOW: HotSpotPeriod = "1m"
 
 type Repo = { id: string; name: string; active: number }
 
-const KEYS = ["repo", "agent", "category", "severity", "verdict", "state", "window"] as const
+const KEYS = [
+  "repo",
+  "agent",
+  "category",
+  "severity",
+  "verdict",
+  "state",
+  "file",
+  "weeks",
+] as const
 
 function readFilters(params: Record<string, string | string[] | undefined>): Filters {
   const filters: Filters = {}
@@ -40,26 +46,35 @@ export default async function HistoryPage({
   const mode: HistoryMode = params.mode === "sessions" ? "sessions" : "prs"
   const filters = readFilters(params)
 
+  // One window for the screen: the log, the trend and every panel are counted
+  // over the same weeks, and an unknown value in the URL falls back rather than
+  // reaching the server.
+  const asked = Number(filters.weeks)
+  const weeks = HISTORY_WINDOWS.some((option) => option.weeks === asked)
+    ? asked
+    : DEFAULT_HISTORY_WEEKS
+
   const query = new URLSearchParams({ mode, limit: String(LIMIT) })
   for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value)
+  query.set("weeks", String(weeks))
 
-  // The summary follows the repository filter and nothing else: a trend that
-  // moved because the reader picked one severity would be a trend of the filter.
-  const summaryQuery = filters.repo ? `?repo=${encodeURIComponent(filters.repo)}` : ""
+  // The summary follows the repository and the window and nothing else: a trend
+  // that moved because the reader picked one severity would be a trend of the
+  // filter. Both are already in `query`, which is where the log reads them from.
+  const summaryParams = new URLSearchParams({ weeks: String(weeks) })
+  if (filters.repo) summaryParams.set("repo", filters.repo)
 
   let data: [
     { rows: HistoryRow[] | SessionLogRow[]; total: number },
     { repos: Repo[] },
     HistorySummary,
-    { items: HotSpot[]; sessions: number },
     SystemStatusData,
   ]
   try {
     data = await Promise.all([
       api<{ rows: HistoryRow[] | SessionLogRow[]; total: number }>(`/api/v1/history?${query}`),
       api<{ repos: Repo[] }>("/api/v1/repos"),
-      api<HistorySummary>(`/api/v1/history/summary${summaryQuery}`),
-      api<{ items: HotSpot[]; sessions: number }>(`/api/v1/hotspots?window=${HOT_SPOT_WINDOW}`),
+      api<HistorySummary>(`/api/v1/history/summary?${summaryParams}`),
       api<SystemStatusData>("/api/v1/system"),
     ])
   } catch (error) {
@@ -67,7 +82,7 @@ export default async function HistoryPage({
     throw error
   }
 
-  const [log, { repos }, summary, hotspots, system] = data
+  const [log, { repos }, summary, system] = data
 
   return (
     <HistoryView
@@ -78,9 +93,6 @@ export default async function HistoryPage({
       repos={repos}
       agents={system.agentsSeen}
       summary={summary}
-      hotSpots={hotspots.items}
-      hotSpotSessions={hotspots.sessions}
-      hotSpotPeriod={HOT_SPOT_WINDOW}
     />
   )
 }

@@ -9,7 +9,7 @@
  * bound and same reason as the dashboard. When a repository outgrows it, these
  * functions become SQL and their tests stay as they are.
  */
-import { signalsOf, durationSecOf, prKey, stateOf } from "./dashboard.js";
+import { signalsOf, durationSecOf, prKey, stateOf, SEVERITY_RANK } from "./dashboard.js";
 import type { AnalysisRow, SessionLogSource, SessionRow, PrStates } from "./dashboard.js";
 import { dedupeKey } from "./gate.js";
 import { frictionScore } from "./report-view.js";
@@ -75,6 +75,8 @@ export interface HistoryFilter {
   severity?: UiSeverity;
   verdict?: Verdict;
   state?: PrState;
+  /** A path a signal pointed at — what a hot file on the triage screen links to. */
+  file?: string;
   /** Runs older than this are not listed. */
   since?: Date;
 }
@@ -125,6 +127,11 @@ function matches(row: HistoryRow, signals: readonly Signal[], filter: HistoryFil
     return false;
   }
   if (filter.severity && !signals.some((s) => uiSeverity(s.severity) === filter.severity)) {
+    return false;
+  }
+  // Exact, not by suffix: the value comes from a hot-spot row, and that panel
+  // counts the very strings the signals carry (`dashboard.ts:hotSpots`).
+  if (filter.file && !signals.some((signal) => signal.files?.includes(filter.file!))) {
     return false;
   }
   return true;
@@ -230,29 +237,44 @@ export interface TrendBucket {
   counts: Record<UiSeverity, number>;
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
 
 /**
- * Signals per week, worst-first inside the bar.
+ * How wide one bar is, in days.
+ *
+ * A short window read week by week is four bars, which is a number rather than
+ * a shape — so a month is read day by day. Anything longer keeps the week: a
+ * year of daily bars is 365 of them, and the day-to-day noise a trend exists to
+ * average out would be all a reader could see.
+ */
+export function trendUnitDays(weeks: number): number {
+  return weeks <= 4 ? 1 : 7;
+}
+
+/**
+ * Signals per bucket, worst-first inside the bar.
  *
  * Within one bucket only the newest run of a pull request counts: five pushes
  * to the same branch are five rows and one piece of news, and counting them all
- * would make a week look bad for being busy. A pull request that spans two
- * weeks contributes to both — that is the point of a trend.
+ * would make a busy day look like a bad one. A pull request that spans two
+ * buckets contributes to both — that is the point of a trend.
  */
 export function trendBuckets(
   rows: readonly AnalysisRow[],
-  options: { weeks: number; now: number },
+  options: { weeks: number; now: number; unitDays?: number },
 ): TrendBucket[] {
   const { weeks, now } = options;
-  const buckets: AnalysisRow[][] = Array.from({ length: weeks }, () => []);
-  const oldest = now - weeks * WEEK_MS;
+  const unit = (options.unitDays ?? trendUnitDays(weeks)) * DAY_MS;
+  const count = Math.max(1, Math.round((weeks * WEEK_MS) / unit));
+  const buckets: AnalysisRow[][] = Array.from({ length: count }, () => []);
+  const oldest = now - count * unit;
 
   for (const row of rows) {
     const at = row.createdAt.getTime();
     if (at < oldest || at > now) continue;
-    const index = weeks - 1 - Math.floor((now - at) / WEEK_MS);
-    if (index >= 0 && index < weeks) buckets[index]!.push(row);
+    const index = count - 1 - Math.floor((now - at) / unit);
+    if (index >= 0 && index < count) buckets[index]!.push(row);
   }
 
   return buckets.map((bucketRows, index) => {
@@ -264,11 +286,57 @@ export function trendBuckets(
       for (const signal of signalsOf(row)) counts[uiSeverity(signal.severity)] += 1;
     }
     return {
-      start: new Date(now - (weeks - index) * WEEK_MS).toISOString().slice(0, 10),
+      start: new Date(now - (count - index) * unit).toISOString().slice(0, 10),
       prs: latest.length,
       counts,
     };
   });
+}
+
+export interface CategoryCount {
+  category: string;
+  count: number;
+  /** The worst severity the category was seen at — what colours its bar. */
+  dominant: UiSeverity;
+}
+
+/**
+ * How often each category shows up in the window.
+ *
+ * The same aggregate as the hot files it stands next to, one column over: a
+ * path answers "where", a category answers "what kind", and only the second
+ * can be acted on without opening a file.
+ *
+ * Only the newest run of a pull request counts, for the reason `trendBuckets`
+ * gives: five pushes to one branch repeat the same finding.
+ */
+export function categoryCounts(rows: readonly AnalysisRow[]): CategoryCount[] {
+  const byCategory = new Map<string, { count: number; dominant: UiSeverity }>();
+  const latest = latestRunPerPr(
+    [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+  );
+
+  for (const row of latest) {
+    for (const signal of signalsOf(row)) {
+      const severity = uiSeverity(signal.severity);
+      const entry = byCategory.get(signal.category);
+      if (!entry) {
+        byCategory.set(signal.category, { count: 1, dominant: severity });
+        continue;
+      }
+      entry.count += 1;
+      if (SEVERITY_RANK[severity] > SEVERITY_RANK[entry.dominant]) entry.dominant = severity;
+    }
+  }
+
+  return [...byCategory.entries()]
+    .map(([category, entry]) => ({ category, ...entry }))
+    .sort(
+      (a, b) =>
+        b.count - a.count ||
+        SEVERITY_RANK[b.dominant] - SEVERITY_RANK[a.dominant] ||
+        a.category.localeCompare(b.category),
+    );
 }
 
 export interface SpendSummary {
@@ -322,45 +390,78 @@ export function spendSummary(rows: readonly AnalysisRow[]): SpendSummary {
   return summary;
 }
 
-export interface FollowThrough {
-  /** Findings that were gone by the pull request's last run. */
-  resolved: number;
-  /** Findings that were still there. */
-  outstanding: number;
-  /** Pull requests the pair was computed over — those with more than one run. */
+export interface CleanPrs {
+  /** Pull requests whose newest run found nothing at all. */
+  clean: number;
+  /** Pull requests the pair was computed over — those ISY actually read. */
   prs: number;
 }
 
 /**
- * How much of what ISY said was acted on.
+ * How much of the work went through without a single finding.
  *
- * Only pull requests with more than one run can answer: with a single run there
- * is no "after". A finding present in some earlier run and absent from the last
- * one counts as resolved — the agent pushed again and it went away — and one
- * still standing in the last run counts as outstanding.
- *
- * ponytail: "gone" is not "fixed". A finding can also disappear because the
- * edit was reverted or the file left the diff. The rate is a trend to watch,
- * not a number to bill on; making it exact needs the diff of each push, which
- * is a GitHub call per run.
+ * Read off the newest run of each pull request, and only of the runs that are
+ * evidence: a crashed run computed nothing, and a run with no session behind it
+ * never saw the work — counting either as clean would pay the screen a
+ * compliment the pipeline did not earn. "Nothing found" means nothing in
+ * `Analysis.signals`, which is the kept list rather than the published one
+ * (`queue.ts:recordAnalysis`), so a finding the display threshold held back
+ * still makes the pull request unclean.
  */
-export function followThrough(rows: readonly AnalysisRow[]): FollowThrough {
-  const byPr = new Map<string, AnalysisRow[]>();
-  for (const row of rows) {
-    const key = prKey(row.repoFullName, row.prNumber);
-    byPr.set(key, [...(byPr.get(key) ?? []), row]);
+export function cleanPrs(rows: readonly AnalysisRow[]): CleanPrs {
+  const latest = latestRunPerPr(
+    [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+  );
+  const judged = latest.filter((row) => row.outcome !== "error" && row.sessionIds.length > 0);
+  return {
+    clean: judged.filter((row) => signalsOf(row).length === 0).length,
+    prs: judged.length,
+  };
+}
+
+export interface AgentStat {
+  agent: UiAgent;
+  prs: number;
+  signals: number;
+  /** Signals per pull request — the column the comparison is actually made on. */
+  perPr: number;
+}
+
+/**
+ * One line per CLI: how much it was used and how much it left behind.
+ *
+ * The question this answers is which agent produces the fewest findings, and a
+ * raw count cannot answer it — the agent that wrote the most pull requests
+ * would always look worst. `perPr` is the comparable number; `prs` is there so
+ * a ratio taken over two pull requests is not read as a verdict.
+ *
+ * A pull request is attributed to the agent of its newest run, the same row the
+ * log shows, and counted once.
+ */
+export function agentMix(
+  rows: readonly AnalysisRow[],
+  sessions: ReadonlyMap<string, SessionRow>,
+): AgentStat[] {
+  const byAgent = new Map<UiAgent, { prs: number; signals: number }>();
+  const latest = latestRunPerPr(
+    [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+  );
+
+  for (const row of latest) {
+    const agent = agentOf(row, sessions);
+    const entry = byAgent.get(agent) ?? { prs: 0, signals: 0 };
+    entry.prs += 1;
+    entry.signals += signalsOf(row).length;
+    byAgent.set(agent, entry);
   }
 
-  const result: FollowThrough = { resolved: 0, outstanding: 0, prs: 0 };
-  for (const prRows of byPr.values()) {
-    const chain = runChain(prRows);
-    if (chain.length < 2) continue;
-    const last = chain[chain.length - 1]!;
-    result.prs += 1;
-    result.outstanding += last.insightCount;
-    for (const run of chain) result.resolved += run.resolved;
-  }
-  return result;
+  return [...byAgent.entries()]
+    .map(([agent, entry]) => ({
+      agent,
+      ...entry,
+      perPr: Math.round((entry.signals / entry.prs) * 10) / 10,
+    }))
+    .sort((a, b) => b.perPr - a.perPr || b.signals - a.signals || a.agent.localeCompare(b.agent));
 }
 
 export interface SessionLogRow {

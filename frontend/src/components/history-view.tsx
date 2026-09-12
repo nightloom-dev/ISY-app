@@ -2,22 +2,26 @@
 
 import { useState, useTransition } from "react"
 import { usePathname, useRouter } from "next/navigation"
+import { PanelRightClose, PanelRightOpen } from "lucide-react"
 
-import { HistoryFilters, type FilterKey, type Filters } from "@/components/history-filters"
+import { cn } from "@/lib/utils"
+import {
+  HistoryFilters,
+  WindowSelect,
+  type FilterKey,
+  type Filters,
+} from "@/components/history-filters"
 import { HistoryLog } from "@/components/history-log"
-import { HotSpots } from "@/components/hot-spots"
+import { CategoryMix } from "@/components/category-mix"
 import { SectionLabel } from "@/components/section-label"
-import { FollowThroughPanel, SpendPanel } from "@/components/spend-panel"
+import { ActivityPanel, AgentPanel, CleanPrPanel } from "@/components/summary-panels"
 import { TrendStrip } from "@/components/trend-strip"
 import { RepoSelect } from "@/components/repo-select"
 import type {
   AgentKind,
-  HotSpotPeriod,
-  UserTier,
   HistoryMode,
   HistoryRow,
   HistorySummary,
-  HotSpot,
   RunRow,
   SessionLogRow,
 } from "@/lib/isy"
@@ -33,11 +37,6 @@ export interface HistoryViewProps {
   repos: { id: string; name: string; active: number }[]
   agents: AgentKind[]
   summary: HistorySummary
-  hotSpots: HotSpot[]
-  hotSpotSessions: number
-  /** The window the server already answered for; the switcher refetches. */
-  hotSpotPeriod: HotSpotPeriod
-  tier?: UserTier
 }
 
 /**
@@ -57,10 +56,6 @@ export function HistoryView({
   repos,
   agents,
   summary,
-  hotSpots,
-  hotSpotSessions,
-  hotSpotPeriod,
-  tier = "free",
 }: HistoryViewProps) {
   const router = useRouter()
   const pathname = usePathname()
@@ -76,13 +71,8 @@ export function HistoryView({
     rows: (HistoryRow | SessionLogRow)[]
   }>({ query: "", rows: [] })
 
-  const [period, setPeriod] = useState<HotSpotPeriod>(hotSpotPeriod)
-  const [spots, setSpots] = useState<{
-    period: HotSpotPeriod
-    items: HotSpot[]
-    sessions: number
-  } | null>(null)
-  const [loadingSpots, setLoadingSpots] = useState(false)
+  /** The log is the screen; the panels are a side note that can step aside. */
+  const [asideOpen, setAsideOpen] = useState(true)
 
   const query = JSON.stringify([mode, filters])
   const extra = paged.query === query ? paged.rows : []
@@ -110,6 +100,9 @@ export function HistoryView({
         offset: String(shown.length),
       })
       for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value)
+      // The window the server actually answered for, not what the URL says: a
+      // hand-typed `weeks` was already replaced by the fallback upstream.
+      params.set("weeks", String(summary.weeks))
       const response = await fetch(`/api/v1/history?${params}`)
       if (!response.ok) return
       const page = (await response.json()) as { rows: (HistoryRow | SessionLogRow)[] }
@@ -119,20 +112,6 @@ export function HistoryView({
       }))
     } finally {
       setLoading(false)
-    }
-  }
-
-  const selectPeriod = async (next: HotSpotPeriod) => {
-    if (next === period) return
-    setPeriod(next)
-    setLoadingSpots(true)
-    try {
-      const response = await fetch(`/api/v1/hotspots?window=${next}`)
-      if (!response.ok) return
-      const data = (await response.json()) as { items: HotSpot[]; sessions: number }
-      setSpots({ period: next, items: data.items, sessions: data.sessions })
-    } finally {
-      setLoadingSpots(false)
     }
   }
 
@@ -147,22 +126,52 @@ export function HistoryView({
   return (
     <div className="flex min-h-full">
       <div className="min-w-0 flex-1 px-8 py-6">
-        <div className="flex max-w-260 flex-col gap-6">
+        <div
+          className={cn(
+            "flex flex-col gap-6 transition-[max-width] duration-base ease-isy",
+            asideOpen ? "max-w-260" : "max-w-full"
+          )}
+        >
           <header className="flex items-center justify-between">
             <h1 className="text-display font-semibold text-fg-strong">History</h1>
-            <RepoSelect
-              repos={repos}
-              activeRepo={filters.repo ?? null}
-              onSelectRepo={(id) => onChange("repo", id ?? undefined)}
-            />
+            <div className="flex items-center gap-2">
+              <RepoSelect
+                repos={repos}
+                activeRepo={filters.repo ?? null}
+                onSelectRepo={(id) => onChange("repo", id ?? undefined)}
+              />
+              <WindowSelect
+                weeks={summary.weeks}
+                onChange={(weeks) => onChange("weeks", String(weeks))}
+              />
+              <button
+                type="button"
+                onClick={() => setAsideOpen((open) => !open)}
+                aria-pressed={!asideOpen}
+                title={asideOpen ? "Hide the side panels" : "Show the side panels"}
+                className={cn(
+                  "flex size-7 cursor-pointer items-center justify-center rounded-sm border border-border-subtle",
+                  "text-fg-muted transition-[border-color,background-color,color] duration-fast ease-isy",
+                  "hover:border-border-default hover:bg-hover hover:text-fg"
+                )}
+              >
+                {asideOpen ? (
+                  <PanelRightClose aria-hidden className="size-4" />
+                ) : (
+                  <PanelRightOpen aria-hidden className="size-4" />
+                )}
+                <span className="sr-only">
+                  {asideOpen ? "Hide the side panels" : "Show the side panels"}
+                </span>
+              </button>
+            </div>
           </header>
 
-          <TrendStrip buckets={summary.trend} />
+          <TrendStrip buckets={summary.trend} unitDays={summary.trendUnitDays} />
 
           <HistoryFilters
             mode={mode}
             filters={filters}
-            repos={repos}
             agents={agents}
             // The sessions log has no signals, no verdict and no pull-request
             // state, so those filters do not survive the switch — left in the
@@ -170,13 +179,13 @@ export function HistoryView({
             onMode={(next) =>
               push(
                 next === "sessions"
-                  ? { repo: filters.repo, agent: filters.agent, window: filters.window }
+                  ? { repo: filters.repo, agent: filters.agent, weeks: filters.weeks }
                   : filters,
                 next
               )
             }
             onChange={onChange}
-            onClear={() => push({}, mode)}
+            onClear={() => push({ repo: filters.repo }, mode)}
           />
 
           <section className="flex flex-col gap-3">
@@ -198,17 +207,39 @@ export function HistoryView({
         </div>
       </div>
 
-      <aside className="sticky top-0 flex h-fit w-[var(--layout-aside)] shrink-0 flex-col gap-6 self-start border-l border-border-default bg-canvas px-5 py-6">
-        <HotSpots
-          items={spots?.period === period ? spots.items : hotSpots}
-          sessions={spots?.period === period ? spots.sessions : hotSpotSessions}
-          tier={tier}
-          period={period}
-          onSelectPeriod={selectPeriod}
-          loading={loadingSpots}
-        />
-        <FollowThroughPanel data={summary.followThrough} />
-        <SpendPanel spend={summary.spend} />
+      {/* Collapses the way the transcript drawer does (`drawer.tsx`): the width
+          animates and the panels stay mounted behind it, so the log widens in
+          one beat instead of the column vanishing under the reader. */}
+      <aside
+        aria-label="Summary"
+        aria-hidden={!asideOpen}
+        inert={!asideOpen || undefined}
+        className={cn(
+          "sticky top-0 h-fit shrink-0 self-start overflow-hidden bg-canvas",
+          "transition-[width] duration-base ease-isy",
+          asideOpen ? "w-[var(--layout-aside)] border-l border-border-default" : "w-0"
+        )}
+      >
+        <div className="flex w-[var(--layout-aside)] flex-col gap-6 px-5 py-6">
+          <CategoryMix
+            items={summary.categories}
+            active={filters.category}
+            // The chip row and the panel are two handles on one filter, so the
+            // click lands in the URL like every other one. It also lands in the
+            // runs log: the sessions log has no category to filter on, and a
+            // click that silently did nothing is worse than one that switches.
+            onSelect={(category) => push({ ...filters, category }, "prs")}
+          />
+          <AgentPanel
+            agents={summary.agents}
+            active={filters.agent}
+            // Unlike a category, an agent means something in both logs — a
+            // session has one — so this click leaves the mode where it is.
+            onSelect={(agent) => onChange("agent", agent)}
+          />
+          <CleanPrPanel data={summary.cleanPrs} />
+          <ActivityPanel spend={summary.spend} />
+        </div>
       </aside>
     </div>
   )

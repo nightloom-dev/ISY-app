@@ -35,8 +35,11 @@ import {
   viewOfPr,
 } from "../../dist/dashboard.js";
 import {
-  followThrough,
+  agentMix,
+  categoryCounts,
+  cleanPrs,
   historyRows,
+  trendUnitDays,
   runChain,
   sessionLogRows,
   spendSummary,
@@ -1005,17 +1008,17 @@ function historyFor(query) {
   const mode = query.get("mode") === "sessions" ? "sessions" : "prs";
   const limit = Number(query.get("limit") ?? HISTORY_PAGE);
   const offset = Number(query.get("offset") ?? 0);
-  const window = param(query, "window");
-  // No window given is the whole scan, not a default week: the archive is what
-  // this screen is for.
-  const since = window ? new Date(NOW - parseWindowDays(window) * DAY) : undefined;
+  // One window for the whole screen: the same `weeks` the summary takes, so the
+  // log and the panels beside it are never counted over different spans.
+  const weeks = Number(query.get("weeks") ?? TREND_WEEKS);
+  const since = new Date(NOW - weeks * 7 * DAY);
   const repo = param(query, "repo");
   const agent = param(query, "agent");
 
   const page = (all) => ({ mode, rows: all.slice(offset, offset + limit), total: all.length });
 
   if (mode === "sessions") {
-    const log = since ? sessionLog.filter((session) => session.startedAt >= since) : sessionLog;
+    const log = sessionLog.filter((session) => session.startedAt >= since);
     return page(sessionLogRows(log, rows, { repo, agent }));
   }
 
@@ -1027,6 +1030,7 @@ function historyFor(query) {
       severity: param(query, "severity"),
       verdict: param(query, "verdict"),
       state: param(query, "state"),
+      file: param(query, "file"),
       since,
     }),
   );
@@ -1041,7 +1045,7 @@ function historyRunsFor(query) {
   return { repo, prNumber: pr, runs: runChain(chain) };
 }
 
-/** The three aggregates beside the log — trend, spend, follow-through — in one trip. */
+/** The aggregates beside the log — trend, categories, agents, clean PRs, activity — in one trip. */
 function historySummaryFor(query) {
   const weeks = Number(query.get("weeks") ?? TREND_WEEKS);
   const repo = param(query, "repo");
@@ -1049,9 +1053,12 @@ function historySummaryFor(query) {
   const window = scoped.filter((row) => row.createdAt.getTime() >= NOW - weeks * 7 * DAY);
   return {
     weeks,
+    trendUnitDays: trendUnitDays(weeks),
     trend: trendBuckets(window, { weeks, now: NOW }),
+    categories: categoryCounts(window),
+    agents: agentMix(window, sessions),
     spend: spendSummary(window),
-    followThrough: followThrough(window),
+    cleanPrs: cleanPrs(window),
   };
 }
 

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import Link from "next/link"
 import { ChevronDown, Lock } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -178,7 +179,11 @@ function PeriodSwitcher({
   )
 }
 
-/** HOMEPAGE_SPEC §2.E — analytical, not navigational: the rows do not click. */
+/**
+ * HOMEPAGE_SPEC §2.E said analytical, not navigational. It is both now: the
+ * panel names a file and the only question it raises — "what went wrong in it?"
+ * — is answered by the history log, so a row links there filtered to its path.
+ */
 export function HotSpots({
   window: initialWindow = "6h",
   items,
@@ -231,7 +236,7 @@ export function HotSpots({
             {rows.map((row) => (
               <Tooltip key={row.path}>
                 <TooltipTrigger
-                  render={<div tabIndex={0} />}
+                  render={<Link href={`/history?file=${encodeURIComponent(row.path)}`} />}
                   className="group/spot relative flex h-8 items-center gap-2 overflow-hidden rounded-sm px-2"
                 >
                   <span
@@ -260,7 +265,7 @@ export function HotSpots({
                 </TooltipTrigger>
                 <TooltipContent side="left">
                   {row.path} · {row.failures} ×{" "}
-                  {SEVERITY_LABEL[row.dominant].toLowerCase()}
+                  {SEVERITY_LABEL[row.dominant].toLowerCase()} · open in history
                 </TooltipContent>
               </Tooltip>
             ))}

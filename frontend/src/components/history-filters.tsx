@@ -1,11 +1,13 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ChevronDown, X } from "lucide-react"
+import { ChevronDown, FileCode, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import {
+  AGENT_LABEL,
   CATEGORY_LABEL,
+  HISTORY_WINDOWS,
   SEVERITY_LABEL,
   SEVERITY_ORDER,
   VERDICT_LABEL,
@@ -20,7 +22,8 @@ export type FilterKey =
   | "severity"
   | "verdict"
   | "state"
-  | "window"
+  | "file"
+  | "weeks"
 
 export type Filters = Partial<Record<FilterKey, string>>
 
@@ -28,12 +31,6 @@ export interface Option {
   id: string
   label: string
 }
-
-const WINDOWS: Option[] = [
-  { id: "7d", label: "7 days" },
-  { id: "2w", label: "2 weeks" },
-  { id: "1m", label: "1 month" },
-]
 
 const STATES: Option[] = [
   { id: "open", label: "Open" },
@@ -51,11 +48,14 @@ function FilterChip({
   options,
   value,
   onChange,
+  clearable = true,
 }: {
   label: string
   options: Option[]
   value?: string
   onChange: (value: string | undefined) => void
+  /** The window is always set to something; only a filter can be cleared. */
+  clearable?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -111,22 +111,24 @@ function FilterChip({
           role="listbox"
           className="absolute top-full left-0 z-[var(--z-popover)] mt-1 max-h-80 w-60 overflow-y-auto rounded-md border border-border-default bg-panel shadow-float"
         >
-          <li role="option" aria-selected={value === undefined}>
-            <button
-              type="button"
-              onClick={() => {
-                onChange(undefined)
-                setOpen(false)
-              }}
-              className={cn(
-                "flex h-7 w-full cursor-pointer items-center px-2.5 text-left",
-                "transition-[background-color] duration-fast ease-isy",
-                value === undefined ? "bg-selected" : "hover:bg-hover"
-              )}
-            >
-              <span className="text-body text-fg">Any {label.toLowerCase()}</span>
-            </button>
-          </li>
+          {clearable && (
+            <li role="option" aria-selected={value === undefined}>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(undefined)
+                  setOpen(false)
+                }}
+                className={cn(
+                  "flex h-7 w-full cursor-pointer items-center px-2.5 text-left",
+                  "transition-[background-color] duration-fast ease-isy",
+                  value === undefined ? "bg-selected" : "hover:bg-hover"
+                )}
+              >
+                <span className="text-body text-fg">Any {label.toLowerCase()}</span>
+              </button>
+            </li>
+          )}
           {options.map((option) => (
             <li key={option.id} role="option" aria-selected={option.id === value}>
               <button
@@ -148,6 +150,63 @@ function FilterChip({
         </ul>
       )}
     </div>
+  )
+}
+
+/**
+ * The window, in the page header beside the repository.
+ *
+ * It is not a filter of the log the way the chips below are: the trend strip
+ * and every panel in the right column are counted over the same weeks, so it
+ * belongs with the control that scopes them all rather than in the row that
+ * narrows one table.
+ */
+export function WindowSelect({
+  weeks,
+  onChange,
+}: {
+  weeks: number
+  onChange: (weeks: number) => void
+}) {
+  return (
+    <FilterChip
+      label="Window"
+      clearable={false}
+      value={String(weeks)}
+      onChange={(value) => onChange(Number(value))}
+      options={HISTORY_WINDOWS.map((option) => ({
+        id: String(option.weeks),
+        label: option.label,
+      }))}
+    />
+  )
+}
+
+/**
+ * The path filter, as a chip that only removes.
+ *
+ * Every other filter is chosen from a list; this one arrives already chosen —
+ * a hot file on the triage screen links here with its path in the URL. A menu
+ * would have to list every path any signal ever named, which is the log itself.
+ */
+function FileChip({ path, onClear }: { path: string; onClear: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClear}
+      title={`${path} — click to clear`}
+      className={cn(
+        "group/file flex h-7 cursor-pointer items-center gap-1.5 rounded-sm border border-border-default bg-selected px-2.5",
+        "transition-[border-color,background-color] duration-fast ease-isy hover:bg-hover"
+      )}
+    >
+      <FileCode aria-hidden className="size-3 shrink-0 text-fg-faint" />
+      <span dir="rtl" className="clamp-1 max-w-56 font-mono text-code text-fg-strong">
+        {path}
+      </span>
+      <X aria-hidden className="size-3 shrink-0 text-fg-faint group-hover/file:text-fg" />
+      <span className="sr-only">Clear the file filter</span>
+    </button>
   )
 }
 
@@ -185,7 +244,6 @@ function ModeToggle({
 export interface HistoryFiltersProps {
   mode: HistoryMode
   filters: Filters
-  repos: { id: string; name: string }[]
   agents: AgentKind[]
   onMode: (mode: HistoryMode) => void
   onChange: (key: FilterKey, value: string | undefined) => void
@@ -195,28 +253,24 @@ export interface HistoryFiltersProps {
 export function HistoryFilters({
   mode,
   filters,
-  repos,
   agents,
   onMode,
   onChange,
   onClear,
 }: HistoryFiltersProps) {
   const set = (key: FilterKey) => (value: string | undefined) => onChange(key, value)
-  const active = Object.values(filters).filter((value) => value !== undefined).length
+  const active = Object.entries(filters).filter(
+    ([key, value]) => key !== "repo" && value !== undefined,
+  ).length
 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <FilterChip
-        label="Repo"
-        value={filters.repo}
-        onChange={set("repo")}
-        options={repos.map((repo) => ({ id: repo.id, label: repo.name }))}
-      />
-      <FilterChip
         label="Agent"
         value={filters.agent}
         onChange={set("agent")}
-        options={agents.map((agent) => ({ id: agent, label: agent }))}
+        // Same names the agents panel prints, so the chip and the click agree.
+        options={agents.map((agent) => ({ id: agent, label: AGENT_LABEL[agent] }))}
       />
       {/* A session has no signals and no verdict of its own: those chips would
           filter a column the sessions log does not have. */}
@@ -246,15 +300,11 @@ export function HistoryFilters({
             onChange={set("state")}
             options={STATES}
           />
+          {filters.file && (
+            <FileChip path={filters.file} onClear={() => onChange("file", undefined)} />
+          )}
         </>
       )}
-      <FilterChip
-        label="Window"
-        value={filters.window}
-        onChange={set("window")}
-        options={WINDOWS}
-      />
-
       {active > 0 && (
         <button
           type="button"
