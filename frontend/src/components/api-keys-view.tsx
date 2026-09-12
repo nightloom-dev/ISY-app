@@ -88,9 +88,11 @@ export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
 
       // Revoking the key this browser signed in with is a sign-out: the cookie
       // came back cleared, so refreshing the page here would only bounce
-      // through GitHub and hand out a new one.
+      // through GitHub and hand out a new one. `replace` for the reason
+      // `SignOut` uses it — this page now needs a sign-in, and Back should not
+      // walk into it.
       if (key.current) {
-        window.location.assign("/")
+        router.replace("/")
         return
       }
 
