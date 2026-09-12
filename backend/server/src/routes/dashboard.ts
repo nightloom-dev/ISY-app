@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import { windowDaysFor } from "../account.js";
-import { authenticate, userRepos, userTier } from "../auth.js";
+import { visibleRepos, windowDaysFor } from "../account.js";
+import { authenticate, requirePaid, userRepos, userTier } from "../auth.js";
 import {
   HISTORY_SCAN,
   activePrs,
@@ -213,7 +213,14 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     },
     async (request) => {
       const view = parseView(request.query.view);
-      const repos = scopeTo(await userRepos(request.auth!.userId), request.query.repo);
+      // Narrowed by the plan before the query string narrows it further: a
+      // `?repo=` naming a locked repository has to read as "not yours", which
+      // is what `scopeTo` already does with a name outside the list.
+      const [all, tier] = await Promise.all([
+        userRepos(request.auth!.userId),
+        userTier(request.auth!.userId),
+      ]);
+      const repos = scopeTo(visibleRepos(tier, all), request.query.repo);
       const rows = await recentAnalyses(repos);
       const [sessions, queued, states] = await Promise.all([
         sessionsFor(rows),
@@ -261,7 +268,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       const row = await prisma.analysis.findFirst({
         where: {
           repoFullName: repo,
-          outcome: { not: "error" },
+          outcome: { notIn: ["error", "over_limit"] },
           ...(pr !== undefined ? { prNumber: pr } : branch ? { prBranch: branch } : {}),
         },
         orderBy: { createdAt: "desc" },
@@ -345,8 +352,17 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     },
   );
 
+  /**
+   * Every repository the account has uploaded a session for, including the ones
+   * this plan may not open — those come back `locked`. Listing them is the
+   * point: a repository silently missing from the switcher reads as lost data,
+   * a locked one reads as a plan.
+   */
   app.get("/api/v1/repos", { onRequest: authenticate }, async (request) => {
-    const repos = await userRepos(request.auth!.userId);
+    const [repos, tier] = await Promise.all([
+      userRepos(request.auth!.userId),
+      userTier(request.auth!.userId),
+    ]);
     const rows = await recentAnalyses(repos);
     const [sessions, queued, states] = await Promise.all([
       sessionsFor(rows),
@@ -356,7 +372,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     // The counter beside a repository counts what the default tab shows: a
     // number that includes hidden pull requests contradicts the list under it.
     const split = splitBy(activePrs(rows, sessions, queued, states), viewOfPr);
-    return { repos: repoList(repos, split.work) };
+    return { repos: repoList(repos, split.work, visibleRepos(tier, repos)) };
   });
 
   /**
@@ -367,6 +383,11 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
    * Filtering happens here rather than in the browser so that `total` is the
    * honest size of the filtered set: the page is a window onto it, and a count
    * taken before the filter turns "347 runs" into a lie three rows long.
+   */
+  /**
+   * The history screen is a paid feature: `requirePaid` answers 402 on `free`,
+   * and it guards all three of its routes rather than the page, because a page
+   * is a drawing and `/api/v1/history?weeks=52` is one query string away.
    */
   app.get<{
     Querystring: {
@@ -385,7 +406,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
   }>(
     "/api/v1/history",
     {
-      onRequest: authenticate,
+      onRequest: [authenticate, requirePaid],
       schema: {
         querystring: {
           type: "object",
@@ -462,7 +483,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
   app.get<{ Querystring: { repo: string; pr: number } }>(
     "/api/v1/history/runs",
     {
-      onRequest: authenticate,
+      onRequest: [authenticate, requirePaid],
       schema: {
         querystring: {
           type: "object",
@@ -495,7 +516,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
   app.get<{ Querystring: { weeks?: number; repo?: string } }>(
     "/api/v1/history/summary",
     {
-      onRequest: authenticate,
+      onRequest: [authenticate, requirePaid],
       schema: {
         querystring: {
           type: "object",
@@ -551,10 +572,11 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     "/api/v1/hotspots",
     { onRequest: authenticate },
     async (request) => {
-      const [repos, tier] = await Promise.all([
+      const [all, tier] = await Promise.all([
         userRepos(request.auth!.userId),
         userTier(request.auth!.userId),
       ]);
+      const repos = visibleRepos(tier, all);
       if (repos.length === 0) return { items: [], sessions: 0 };
 
       const days = windowDaysFor(tier, parseWindowDays(request.query.window));
@@ -587,12 +609,25 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       userTier(userId),
     ]);
 
+    // Whether this account has ever been analysed, which is what decides
+    // between the onboarding and an empty tab. It rides here rather than being
+    // a count off `/api/v1/history`: that screen is a paid one now, and the
+    // dashboard must not need it to render.
+    const analysed =
+      repos.length === 0
+        ? null
+        : await prisma.analysis.findFirst({
+            where: { repoFullName: { in: repos } },
+            select: { id: true },
+          });
+
     return {
       webhook: webhookStatus(webhookHealth.lastAt),
       lastSyncAt: webhookHealth.lastAt?.toISOString() ?? null,
       connectedRepos: repos.length,
       agentsSeen: agentsSeen(sessions),
       tier,
+      analysedEver: analysed !== null,
     };
   });
 }

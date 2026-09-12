@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import { authenticate, clearSessionCookie } from "../auth.js";
+import { PLANS } from "../account.js";
+import { authenticate, clearSessionCookie, userTier } from "../auth.js";
 import { prisma } from "../db.js";
 import { createRateLimiter, generateToken, hashToken, tokenPreview } from "../tokens.js";
 
@@ -14,8 +15,15 @@ import { createRateLimiter, generateToken, hashToken, tokenPreview } from "../to
  * Everything after that is the name, the ends of the string, and the two dates.
  */
 
-/** A list is only readable while it is short, and a forgotten key still opens the door. */
-const MAX_ACTIVE_KEYS = 20;
+/**
+ * How many keys this plan may have out at once (`account.ts:PLANS`). A personal
+ * plan gets one, which is a key that can be replaced rather than collected:
+ * revoke, then create. Several is what Team is for.
+ *
+ * Only `cli` keys count. The browser's own session is a row in the same table
+ * (see above), and counting it would leave an account on a one-key plan unable
+ * to issue the one key it is paying for.
+ */
 const MAX_NAME_LENGTH = 64;
 const CREATE_LIMIT_PER_HOUR = 20;
 
@@ -85,7 +93,8 @@ export async function registerKeyRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { createdAt: "desc" },
       select: KEY_FIELDS,
     });
-    return { keys: rows.map((row) => serializeKey(row, auth.tokenId)), max: MAX_ACTIVE_KEYS };
+    const max = PLANS[await userTier(auth.userId)].keys;
+    return { keys: rows.map((row) => serializeKey(row, auth.tokenId)), max };
   });
 
   /**
@@ -109,13 +118,19 @@ export async function registerKeyRoutes(app: FastifyInstance): Promise<void> {
           .send({ error: `rate limit is ${CREATE_LIMIT_PER_HOUR} new keys per hour` });
       }
 
+      const max = PLANS[await userTier(auth.userId)].keys;
       const active = await prisma.apiToken.count({
-        where: { userId: auth.userId, revokedAt: null },
+        where: { userId: auth.userId, kind: "cli", revokedAt: null },
       });
-      if (active >= MAX_ACTIVE_KEYS) {
+      if (active >= max) {
         return reply
           .code(409)
-          .send({ error: `${MAX_ACTIVE_KEYS} keys are active already, revoke one first` });
+          .send({
+            error:
+              max === 1
+                ? "this plan has one key, revoke it to issue another"
+                : `${max} keys are active already, revoke one first`,
+          });
       }
 
       const token = generateToken();

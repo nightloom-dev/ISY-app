@@ -131,6 +131,21 @@ export async function authenticate(
  * reason to touch the user row. The rule itself is in `account.ts`, which stays
  * pure; this is only the lookup.
  */
+/**
+ * Guards a screen a free plan does not include. Runs after `authenticate` and
+ * therefore only ever sees a known, admitted account.
+ *
+ * 402 rather than 403: the request is understood and the caller is who they say
+ * they are — what is missing is a plan, and the frontend tells the two apart to
+ * decide between an error and an upsell.
+ */
+export async function requirePaid(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  if (!request.auth) return;
+  if ((await userTier(request.auth.userId)) === "free") {
+    await reply.code(402).send({ error: "this screen needs a paid plan" });
+  }
+}
+
 export async function userTier(userId: string): Promise<Tier> {
   const row = await prisma.user.findUnique({ where: { id: userId }, select: { plan: true } });
   return parseTier(row?.plan);

@@ -43,3 +43,12 @@ export const API_KEYS_PATH = "/settings/api_keys"
 export function settingsHref(section?: string): string {
   return section ? `/settings?section=${encodeURIComponent(section)}` : "/settings"
 }
+
+/**
+ * Where an upsell sends the reader.
+ *
+ * ponytail: an anchor on the landing page, which does not carry a pricing
+ * section yet — it lands on the product rather than on nothing. One constant,
+ * so the page that is being written is a one-line change here.
+ */
+export const PRICING_PATH = "/#pricing"

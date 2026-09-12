@@ -251,12 +251,18 @@ ends the session.
 
 ## Deployment
 
-Production: **https://isy-production.up.railway.app** (Railway, database over the private network
-at `postgres.railway.internal`).
+Production is a VPS: `.github/workflows/deploy.yml` builds `ghcr.io/nightloom-dev/isy-{backend,frontend}`
+and calls `/opt/isy/deploy.sh` over SSH, which brings `docker-compose.prod.yml` up with
+`--env-file /opt/isy/.env` — Postgres, backend, frontend and Caddy in front of them.
 
-The root `Dockerfile` builds `isy-server` only and runs on any PaaS that speaks Docker. There is
-no `railway.json`, the service is configured through the dashboard. The container starts with
-`prisma migrate deploy && node dist/index.js`, so no separate release command is needed.
+The domain is **iseeyaai.com**; until its A record and the named site in `Caddyfile` are in
+place, Caddy answers on the address itself with `tls internal`, and `backend/client/src/api.ts`
+still points the CLI at the retired Railway stand (a self-signed certificate is not something
+Node will upload through).
+
+The root `Dockerfile` builds `isy-server` only and runs on anything that speaks Docker. The
+container starts with `prisma migrate deploy && node dist/index.js`, so no separate release
+command is needed.
 
 Check it locally:
 
@@ -298,8 +304,8 @@ npm run waitlist -w isy-server -- admit alice bob     # or --next 10, or --all
 npm run waitlist -w isy-server -- revoke alice        # back onto the waitlist
 ```
 
-`--dry-run` prints what would change. In production the same command runs inside the container:
-`railway ssh --service ISY -- npm run waitlist -w isy-server -- list`.
+`--dry-run` prints what would change. In production the same command runs inside the backend
+container: `docker compose -f /opt/isy/docker-compose.prod.yml exec backend npm run waitlist -w isy-server -- list`.
 
 An admitted account finds out by itself: the dashboard's waitlist screen polls and turns into the
 dashboard, and the next upload from the CLI goes through and says `access is open`.

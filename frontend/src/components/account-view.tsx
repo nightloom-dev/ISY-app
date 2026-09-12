@@ -27,8 +27,11 @@ import { cn } from "@/lib/utils"
 const TIER_BADGE: Record<UserTier, string> = {
   free: "border border-border-default text-fg-muted",
   // Inverted rather than coloured: the three severity colours mean severity,
-  // and the one green is spoken for (`globals.css`).
+  // and the one green is spoken for (`globals.css`). The paid plans differ from
+  // free and not from each other — the word in the chip already says which.
+  solo: "border border-transparent bg-fg-strong text-canvas",
   pro: "border border-transparent bg-fg-strong text-canvas",
+  team: "border border-transparent bg-fg-strong text-canvas",
 }
 
 export interface AccountViewProps {
@@ -211,13 +214,14 @@ function UsageSection({
   return (
     <>
       <Meter
-        label="Pull requests analyzed"
-        used={cycle.prs.used}
-        limit={cycle.prs.limit}
-        left={cycle.prs.left}
+        label="Analyses"
+        used={cycle.analyses.used}
+        limit={cycle.analyses.limit}
+        left={cycle.analyses.left}
       />
 
-      <dl className="grid grid-cols-3 gap-6">
+      <dl className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+        <Stat label="Pull requests" value={cycle.prs} />
         <Stat label="Findings" value={cycle.findings} />
         <Stat label="Sessions" value={cycle.sessions} />
         <Stat label="Repositories" value={repos} />
@@ -286,6 +290,9 @@ function Meter({
         {left === 0
           ? "No runs left this cycle"
           : `${count(left)} left this cycle`}
+        {". "}
+        An analysis is one run that reached a model; a push ISY had nothing new
+        to read costs nothing.
       </p>
     </div>
   )

@@ -198,7 +198,7 @@ function titleOf(row: AnalysisRow): string {
 export function latestPerPr(rows: readonly AnalysisRow[]): AnalysisRow[] {
   const seen = new Map<string, AnalysisRow>();
   for (const row of rows) {
-    if (row.outcome === "error") continue;
+    if (row.outcome === "error" || row.outcome === "over_limit") continue;
     const key = `${row.repoFullName}#${row.prNumber}`;
     if (!seen.has(key)) seen.set(key, row);
   }
@@ -339,12 +339,16 @@ export function hotSpots(rows: readonly AnalysisRow[]): { items: HotSpot[]; sess
 export function repoList(
   repoFullNames: readonly string[],
   active: readonly ActivePR[],
-): { id: string; name: string; active: number }[] {
+  /** What the plan may be opened on (`account.ts:visibleRepos`); the rest list as locked. */
+  visible: readonly string[] = repoFullNames,
+): { id: string; name: string; active: number; locked: boolean }[] {
+  const allowed = new Set(visible);
   return repoFullNames
     .map((name) => ({
       id: name,
       name,
       active: active.filter((pr) => pr.repo === name).length,
+      locked: !allowed.has(name),
     }))
     .sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
 }
