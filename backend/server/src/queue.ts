@@ -15,7 +15,7 @@ import {
   prCommitShas,
   prDiff,
 } from "./github.js";
-import { checkQuota } from "./billing.js";
+import { checkQuota, spendCredit } from "./billing.js";
 import { gatewayProvider, isPermanentLlmFailure, loggingProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
@@ -308,7 +308,7 @@ async function settle(
   context: Record<string, unknown>,
   /** Sessions the pull request matched, analysed or not: wording only. */
   matched = 0,
-): Promise<void> {
+): Promise<string> {
   const publish = result.publish === true;
 
   // The row comes before every GitHub call: the report link is built from its id
@@ -379,7 +379,7 @@ async function settle(
     );
   } else {
     // No sessions and no comment to retire: complete silence (§6.3).
-    return;
+    return analysisId;
   }
 
   log.info(
@@ -390,6 +390,7 @@ async function settle(
         ? "published the run summary comment"
         : "cleared the existing report comment",
   );
+  return analysisId;
 }
 
 /**
@@ -718,7 +719,7 @@ async function analyzePr(
     );
     await storeDigests(result.digests);
 
-    await settle(
+    const analysisId = await settle(
       octokit,
       payload,
       { ...result, candidateHash },
@@ -728,6 +729,14 @@ async function analyzePr(
       context,
       sessions.length,
     );
+
+    // The plan had nothing left and a credit is what let this run through. It
+    // is spent here, not at the gate: only now is it known that the model was
+    // actually called (`billing.ts:spendCredit`).
+    if (quota.creditPayerId && (result.tokensIn ?? 0) > 0) {
+      await spendCredit(quota.creditPayerId, analysisId);
+      log.info({ ...context, payer: quota.creditPayerId, analysisId }, "spent one credit on this run");
+    }
   } catch (cause) {
     // Only the last attempt is worth a row: earlier ones are still going to run.
     // ponytail: overwrite the in-progress body on the last attempt — leaving

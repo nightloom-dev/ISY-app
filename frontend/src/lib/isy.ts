@@ -489,7 +489,8 @@ export function isPaidTier(tier: UserTier): boolean {
 export interface HotSpotPeriodOption {
   id: HotSpotPeriod
   label: string
-  proOnly?: boolean
+  /** Needs any paid plan — Solo is the cheapest, which is what the lock names. */
+  paidOnly?: boolean
 }
 
 /**
@@ -500,10 +501,10 @@ export interface HotSpotPeriodOption {
  * hide a period `?window=1d` hands over anyway.
  */
 export const HOT_SPOT_PERIODS: readonly HotSpotPeriodOption[] = [
-  { id: "6h", label: "6 hours", proOnly: false },
-  { id: "1d", label: "1 day", proOnly: false },
-  { id: "2w", label: "2 weeks", proOnly: true },
-  { id: "1m", label: "1 month", proOnly: true },
+  { id: "6h", label: "6 hours", paidOnly: false },
+  { id: "1d", label: "1 day", paidOnly: false },
+  { id: "2w", label: "2 weeks", paidOnly: true },
+  { id: "1m", label: "1 month", paidOnly: true },
 ] as const
 
 export type SystemStatusData = {
@@ -544,8 +545,13 @@ export type AccountData = {
   }
   plan: {
     tier: UserTier
-    /** Prepaid dollars, shown as credits. Null until a payment provider exists. */
-    creditsUsd: number | null
+    /**
+     * Analyses bought on top of the allowance, one credit each — the same unit
+     * the meter below counts down, so the two numbers add up without a rate.
+     */
+    credits: number
+    /** Seats sharing this pool. 1 outside a workspace. */
+    seats: number
     renewsAt: string | null
     /** Counted on the server: a browser in another zone would round differently. */
     daysLeft: number | null

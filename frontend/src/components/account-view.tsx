@@ -129,9 +129,10 @@ function Block({ children, last }: { children: React.ReactNode; last?: boolean }
 }
 
 /**
- * The plan and everything denominated in money. `creditsUsd` is `null` until a
- * payment provider exists, and prints `—` rather than `$0.00`: a zero is a
- * balance that was spent, a dash is one nobody keeps yet.
+ * The plan and everything denominated in money. Credits are counted in
+ * analyses, not dollars: that is the unit the allowance above is counted in and
+ * the unit the gate spends (`billing.ts`), so the two numbers add up on the
+ * screen instead of needing a rate nobody can check.
  *
  * The upgrade button is deliberately here and deliberately dead. A page that
  * shows a limit has to show the way past it, and a disabled control that says
@@ -145,7 +146,14 @@ function BillingSection({
   spend: AccountData["spend"]
 }) {
   const rows: [string, string][] = [
-    ["Credits", plan.creditsUsd === null ? "—" : usd(plan.creditsUsd)],
+    [
+      "Credits",
+      plan.credits === 0
+        ? "none"
+        : `${plan.credits} ${plan.credits === 1 ? "analysis" : "analyses"}`,
+    ],
+    // Only above one seat: "1 seat" on a personal plan is a word for nothing.
+    ...(plan.seats > 1 ? ([["Seats", String(plan.seats)]] as [string, string][]) : []),
     [
       "Renews",
       plan.daysLeft === null
@@ -187,12 +195,10 @@ function BillingSection({
         ))}
       </dl>
 
-      {plan.creditsUsd === null && (
-        <p className="text-meta text-fg-faint">
-          Billing is not connected yet — nothing is charged and nothing is
-          counted down.
-        </p>
-      )}
+      <p className="text-meta text-fg-faint">
+        Payments are not connected yet — nothing is charged, and credits are
+        added by hand.
+      </p>
     </>
   )
 }

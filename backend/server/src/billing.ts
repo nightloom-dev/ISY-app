@@ -1,6 +1,6 @@
 import { PLANS, cycleWindow, parseTier } from "./account.js";
 import type { Tier } from "./account.js";
-import { userRepos } from "./auth.js";
+import { reposOf } from "./auth.js";
 import { prisma } from "./db.js";
 
 /**
@@ -27,20 +27,114 @@ export interface QuotaVerdict {
   block?: QuotaBlock;
   /** The most generous plan among the accounts that could pay for this run. */
   tier: Tier;
+  /**
+   * Set when the plan itself had nothing left and a credit is what let the run
+   * through. The queue debits it once the run has actually called the model —
+   * see `spendCredit`.
+   */
+  creditPayerId?: string;
 }
 
 /**
- * Counted over the repositories the account has uploaded sessions for, which is
- * the same scope the account screen counts (`routes/account.ts:prCounts`) — the
- * gate and the number it shows must not tell two stories.
+ * Who pays for a run: one person on their own plan, or a workspace whose seats
+ * share one pool.
  *
- * ponytail: two people working in one repository therefore share one counter.
- * That is the shape of the product rather than an accident — a personal plan
- * assumes personal repositories and a shared one is what Team is for — but when
- * seats arrive the honest fix is an owner on `Analysis`, not a wider scope here.
+ * The two are the same shape on purpose. Everything downstream — the cycle
+ * counter, the credit balance, the account screen — asks the same questions of
+ * a team as of a person, and the only difference is how many people's
+ * repositories the counter covers and how many seats multiply the allowance.
  */
-export async function paidRunsInCycle(userId: string, since: Date): Promise<number> {
-  const repos = await userRepos(userId);
+export interface BillingAccount {
+  /** The workspace id, or the user's own id when there is no workspace. */
+  id: string;
+  kind: "user" | "workspace";
+  tier: Tier;
+  /** Everyone whose runs draw on this pool, and whose credits may pay for one. */
+  memberIds: string[];
+  /** Seats. Always 1 outside a workspace. */
+  seats: number;
+  /** Paid model runs this pool may spend per cycle: per seat for a workspace. */
+  analyses: number;
+}
+
+function accountOf(
+  userId: string,
+  plan: string | null | undefined,
+  members?: readonly string[],
+  workspaceId?: string,
+): BillingAccount {
+  const tier = parseTier(plan);
+  const memberIds = members && members.length > 0 ? [...members] : [userId];
+  const seats = workspaceId ? memberIds.length : 1;
+  return {
+    id: workspaceId ?? userId,
+    kind: workspaceId ? "workspace" : "user",
+    tier,
+    memberIds,
+    seats,
+    // Seats share one pool rather than holding a share each: a team where one
+    // person pushes all month is the normal shape of a team, and per-seat
+    // counters would stop them while the rest of the pool sat unused.
+    analyses: PLANS[tier].analyses * seats,
+  };
+}
+
+/**
+ * The accounts behind a set of people, deduplicated: two members of one
+ * workspace are one account and must not be counted, or charged, twice.
+ */
+export async function billingAccounts(
+  userIds: readonly string[],
+): Promise<BillingAccount[]> {
+  const owners = [...new Set(userIds)];
+  if (owners.length === 0) return [];
+
+  const seats = await prisma.membership.findMany({
+    where: { workspace: { members: { some: { userId: { in: owners } } } } },
+    select: { userId: true, workspaceId: true, workspace: { select: { plan: true } } },
+  });
+
+  const byWorkspace = new Map<string, { plan: string; members: string[] }>();
+  for (const seat of seats) {
+    const entry = byWorkspace.get(seat.workspaceId) ?? { plan: seat.workspace.plan, members: [] };
+    entry.members.push(seat.userId);
+    byWorkspace.set(seat.workspaceId, entry);
+  }
+
+  const inWorkspace = new Set(seats.map((seat) => seat.userId));
+  const alone = owners.filter((id) => !inWorkspace.has(id));
+  const rows =
+    alone.length === 0
+      ? []
+      : await prisma.user.findMany({ where: { id: { in: alone } }, select: { id: true, plan: true } });
+
+  const accounts = [...byWorkspace].map(([workspaceId, entry]) =>
+    accountOf(entry.members[0]!, entry.plan, entry.members, workspaceId),
+  );
+  for (const row of rows) accounts.push(accountOf(row.id, row.plan));
+  return accounts;
+}
+
+/** The account one person's own screens are measured against. */
+export async function accountFor(userId: string): Promise<BillingAccount> {
+  const [account] = await billingAccounts([userId]);
+  // Only if the row vanished between the token check and here.
+  return account ?? accountOf(userId, "free");
+}
+
+/**
+ * Paid runs this pool has spent since `since`.
+ *
+ * Counted over the repositories its members have uploaded sessions for, which
+ * is the same scope the account screen counts (`routes/account.ts:prCounts`) —
+ * the gate and the number it shows must not tell two stories.
+ *
+ * ponytail: two people outside a workspace working in one repository therefore
+ * still share one counter. A workspace is the answer to that; the honest fix
+ * for the rest is an owner on `Analysis`.
+ */
+export async function poolUsage(account: BillingAccount, since: Date): Promise<number> {
+  const repos = await reposOf(account.memberIds);
   if (repos.length === 0) return 0;
   return prisma.analysis.count({
     where: { repoFullName: { in: repos }, createdAt: { gte: since }, ...PAID },
@@ -48,12 +142,68 @@ export async function paidRunsInCycle(userId: string, since: Date): Promise<numb
 }
 
 /**
+ * Credits on this pool. One credit is one paid analysis — the unit the plan is
+ * already counted in, so nobody has to know what a model call cost that week.
+ */
+export async function creditBalance(userIds: readonly string[]): Promise<number> {
+  const holder = await creditHolders(userIds);
+  return holder.reduce((total, row) => total + row.balance, 0);
+}
+
+/** Who in the pool still has credits, richest first. Empty when nobody does. */
+async function creditHolders(
+  userIds: readonly string[],
+): Promise<{ userId: string; balance: number }[]> {
+  const ids = [...new Set(userIds)];
+  if (ids.length === 0) return [];
+  const groups = await prisma.creditEntry.groupBy({
+    by: ["userId"],
+    where: { userId: { in: ids } },
+    _sum: { delta: true },
+  });
+  return groups
+    .map((group) => ({ userId: group.userId, balance: group._sum.delta ?? 0 }))
+    .filter((row) => row.balance > 0)
+    .sort((a, b) => b.balance - a.balance);
+}
+
+/**
+ * One credit, spent on one run. Written after the cascade rather than at the
+ * gate: only then is it known that the model was actually called, and a
+ * reservation that had to be refunded for every free exit would be the same
+ * ledger twice.
+ *
+ * ponytail: no lock. Two runs of one account starting at the same moment can
+ * both see the last credit and both spend it, leaving the balance at -1; the
+ * next grant absorbs it. A `SELECT … FOR UPDATE` on the holder is the fix when
+ * accounts run several analyses in parallel.
+ */
+export async function spendCredit(userId: string, analysisId: string): Promise<void> {
+  await prisma.creditEntry.create({
+    data: { userId, delta: -1, reason: "spend", analysisId },
+  });
+}
+
+/** Credits arriving: a purchase once a provider exists, a grant from the script until then. */
+export async function grantCredits(
+  userId: string,
+  amount: number,
+  note?: string,
+): Promise<number> {
+  await prisma.creditEntry.create({
+    data: { userId, delta: amount, reason: "grant", note: note ?? null },
+  });
+  return creditBalance([userId]);
+}
+
+/**
  * May the cascade spend a model call on this pull request?
  *
  * Allowed if any one of the accounts that uploaded a session for it still has
  * room: a pull request two people worked on should not stop because the second
- * of them ran out. Whoever is left paying is the question seats answer, and
- * seats do not exist yet.
+ * of them ran out. A credit is the last resort, and only on a plan that may
+ * hold credits at all (`PLANS[tier].credits`) — a free account that was granted
+ * some keeps them until it upgrades.
  */
 export async function checkQuota(
   userIds: readonly string[],
@@ -62,31 +212,35 @@ export async function checkQuota(
   now: Date = new Date(),
 ): Promise<QuotaVerdict> {
   const cycle = cycleWindow(now);
-  const owners = [...new Set(userIds)];
+  const accounts = await billingAccounts(userIds);
 
-  const rows = await prisma.user.findMany({
-    where: { id: { in: owners } },
-    select: { id: true, plan: true },
-  });
-  const tiers = rows.map((row) => parseTier(row.plan));
   // An empty list cannot happen from the queue — a matched session has an owner
   // — but a plan has to be named for the row either way.
-  const best = tiers.reduce<Tier>(
-    (widest, tier) => (PLANS[tier].analyses > PLANS[widest].analyses ? tier : widest),
-    "free",
+  const best = accounts.reduce<BillingAccount | undefined>(
+    (widest, account) => (!widest || account.analyses > widest.analyses ? account : widest),
+    undefined,
   );
+  const tier = best?.tier ?? "free";
 
   // Cheapest check first, and the one a single loud pull request trips: the
   // per-run cap is what stops one branch pushed forty times from eating a month.
+  // Credits do not lift it — it is not about the money but about one pull
+  // request being worth at most so many opinions.
   const onPr = await prisma.analysis.count({
     where: { repoFullName, prNumber, createdAt: { gte: cycle.start }, ...PAID },
   });
-  if (onPr >= PLANS[best].runsPerPr) return { allowed: false, block: "pull_request", tier: best };
+  if (onPr >= PLANS[tier].runsPerPr) return { allowed: false, block: "pull_request", tier };
 
-  for (const row of rows) {
-    const tier = parseTier(row.plan);
-    const used = await paidRunsInCycle(row.id, cycle.start);
-    if (used < PLANS[tier].analyses) return { allowed: true, tier };
+  for (const account of accounts) {
+    const used = await poolUsage(account, cycle.start);
+    if (used < account.analyses) return { allowed: true, tier: account.tier };
   }
-  return { allowed: false, block: "cycle", tier: best };
+
+  for (const account of accounts) {
+    if (!PLANS[account.tier].credits) continue;
+    const [holder] = await creditHolders(account.memberIds);
+    if (holder) return { allowed: true, tier: account.tier, creditPayerId: holder.userId };
+  }
+
+  return { allowed: false, block: "cycle", tier };
 }

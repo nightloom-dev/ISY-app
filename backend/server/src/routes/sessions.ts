@@ -6,6 +6,8 @@ import { enqueueForSession } from "../queue.js";
 import { parseUserSettings, serializeUserSettings } from "../repo-config.js";
 import { deleteTranscript, storeTranscript } from "../storage.js";
 import { authenticate, authenticateAny } from "../auth.js";
+import { accountFor, creditBalance, poolUsage } from "../billing.js";
+import { cycleWindow, remaining } from "../account.js";
 import { createRateLimiter } from "../tokens.js";
 
 export const MAX_BODY_BYTES = 50 * 1024 * 1024;
@@ -33,6 +35,29 @@ function expectedClientVersion(): string | undefined {
 }
 
 const CLIENT_VERSION = expectedClientVersion();
+
+/**
+ * Where the account stands with its plan, answered on the upload because that
+ * is the one call every hook makes — the same reason `clientVersion` rides back
+ * on it. Without this the CLI can only say a session was stored, and a run the
+ * gate refused (`billing.ts:checkQuota`) looks exactly like one that is still
+ * waiting for a pull request.
+ */
+async function planStatus(userId: string, now = new Date()) {
+  const account = await accountFor(userId);
+  const cycle = cycleWindow(now);
+  const [used, credits] = await Promise.all([
+    poolUsage(account, cycle.start),
+    creditBalance(account.memberIds),
+  ]);
+  return {
+    tier: account.tier,
+    analysesLeft: remaining(account.analyses, used),
+    credits,
+    /** When the allowance comes back, so the CLI can say it without a calendar. */
+    resetsAt: cycle.end.toISOString(),
+  };
+}
 
 async function rateLimit(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const auth = request.auth;
@@ -196,7 +221,12 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
 
       // Byte-identical to what is stored: nothing to write, nothing to analyse.
       if (existing?.contentHash === body.contentHash) {
-        return reply.code(200).send({ id: existing.id, deduplicated: true, clientVersion: CLIENT_VERSION });
+        return reply.code(200).send({
+          id: existing.id,
+          deduplicated: true,
+          clientVersion: CLIENT_VERSION,
+          plan: await planStatus(auth.userId),
+        });
       }
 
       const incoming = { endedAt, sizeBytes: raw.length };
@@ -205,7 +235,12 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
           { sessionId: existing.id, storedBytes: existing.sizeBytes, incomingBytes: raw.length },
           "ignored an upload older than the version already stored",
         );
-        return reply.code(200).send({ id: existing.id, deduplicated: true, clientVersion: CLIENT_VERSION });
+        return reply.code(200).send({
+          id: existing.id,
+          deduplicated: true,
+          clientVersion: CLIENT_VERSION,
+          plan: await planStatus(auth.userId),
+        });
       }
 
       const digest = body.contentHash.slice("sha256:".length);
@@ -266,9 +301,12 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
         );
       }
 
-      return reply
-        .code(existing ? 200 : 201)
-        .send({ id: session.id, deduplicated: false, clientVersion: CLIENT_VERSION });
+      return reply.code(existing ? 200 : 201).send({
+        id: session.id,
+        deduplicated: false,
+        clientVersion: CLIENT_VERSION,
+        plan: await planStatus(auth.userId),
+      });
     },
   );
 }

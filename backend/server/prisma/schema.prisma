@@ -17,21 +17,79 @@ model User {
   /// Null while the account is on the waitlist: `auth.ts:authenticate` answers
   /// 403 until `npm run waitlist -- admit` sets it.
   admittedAt   DateTime?
-  /// "free" | "pro". A string rather than an enum: plans will be added faster
-  /// than a migration per plan is worth. Read as a tier by `parseTier`, which
-  /// treats anything it does not know as `free` — the cautious direction.
+  /// "free" | "solo" | "pro" | "team". A string rather than an enum: plans will
+  /// be added faster than a migration per plan is worth. Read as a tier by
+  /// `parseTier`, which treats anything it does not know as `free` — the
+  /// cautious direction. A member of a workspace is on its plan instead
+  /// (`auth.ts:userTier`), and this column is what they fall back to when they
+  /// leave it.
   plan         String    @default("free")
-  /// Shop window until a payment provider exists: nothing increments it and
-  /// nothing draws it down.
+  /// When the plan renews. Still written by nobody — a provider will.
   ///
-  /// ponytail: three columns instead of a `Billing` table, because there are no
-  /// transactions, no provider and no history to keep. The ceiling is the first
-  /// charge — the table arrives with the provider and takes these fields with it.
-  balanceUsd   Decimal?  @db.Decimal(12, 4)
+  /// ponytail: one column instead of a `Billing` table, because there are no
+  /// charges and no invoices to keep. The table arrives with the provider.
   renewsAt     DateTime?
   createdAt    DateTime  @default(now())
   tokens       ApiToken[]
   sessions     Session[]
+  credits      CreditEntry[]
+  membership   Membership?
+}
+
+/// One movement of the credit balance. A credit is one paid analysis — the same
+/// unit the plan is counted in (`account.ts:PLANS`), so a balance can be read
+/// without knowing what a model call cost that week.
+///
+/// A ledger rather than a column because the questions people ask about credits
+/// are all historical: where did they go, when, and for which pull request. The
+/// balance is the sum (`credits.ts:creditBalance`).
+model CreditEntry {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Positive when credits arrive, negative when a run spends one.
+  delta      Int
+  /// "grant" | "spend" | "refund". Free text for the same reason `plan` is.
+  reason     String
+  /// The run a spend paid for, so a refund can find it and a reader can too.
+  analysisId String?
+  note       String?
+  createdAt  DateTime @default(now())
+
+  /// Every read is one account's balance or one account's history.
+  @@index([userId])
+}
+
+/// A team: seats that share one pool of analyses.
+///
+/// The pool is the point. A seat is a `Membership`, the allowance is
+/// `PLANS.team.analyses` times the number of seats, and it is counted over
+/// every member's repositories at once (`billing.ts:checkQuota`) — so a team
+/// where one person pushes all month does not stop at their personal share.
+model Workspace {
+  id        String       @id @default(cuid())
+  name      String
+  /// Which plan sizes the pool. Only "team" means anything today.
+  plan      String       @default("team")
+  createdAt DateTime     @default(now())
+  members   Membership[]
+}
+
+/// A seat. One row per person per workspace.
+model Membership {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// ponytail: unique, so a person belongs to exactly one workspace. Which pool
+  /// a run should draw from is otherwise a question with no answer; the upgrade
+  /// path is an active-workspace pointer on `User`.
+  userId      String    @unique
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "owner" | "member": the owner is who buys seats and credits.
+  role        String    @default("member")
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId])
 }
 
 model ApiToken {

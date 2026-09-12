@@ -144,4 +144,14 @@ export interface IsyConfig {
   latestVersion?: string;
   /** The server last answered "waitlisted"; the first accepted upload clears it. */
   waitlisted?: boolean;
+  /**
+   * What the last upload heard about the plan (`plan.ts`). Kept so `isy status`
+   * and `isy check` can say the allowance is gone without a call of their own.
+   */
+  plan?: {
+    tier: string;
+    analysesLeft: number;
+    credits: number;
+    resetsAt?: string;
+  };
 }

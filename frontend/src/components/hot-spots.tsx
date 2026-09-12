@@ -125,7 +125,7 @@ function PeriodSwitcher({
         >
           {HOT_SPOT_PERIODS.map((option) => {
             const isSelected = option.id === currentPeriod
-            const isLocked = tier === "free" && option.proOnly
+            const isLocked = tier === "free" && option.paidOnly
 
             if (isLocked) {
               return (
@@ -138,11 +138,11 @@ function PeriodSwitcher({
                       <span>{option.label}</span>
                       <span className="flex items-center gap-1 font-mono text-[10px] text-fg-faint">
                         <Lock aria-hidden className="size-2.5" />
-                        <span>PRO</span>
+                        <span>SOLO</span>
                       </span>
                     </TooltipTrigger>
                     <TooltipContent side="left">
-                      Available on Pro plan. Upgrade to access extended history.
+                      Available on Solo and higher. Upgrade to see longer windows.
                     </TooltipContent>
                   </Tooltip>
                 </li>

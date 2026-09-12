@@ -1,20 +1,17 @@
 import type { FastifyInstance } from "fastify";
 import {
-  PLANS,
   SPEND_WEEKS,
   avatarUrl,
   countFindings,
   cycleWindow,
   daysLeft,
-  numericCost,
-  parseTier,
   remaining,
   spendSince,
   spendSummary,
 } from "../account.js";
 import type { RunSignals } from "../account.js";
-import { authenticate, userRepos } from "../auth.js";
-import { paidRunsInCycle } from "../billing.js";
+import { authenticate, reposOf, userRepos } from "../auth.js";
+import { accountFor, creditBalance, poolUsage } from "../billing.js";
 import { agentsSeen } from "../dashboard.js";
 import { prisma } from "../db.js";
 
@@ -94,28 +91,34 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
     const now = new Date();
     const cycle = cycleWindow(now);
 
-    const [user, repos] = await Promise.all([
+    const [user, repos, billing] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
-        select: { createdAt: true, plan: true, balanceUsd: true, renewsAt: true },
+        select: { createdAt: true, renewsAt: true },
       }),
       userRepos(userId),
+      accountFor(userId),
     ]);
-    const tier = parseTier(user?.plan);
+    const tier = billing.tier;
+    // A seat counts what the pool has spent, not what this person has: the
+    // allowance is shared, so a counter of one's own share would run out at a
+    // moment nothing actually stops.
+    const poolRepos = billing.kind === "workspace" ? await reposOf(billing.memberIds) : repos;
 
-    const [counts, analyses, sessions, agents, spendRows] = await Promise.all([
-      prCounts(repos, cycle.start),
-      paidRunsInCycle(userId, cycle.start),
+    const [counts, analyses, credits, sessions, agents, spendRows] = await Promise.all([
+      prCounts(poolRepos, cycle.start),
+      poolUsage(billing, cycle.start),
+      creditBalance(billing.memberIds),
       prisma.session.count({ where: { userId, createdAt: { gte: cycle.start } } }),
       prisma.session.findMany({
         where: { userId },
         distinct: ["agent"],
         select: { agent: true },
       }),
-      repos.length === 0
+      poolRepos.length === 0
         ? []
         : prisma.analysis.findMany({
-            where: { repoFullName: { in: repos }, createdAt: { gte: spendSince(now) } },
+            where: { repoFullName: { in: poolRepos }, createdAt: { gte: spendSince(now) } },
             select: {
               outcome: true,
               costUsd: true,
@@ -137,10 +140,14 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
       },
       plan: {
         tier,
-        // Decimal stops here: `JSON.stringify` renders it as an object. The
-        // screen calls it credits: prepaid dollars are the only thing a top-up
-        // could buy while the allowance below is the only thing they spend on.
-        creditsUsd: user?.balanceUsd == null ? null : numericCost(user.balanceUsd),
+        /**
+         * One credit is one analysis past the plan's allowance — the same unit
+         * the meter below counts, so the two numbers add up on the screen
+         * instead of needing a conversion nobody can check.
+         */
+        credits,
+        /** Seats sharing this pool. 1 outside a workspace, and the screen says so only above it. */
+        seats: billing.seats,
         renewsAt: user?.renewsAt?.toISOString() ?? null,
         daysLeft: daysLeft(user?.renewsAt ?? null, now),
       },
@@ -158,8 +165,8 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
          */
         analyses: {
           used: analyses,
-          limit: PLANS[tier].analyses,
-          left: remaining(PLANS[tier].analyses, analyses),
+          limit: billing.analyses,
+          left: remaining(billing.analyses, analyses),
         },
         prs: counts.prs,
         findings: counts.findings,

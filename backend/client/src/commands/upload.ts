@@ -13,6 +13,8 @@ import { parseLines } from "../parser.js";
 import { packageVersion } from "../paths.js";
 import { MAX_ATTEMPTS, abandon, drop, enqueue, isAbandoned, listPending, recordFailure } from "../queue.js";
 import { updateNotice } from "../update.js";
+import { planNotice } from "../plan.js";
+import type { PlanStatus } from "../plan.js";
 import { looksUnchanged, readState, updateSession } from "../state.js";
 import type { ClientState, CommitMark } from "../state.js";
 
@@ -36,6 +38,8 @@ export interface UploadReport {
   gitHook?: "installed" | "shared-hooks";
   /** The server answered "waitlisted": nothing sent, nothing given up on. */
   waitlisted?: boolean;
+  /** Set when the plan has nothing left: the next pull request will not be analysed. */
+  planNotice?: string;
   /** The first accepted upload since the account was waitlisted: access just opened. */
   admitted?: boolean;
 }
@@ -108,6 +112,17 @@ async function noteClientVersion(
 }
 
 /**
+ * What the answer said about the plan. Stored like the client version, and for
+ * the same reason: the upload is the only call a hook makes, so every other
+ * command reads this rather than asking again.
+ */
+async function notePlan(plan: PlanStatus | undefined, report: UploadReport): Promise<void> {
+  if (!plan) return;
+  report.planNotice = planNotice(plan);
+  await updateConfig({ plan });
+}
+
+/**
  * Where the account stands on the waitlist, as the last answer said. Kept in
  * the config so the SessionStart line can say it without a call (§4.2).
  */
@@ -130,6 +145,7 @@ async function drainQueue(api: ApiOptions, deadline: number, report: UploadRepor
     if (outcome.status === "ok") {
       await noteClientVersion(outcome.clientVersion, item.entry.payload.isyVersion, report);
       await noteWaitlist(report, false);
+      await notePlan(outcome.plan, report);
       await drop(item);
       report.drained += 1;
       continue;
@@ -226,6 +242,7 @@ async function sendOne(
     report.sent += 1;
     await noteClientVersion(outcome.clientVersion, payload.isyVersion, report);
     await noteWaitlist(report, false);
+    await notePlan(outcome.plan, report);
     if (outcome.deduplicated !== true) report.fresh += 1;
     // Recorded only once the server has it: a failed send must stay "changed"
     // so the next commit tries again rather than skipping it forever.
@@ -369,7 +386,10 @@ export function formatUploadReport(report: UploadReport): string {
   if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
 
   const line = parts.length > 0 ? `isy: ${parts.join(", ")}` : "isy: nothing to upload";
-  return report.updateNotice ? `${line}\nisy: ${report.updateNotice}` : line;
+  // Its own line rather than another clause: this one is about the account, and
+  // it is the only part of the summary the reader has to act on.
+  const tail = [report.planNotice, report.updateNotice].filter((notice) => notice !== undefined);
+  return [line, ...tail.map((notice) => `isy: ${notice}`)].join("\n");
 }
 
 // The client never sees the analysis itself: a job is created when a pull request
@@ -397,6 +417,7 @@ export function formatUploadAlert(report: UploadReport): string | undefined {
   if (report.gitHook === "shared-hooks") {
     parts.push("no post-commit hook here: hooks live in a shared directory, run isy init to add it");
   }
+  if (report.planNotice) parts.push(report.planNotice);
   if (report.updateNotice) parts.push(report.updateNotice);
 
   return parts.length > 0 ? `ISY: ${parts.join(" · ")}` : undefined;

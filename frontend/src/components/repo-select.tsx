@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { ChevronDown } from "lucide-react"
 
-import { UpsellOverlay } from "@/components/upsell"
+import { UpsellNote } from "@/components/upsell"
 import { cn } from "@/lib/utils"
 
 export type Repo = {
@@ -60,11 +60,7 @@ export function RepoSelect({
   if (repos.length <= 1) return null
 
   const current = repos.find((r) => r.id === activeRepo)
-  const open_ = repos.filter((repo) => !repo.locked)
-  const locked = repos.filter((repo) => repo.locked)
-  // "All repositories" would mean "the one this plan opens", which is a
-  // different sentence. With a lock in the list the row is left out.
-  const showAll = allowAll && locked.length === 0
+  const anyLocked = repos.some((repo) => repo.locked)
 
   const choose = (id: string | null) => {
     onSelectRepo(id)
@@ -95,42 +91,31 @@ export function RepoSelect({
           role="listbox"
           className="absolute top-full right-0 z-[var(--z-popover)] mt-1 w-60 overflow-hidden rounded-md border border-border-default bg-panel shadow-float"
         >
-          {showAll && (
+          {allowAll && (
             <SelectRow
               label={ALL}
               selected={activeRepo === null}
               onSelect={() => choose(null)}
             />
           )}
-          {open_.map((repo) => (
+          {/* Every repository stays in the list, in its own place: one missing
+              from the switcher reads as lost data, a blurred one reads as a
+              plan. The lock is the blur plus the note under the list, not a
+              panel over the names — a reader has to be able to see which
+              repositories the plan is holding. */}
+          {repos.map((repo) => (
             <SelectRow
               key={repo.id}
               label={repo.name}
               count={repo.active}
               selected={activeRepo === repo.id}
+              locked={repo.locked}
               onSelect={() => choose(repo.id)}
             />
           ))}
-          {locked.length > 0 && (
-            // Tall enough for the overlay to hold a line and a button, even
-            // when a single repository is locked behind it.
-            <li className="relative min-h-28">
-              {/* Kept in the list rather than dropped: a repository missing
-                  from the switcher reads as lost data, a blurred one reads as
-                  a plan. Hidden from the accessibility tree and from the tab
-                  order, because unreadable text is still read aloud. */}
-              <ul aria-hidden inert className="pointer-events-none select-none blur-[3px]">
-                {locked.map((repo) => (
-                  <SelectRow
-                    key={repo.id}
-                    label={repo.name}
-                    count={repo.active}
-                    selected={false}
-                    onSelect={() => {}}
-                  />
-                ))}
-              </ul>
-              <UpsellOverlay className="rounded-none" />
+          {anyLocked && (
+            <li className="border-t border-border-subtle px-3 py-3">
+              <UpsellNote />
             </li>
           )}
         </ul>
@@ -143,15 +128,26 @@ function SelectRow({
   label,
   count,
   selected,
+  locked = false,
   onSelect,
 }: {
   label: string
   count?: number
   selected: boolean
+  locked?: boolean
   onSelect: () => void
 }) {
+  // A locked row is out of the accessibility tree and out of the tab order:
+  // text nobody can read is still read aloud otherwise, and a name the plan
+  // does not open is not a choice.
   return (
-    <li role="option" aria-selected={selected}>
+    <li
+      role={locked ? undefined : "option"}
+      aria-selected={locked ? undefined : selected}
+      aria-hidden={locked || undefined}
+      inert={locked || undefined}
+      className={cn(locked && "pointer-events-none select-none blur-[3px]")}
+    >
       <button
         type="button"
         onClick={onSelect}

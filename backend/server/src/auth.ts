@@ -158,9 +158,18 @@ export async function requirePaid(request: FastifyRequest, reply: FastifyReply):
   }
 }
 
+/**
+ * The plan this account is on. A seat in a workspace is what the person is on;
+ * `User.plan` is what they fall back to when they leave it, which is why the
+ * seat wins rather than the more generous of the two — a team seat is a plan
+ * someone else is paying for.
+ */
 export async function userTier(userId: string): Promise<Tier> {
-  const row = await prisma.user.findUnique({ where: { id: userId }, select: { plan: true } });
-  return parseTier(row?.plan);
+  const row = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { plan: true, membership: { select: { workspace: { select: { plan: true } } } } },
+  });
+  return parseTier(row?.membership?.workspace.plan ?? row?.plan);
 }
 
 /**
@@ -174,8 +183,17 @@ export async function userTier(userId: string): Promise<Tier> {
  * Replace with installation membership once an `Installation` table exists.
  */
 export async function userRepos(userId: string): Promise<string[]> {
+  return reposOf([userId]);
+}
+
+/**
+ * The same scope for several people at once: a workspace's pool is counted over
+ * everything its seats have uploaded (`billing.ts:poolUsage`).
+ */
+export async function reposOf(userIds: readonly string[]): Promise<string[]> {
+  if (userIds.length === 0) return [];
   const rows = await prisma.session.findMany({
-    where: { userId },
+    where: { userId: { in: [...userIds] } },
     distinct: ["repoFullName"],
     select: { repoFullName: true },
   });

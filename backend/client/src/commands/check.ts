@@ -7,6 +7,7 @@ import { unresolvedErrors } from "../log.js";
 import { packageVersion } from "../paths.js";
 import { countQueue } from "../queue.js";
 import { updateNotice } from "../update.js";
+import { planNotice } from "../plan.js";
 
 export const PING_TIMEOUT_MS = 3_000;
 
@@ -43,6 +44,8 @@ export interface CheckReport {
   update?: string;
   /** From the config, or from the server when pinged. */
   waitlisted?: boolean;
+  /** Set when the plan is spent: uploads still land, analyses do not run. */
+  plan?: string;
   api?: string;
   action?: string;
 }
@@ -98,6 +101,8 @@ export async function collectCheck(
 
   const token = typeof config.token === "string" && config.token.length > 0 ? config.token : undefined;
 
+  const plan = planNotice(config.plan);
+
   const report: CheckReport = {
     ok: false,
     configured: token !== undefined,
@@ -112,6 +117,7 @@ export async function collectCheck(
     lastUploadAt: config.lastUploadAt,
     ...(update ? { update } : {}),
     ...(config.waitlisted ? { waitlisted: true } : {}),
+    ...(plan ? { plan } : {}),
   };
 
   if (!token) {
@@ -173,6 +179,7 @@ export function formatCheck(report: CheckReport, now: number): string {
   const parts: string[] = [report.ok ? `ISY ${report.version} active` : `ISY ${report.version}`];
   if (report.githubLogin) parts.push(report.githubLogin);
   if (report.waitlisted) parts.push("on the waitlist, uploads start once access opens");
+  if (report.plan) parts.push(report.plan);
 
   parts.push(missingDescription(report) ?? "hooks ok");
 

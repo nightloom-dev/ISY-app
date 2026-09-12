@@ -7,6 +7,7 @@ import { gitHookInstalled, gitHooksDir } from "../githook.js";
 import { packageVersion, projectSlug } from "../paths.js";
 import { countQueue } from "../queue.js";
 import { updateNotice } from "../update.js";
+import { planNotice } from "../plan.js";
 
 interface QueueCounts {
   pending: number;
@@ -45,6 +46,8 @@ export interface StatusReport {
   lastUploadAt?: string;
   /** Set when the last upload heard the server expects a newer client. */
   update?: string;
+  /** Plan and allowance as of the last upload; the notice is set only when it is spent. */
+  plan?: { tier: string; analysesLeft: number; credits: number; notice?: string };
   queue: QueueCounts;
   project: {
     cwd: string;
@@ -100,7 +103,15 @@ export async function collectStatus(cwd: string): Promise<StatusReport> {
     agents.push(entry);
   }
 
-  const update = updateNotice(config.latestVersion, version);
+  const update = updateNotice(config.latestVersion, version)
+  const plan = config.plan
+    ? {
+        tier: config.plan.tier,
+        analysesLeft: config.plan.analysesLeft,
+        credits: config.plan.credits,
+        ...(planNotice(config.plan) ? { notice: planNotice(config.plan)! } : {}),
+      }
+    : undefined;
 
   const gitHook: StatusReport["project"]["gitHook"] =
     (await gitHooksDir(cwd)) === undefined
@@ -121,6 +132,7 @@ export async function collectStatus(cwd: string): Promise<StatusReport> {
     apiBaseUrl: config.apiBaseUrl ?? DEFAULT_API_BASE_URL,
     lastUploadAt: config.lastUploadAt,
     ...(update ? { update } : {}),
+    ...(plan ? { plan } : {}),
     queue,
     project: {
       cwd,
@@ -145,6 +157,7 @@ function row(label: string, value: string): string {
 
 export function formatStatus(report: StatusReport): string {
   const lines: string[] = [`isy ${report.version}`, ""];
+  if (report.plan?.notice) lines.push(`  ${report.plan.notice}`, "");
   if (report.update) lines.push(`  ${report.update}`, "");
 
   lines.push(
@@ -158,6 +171,10 @@ export function formatStatus(report: StatusReport): string {
   lines.push(row("api", report.apiBaseUrl));
   lines.push(row("queue", `${report.queue.pending} pending, ${report.queue.failed} failed`));
   lines.push(row("last upload", report.lastUploadAt ?? "never"));
+  if (report.plan) {
+    const credits = report.plan.credits > 0 ? `, ${report.plan.credits} credit(s)` : "";
+    lines.push(row("plan", `${report.plan.tier} — ${report.plan.analysesLeft} analyses left${credits}`));
+  }
   lines.push("");
   lines.push(row("project", report.project.cwd));
   if (report.project.gitHook !== "not-a-repository") {

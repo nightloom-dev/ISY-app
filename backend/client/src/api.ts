@@ -3,6 +3,8 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import type { GitMetadata } from "./git.js";
 import { errorMessage } from "./log.js";
+import { parsePlan } from "./plan.js";
+import type { PlanStatus } from "./plan.js";
 import type { CommitMark } from "./state.js";
 
 const gzipAsync = promisify(gzip);
@@ -31,7 +33,14 @@ export interface UploadPayload {
 }
 
 export type UploadOutcome =
-  | { status: "ok"; sessionId?: string; deduplicated?: boolean; clientVersion?: string }
+  | {
+      status: "ok";
+      sessionId?: string;
+      deduplicated?: boolean;
+      clientVersion?: string;
+      /** Where the account stands with its plan, as of this upload. */
+      plan?: PlanStatus;
+    }
   | { status: "retry"; error: string }
   | { status: "permanent"; error: string }
   // Signed in, not let in yet. Nothing is wrong with the session: it is kept
@@ -62,15 +71,23 @@ function accepted(body: string): UploadOutcome {
   }
 
   if (typeof parsed !== "object" || parsed === null) return { status: "ok" };
-  const record = parsed as { id?: unknown; deduplicated?: unknown; clientVersion?: unknown };
+  const record = parsed as {
+    id?: unknown;
+    deduplicated?: unknown;
+    clientVersion?: unknown;
+    plan?: unknown;
+  };
 
+  const plan = parsePlan(record.plan);
   return {
     status: "ok",
     sessionId: typeof record.id === "string" ? record.id : undefined,
     deduplicated: record.deduplicated === true,
     // The upload is the one call every hook makes: the version the server
-    // expects rides back on it rather than costing a request of its own.
+    // expects rides back on it rather than costing a request of its own, and so
+    // does what is left of the plan.
     ...(typeof record.clientVersion === "string" ? { clientVersion: record.clientVersion } : {}),
+    ...(plan ? { plan } : {}),
   };
 }
 
