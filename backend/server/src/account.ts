@@ -1,0 +1,177 @@
+import { signalsOf } from "./dashboard.js";
+
+/**
+ * The account screen: who this is, what they are on, and what their work has
+ * cost. Pure, like `dashboard.ts` — every function here takes rows and returns
+ * numbers, so the tests never open a connection.
+ *
+ * The split that matters is between the counters and the spend. A counter says
+ * "since you signed up" and is therefore asked of SQL (`prisma.count`,
+ * `groupBy`); the spend is a window and says so on the screen. Mixing the two
+ * would print a number that quietly means "the last 500 runs".
+ */
+
+/** What a plan buys. Anything the column does not spell is `free` — the cautious way to be wrong. */
+export type Tier = "free" | "pro";
+
+export function parseTier(plan: string | null | undefined): Tier {
+  return plan === "pro" ? "pro" : "free";
+}
+
+/**
+ * The avatar, from the numeric id rather than the login: GitHub keeps serving it
+ * after a rename, which `https://github.com/<login>.png` does not. Nothing is
+ * stored and nothing is fetched — the OAuth token is used once at sign-in and
+ * never kept (`routes/auth.ts`), so there is no way to ask the API anyway.
+ */
+export function avatarUrl(githubId: number): string {
+  return `https://avatars.githubusercontent.com/u/${githubId}?v=4`;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Days until the plan renews, counted on the server for the same reason
+ * `time.ts` formats timestamps there: the browser's clock is in the reader's
+ * zone, and "renews in 0 days" computed in two zones is two different answers.
+ *
+ * `null` means there is no renewal date — a free account, or one no provider
+ * has ever charged. `0` means the date has passed. Part of a day counts as a
+ * day: something that renews in six hours has not renewed yet.
+ */
+export function daysLeft(renewsAt: Date | null | undefined, now: Date): number | null {
+  if (!renewsAt) return null;
+  const ms = renewsAt.getTime() - now.getTime();
+  if (ms <= 0) return 0;
+  return Math.ceil(ms / DAY_MS);
+}
+
+/** Just enough of a run to count what it found. */
+export interface RunSignals {
+  repoFullName: string;
+  prNumber: number;
+  createdAt: Date;
+  signals: unknown;
+}
+
+/**
+ * Findings across every pull request, counted once each.
+ *
+ * `Analysis` is one row per *run*, and a finding survives from run to run: five
+ * pushes to one pull request carry the same signal five times. Summing the rows
+ * multiplies the counter by however often the branch was pushed, so only the
+ * newest run of each pull request is counted — the same rule the triage card
+ * follows (`dashboard.ts:latestPerPr`), minus its assumption that rows arrive
+ * newest first.
+ */
+export function countFindings(runs: readonly RunSignals[]): number {
+  const newest = new Map<string, RunSignals>();
+  for (const run of runs) {
+    const key = `${run.repoFullName}#${run.prNumber}`;
+    const seen = newest.get(key);
+    if (!seen || run.createdAt.getTime() > seen.createdAt.getTime()) newest.set(key, run);
+  }
+
+  let total = 0;
+  for (const run of newest.values()) total += signalsOf(run).length;
+  return total;
+}
+
+/** How far back the spend panel looks. Named on screen: it is not "all time". */
+export const SPEND_WEEKS = 12;
+
+export function spendSince(now: Date, weeks = SPEND_WEEKS): Date {
+  return new Date(now.getTime() - weeks * 7 * DAY_MS);
+}
+
+/**
+ * A run as the spend panel reads it. `costUsd` arrives as a Prisma `Decimal`,
+ * which is why the field is this loose: the conversion to a number happens here
+ * (`numericCost`) and nowhere else, so a `Decimal` cannot reach the wire —
+ * `JSON.stringify` would turn it into `{}` or a string depending on the driver.
+ */
+export interface SpendRow {
+  outcome: string;
+  costUsd: { toString(): string } | number | null;
+  tokensIn: number | null;
+  tokensOut: number | null;
+  durationMs: number | null;
+}
+
+export interface SpendSummary {
+  /** The window, in weeks, so the screen can say what the numbers cover. */
+  weeks: number;
+  runs: number;
+  reused: number;
+  paid: number;
+  costUsd: number;
+  tokensIn: number;
+  tokensOut: number;
+  /** `null` when no run in the window recorded a duration. */
+  medianDurationMs: number | null;
+}
+
+export function numericCost(value: SpendRow["costUsd"]): number {
+  if (value === null || value === undefined) return 0;
+  const cost = typeof value === "number" ? value : Number(value.toString());
+  return Number.isFinite(cost) ? cost : 0;
+}
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[middle]!;
+  return Math.round((sorted[middle - 1]! + sorted[middle]!) / 2);
+}
+
+/**
+ * What the cascade has spent in the window.
+ *
+ * `reused` is the cache hit — an unchanged `candidateHash` answers without a
+ * single model call (`queue.ts`). `paid` is the other end of the same fact:
+ * runs that actually cost something, which is not every run that was not
+ * reused — a pull request with no stage 0 candidates closes at zero too.
+ */
+export function spendSummary(rows: readonly SpendRow[], weeks = SPEND_WEEKS): SpendSummary {
+  const summary: SpendSummary = {
+    weeks,
+    runs: rows.length,
+    reused: 0,
+    paid: 0,
+    costUsd: 0,
+    tokensIn: 0,
+    tokensOut: 0,
+    medianDurationMs: null,
+  };
+
+  const durations: number[] = [];
+  for (const row of rows) {
+    if (row.outcome === "reused") summary.reused += 1;
+    const cost = numericCost(row.costUsd);
+    if (cost > 0) summary.paid += 1;
+    summary.costUsd += cost;
+    summary.tokensIn += row.tokensIn ?? 0;
+    summary.tokensOut += row.tokensOut ?? 0;
+    if (row.durationMs !== null && row.durationMs !== undefined) durations.push(row.durationMs);
+  }
+
+  // Four decimals is what the column stores; the float sum above drifts past it.
+  summary.costUsd = Number(summary.costUsd.toFixed(4));
+  summary.medianDurationMs = median(durations);
+  return summary;
+}
+
+/**
+ * How far back hot spots may look on this plan. The lock in the period switcher
+ * (`hot-spots.tsx`) is a drawing: `?window=1m` by hand walks straight past it,
+ * so the plan has to mean something here, where the rows are actually read.
+ *
+ * One helper rather than a check per route: a second copy is a second place to
+ * forget when a plan is added.
+ */
+export const FREE_WINDOW_DAYS = 1;
+
+export function windowDaysFor(tier: Tier, days: number): number {
+  return tier === "free" ? Math.min(days, FREE_WINDOW_DAYS) : days;
+}

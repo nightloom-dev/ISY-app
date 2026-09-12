@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  avatarUrl,
+  countFindings,
+  daysLeft,
+  numericCost,
+  parseTier,
+  spendSince,
+  spendSummary,
+  windowDaysFor,
+} from "../account.js";
+import type { RunSignals, SpendRow } from "../account.js";
+
+const NOW = new Date("2026-09-11T12:00:00.000Z");
+
+function run(overrides: Partial<RunSignals> = {}): RunSignals {
+  return {
+    repoFullName: "acme/api",
+    prNumber: 42,
+    createdAt: NOW,
+    signals: [],
+    ...overrides,
+  };
+}
+
+function signals(count: number): unknown[] {
+  return Array.from({ length: count }, (_, index) => ({
+    severity: "medium",
+    files: [`src/${index}.ts`],
+  }));
+}
+
+function spend(overrides: Partial<SpendRow> = {}): SpendRow {
+  return {
+    outcome: "published",
+    costUsd: null,
+    tokensIn: null,
+    tokensOut: null,
+    durationMs: null,
+    ...overrides,
+  };
+}
+
+test("daysLeft says nothing when there is no renewal date", () => {
+  assert.equal(daysLeft(null, NOW), null);
+  assert.equal(daysLeft(undefined, NOW), null);
+});
+
+test("a renewal date in the past is zero days left, never a negative number", () => {
+  assert.equal(daysLeft(new Date("2026-09-10T12:00:00.000Z"), NOW), 0);
+  assert.equal(daysLeft(NOW, NOW), 0);
+});
+
+test("part of a day still counts as a day", () => {
+  // The boundary the screen is read at: six hours before renewal is "in 1 day",
+  // and exactly 24 hours is one day rather than two.
+  assert.equal(daysLeft(new Date("2026-09-11T18:00:00.000Z"), NOW), 1);
+  assert.equal(daysLeft(new Date("2026-09-12T12:00:00.000Z"), NOW), 1);
+  assert.equal(daysLeft(new Date("2026-09-12T12:00:00.001Z"), NOW), 2);
+});
+
+test("findings are counted once per pull request, not once per run", () => {
+  // The same three signals survive three pushes. Summing the rows would say 9.
+  const rows = [
+    run({ createdAt: new Date("2026-09-09T10:00:00Z"), signals: signals(3) }),
+    run({ createdAt: new Date("2026-09-10T10:00:00Z"), signals: signals(3) }),
+    run({ createdAt: new Date("2026-09-11T10:00:00Z"), signals: signals(3) }),
+  ];
+  assert.equal(countFindings(rows), 3);
+});
+
+test("the newest run of a pull request wins whatever order the rows arrive in", () => {
+  const rows = [
+    run({ createdAt: new Date("2026-09-11T10:00:00Z"), signals: signals(1) }),
+    run({ createdAt: new Date("2026-09-09T10:00:00Z"), signals: signals(7) }),
+  ];
+  assert.equal(countFindings(rows), 1);
+  assert.equal(countFindings([...rows].reverse()), 1);
+});
+
+test("pull requests are counted apart, including across repositories", () => {
+  const rows = [
+    run({ prNumber: 1, signals: signals(2) }),
+    run({ prNumber: 2, signals: signals(3) }),
+    run({ repoFullName: "acme/web", prNumber: 1, signals: signals(4) }),
+  ];
+  assert.equal(countFindings(rows), 9);
+});
+
+test("a run whose signals are not an array counts as nothing", () => {
+  assert.equal(countFindings([run({ signals: null })]), 0);
+  assert.equal(countFindings([run({ signals: { broken: true } })]), 0);
+});
+
+test("an account with nothing to count answers zeroes instead of falling over", () => {
+  assert.equal(countFindings([]), 0);
+  assert.deepEqual(spendSummary([]), {
+    weeks: 12,
+    runs: 0,
+    reused: 0,
+    paid: 0,
+    costUsd: 0,
+    tokensIn: 0,
+    tokensOut: 0,
+    medianDurationMs: null,
+  });
+});
+
+test("spend separates the runs that cost money from the ones that were reused", () => {
+  const summary = spendSummary([
+    spend({ outcome: "reused" }),
+    spend({ outcome: "reused" }),
+    // Stage 0 found no candidates: a real run, at no cost.
+    spend({ outcome: "silent", costUsd: 0, tokensIn: 0, tokensOut: 0, durationMs: 40 }),
+    spend({ outcome: "published", costUsd: "0.0125", tokensIn: 900, tokensOut: 120, durationMs: 1000 }),
+    spend({ outcome: "published", costUsd: 0.5, tokensIn: 100, tokensOut: 10, durationMs: 3000 }),
+  ]);
+
+  assert.equal(summary.runs, 5);
+  assert.equal(summary.reused, 2);
+  assert.equal(summary.paid, 2);
+  assert.equal(summary.costUsd, 0.5125);
+  assert.equal(summary.tokensIn, 1000);
+  assert.equal(summary.tokensOut, 130);
+  assert.equal(summary.medianDurationMs, 1000);
+});
+
+test("the median duration skips runs that recorded none", () => {
+  assert.equal(spendSummary([spend(), spend()]).medianDurationMs, null);
+  // Even count: the middle pair, averaged.
+  const summary = spendSummary([
+    spend({ durationMs: 100 }),
+    spend({ durationMs: 300 }),
+    spend({ durationMs: 500 }),
+    spend({ durationMs: 900 }),
+  ]);
+  assert.equal(summary.medianDurationMs, 400);
+});
+
+test("a Decimal never reaches the wire as an object", () => {
+  // What Prisma hands back for `Decimal?`: an object that only prints itself.
+  assert.equal(numericCost({ toString: () => "1.4212" }), 1.4212);
+  assert.equal(numericCost(null), 0);
+  assert.equal(numericCost({ toString: () => "not a number" }), 0);
+});
+
+test("the spend window is the one it says it is", () => {
+  assert.equal(spendSince(NOW).toISOString(), "2026-06-19T12:00:00.000Z");
+  assert.equal(spendSince(NOW, 1).toISOString(), "2026-09-04T12:00:00.000Z");
+});
+
+test("free clamps the hot spots window to a day, pro does not", () => {
+  assert.equal(windowDaysFor("free", 30), 1);
+  assert.equal(windowDaysFor("free", 7), 1);
+  // Shorter than the cap is left alone: the clamp is a ceiling, not a value.
+  assert.equal(windowDaysFor("free", 0.25), 0.25);
+  assert.equal(windowDaysFor("pro", 30), 30);
+  assert.equal(windowDaysFor("pro", 0.25), 0.25);
+});
+
+test("an unknown plan reads as free", () => {
+  assert.equal(parseTier("pro"), "pro");
+  assert.equal(parseTier("free"), "free");
+  assert.equal(parseTier(null), "free");
+  assert.equal(parseTier("enterprise-2027"), "free");
+});
+
+test("the avatar is addressed by id, so a rename does not break it", () => {
+  assert.equal(avatarUrl(583231), "https://avatars.githubusercontent.com/u/583231?v=4");
+});

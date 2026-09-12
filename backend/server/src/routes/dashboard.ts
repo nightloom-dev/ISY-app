@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import { authenticate, userRepos } from "../auth.js";
+import { windowDaysFor } from "../account.js";
+import { authenticate, userRepos, userTier } from "../auth.js";
 import {
   HISTORY_SCAN,
   activePrs,
@@ -541,14 +542,22 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     },
   );
 
+  /**
+   * The period switcher is a drawing until the server agrees with it: a locked
+   * option is one query string away, so the plan is applied here, where the
+   * rows are read, and `windowDaysFor` is the only place that knows the rule.
+   */
   app.get<{ Querystring: { window?: string } }>(
     "/api/v1/hotspots",
     { onRequest: authenticate },
     async (request) => {
-      const repos = await userRepos(request.auth!.userId);
+      const [repos, tier] = await Promise.all([
+        userRepos(request.auth!.userId),
+        userTier(request.auth!.userId),
+      ]);
       if (repos.length === 0) return { items: [], sessions: 0 };
 
-      const days = parseWindowDays(request.query.window);
+      const days = windowDaysFor(tier, parseWindowDays(request.query.window));
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
       const rows = await prisma.analysis.findMany({
         where: { repoFullName: { in: repos }, createdAt: { gte: since } },
@@ -560,15 +569,22 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     },
   );
 
+  /**
+   * The dashboard chrome. `tier` rides along rather than being fetched from
+   * `/api/v1/account`, which the screen has no other use for: this endpoint is
+   * already on every product page and `AutoRefresh` re-runs the page every 30
+   * seconds, so the lifetime counters would be recomputed for one string.
+   */
   app.get("/api/v1/system", { onRequest: authenticate }, async (request) => {
     const userId = request.auth!.userId;
-    const [repos, sessions] = await Promise.all([
+    const [repos, sessions, tier] = await Promise.all([
       userRepos(userId),
       prisma.session.findMany({
         where: { userId },
         distinct: ["agent"],
-        select: { id: true, agent: true, startedAt: true, endedAt: true },
+        select: { agent: true },
       }),
+      userTier(userId),
     ]);
 
     return {
@@ -576,6 +592,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       lastSyncAt: webhookHealth.lastAt?.toISOString() ?? null,
       connectedRepos: repos.length,
       agentsSeen: agentsSeen(sessions),
+      tier,
     };
   });
 }

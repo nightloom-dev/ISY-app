@@ -17,6 +17,18 @@ model User {
   /// Null while the account is on the waitlist: `auth.ts:authenticate` answers
   /// 403 until `npm run waitlist -- admit` sets it.
   admittedAt   DateTime?
+  /// "free" | "pro". A string rather than an enum: plans will be added faster
+  /// than a migration per plan is worth. Read as a tier by `parseTier`, which
+  /// treats anything it does not know as `free` — the cautious direction.
+  plan         String    @default("free")
+  /// Shop window until a payment provider exists: nothing increments it and
+  /// nothing draws it down.
+  ///
+  /// ponytail: three columns instead of a `Billing` table, because there are no
+  /// transactions, no provider and no history to keep. The ceiling is the first
+  /// charge — the table arrives with the provider and takes these fields with it.
+  balanceUsd   Decimal?  @db.Decimal(12, 4)
+  renewsAt     DateTime?
   createdAt    DateTime  @default(now())
   tokens       ApiToken[]
   sessions     Session[]

@@ -95,7 +95,10 @@ export interface HotSpot {
   dominant: UiSeverity;
 }
 
-export function signalsOf(row: AnalysisRow): Signal[] {
+// Widened past `AnalysisRow` on purpose: the account screen reads one run per
+// pull request and selects nothing but the signals, and a door only one query
+// shape fits is a door the next query goes around.
+export function signalsOf(row: { signals: unknown }): Signal[] {
   // The one door onto stored signals for every dashboard answer, so masking an
   // analysis written before the rule existed happens once, here (§11).
   return Array.isArray(row.signals) ? maskSignals(row.signals as unknown as Signal[]) : [];
@@ -346,7 +349,8 @@ export function repoList(
     .sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
 }
 
-export function agentsSeen(sessions: readonly SessionRow[]): UiAgent[] {
+/** The agent column alone: callers that need no other field should select none. */
+export function agentsSeen(sessions: readonly { agent: string | null }[]): UiAgent[] {
   const seen = new Set<UiAgent>();
   for (const session of sessions) if (session.agent) seen.add(uiAgent(session.agent));
   return [...seen];

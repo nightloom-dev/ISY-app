@@ -56,6 +56,10 @@ export default async function TriagePage({
 
   const [{ prs, counts: activeCounts }, { repos }, history, hotspots, system] =
     data
+  // The plan is a fact from the server, not a default in a prop: the lock in
+  // the hot spots period switcher is drawn from it, and the same value clamps
+  // the window in `/api/v1/hotspots`.
+  const { tier, ...systemStatus } = system
   // HOMEPAGE_SPEC §3 — nothing has ever been analysed, so the empty state is
   // the install instructions rather than "nothing interesting here". Counted
   // over both tabs: an account whose every pull request came back clean has
@@ -81,9 +85,10 @@ export default async function TriagePage({
         hotSpots={hotspots.items}
         hotSpotSessions={hotspots.sessions}
         system={{
-          ...system,
+          ...systemStatus,
           lastSyncAt: system.lastSyncAt ? age(system.lastSyncAt, now) : "never",
         }}
+        tier={tier}
         switcherItems={prs}
         now={now}
         firstRun={firstRun}

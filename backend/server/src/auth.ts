@@ -1,4 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { parseTier } from "./account.js";
+import type { Tier } from "./account.js";
 import { prisma } from "./db.js";
 import { bearerToken, hashToken } from "./tokens.js";
 
@@ -119,6 +121,19 @@ export async function authenticate(
   if (request.auth && !request.auth.admitted) {
     await reply.code(403).send({ error: "waitlisted" });
   }
+}
+
+/**
+ * What this user's plan allows, as one read.
+ *
+ * It lives beside `userRepos` because it answers the same kind of question —
+ * what may this account see — and both are asked by routes that have no other
+ * reason to touch the user row. The rule itself is in `account.ts`, which stays
+ * pure; this is only the lookup.
+ */
+export async function userTier(userId: string): Promise<Tier> {
+  const row = await prisma.user.findUnique({ where: { id: userId }, select: { plan: true } });
+  return parseTier(row?.plan);
 }
 
 /**

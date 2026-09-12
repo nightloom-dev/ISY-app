@@ -2,6 +2,7 @@ import { gunzipSync } from "node:zlib";
 import "dotenv/config";
 import Fastify from "fastify";
 import { startWorker } from "./queue.js";
+import { registerAccountRoutes } from "./routes/account.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerDashboardRoutes } from "./routes/dashboard.js";
 import { registerReportRoutes } from "./routes/reports.js";
@@ -54,6 +55,7 @@ await registerSessionRoutes(app);
 await registerWebhookRoutes(app);
 await registerReportRoutes(app);
 await registerDashboardRoutes(app);
+await registerAccountRoutes(app);
 
 const port = Number(process.env.PORT ?? 3000);
 app

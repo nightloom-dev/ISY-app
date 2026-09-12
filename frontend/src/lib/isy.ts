@@ -500,6 +500,60 @@ export type SystemStatusData = {
   lastSyncAt: string | null
   connectedRepos: number
   agentsSeen: AgentKind[]
+  /**
+   * The plan, as a fact from the server rather than a default in a prop. It
+   * rides on this endpoint because every product screen already asks for it,
+   * and `/api/v1/account` — which also carries it — recomputes lifetime
+   * counters the dashboard has no use for every 30 seconds.
+   */
+  tier: UserTier
+}
+
+/**
+ * The account screen. Every number here is an aggregate the server computed:
+ * `usage` counts the whole life of the account, `spend` covers `spend.weeks`
+ * and the panel says so.
+ */
+export type AccountData = {
+  profile: {
+    login: string
+    githubId: number
+    /** Derived from `githubId`, so a renamed account keeps its picture. */
+    avatarUrl: string
+    /** ISO. Null only if the account row vanished mid-request. */
+    since: string | null
+  }
+  plan: {
+    tier: UserTier
+    /** Null until a payment provider exists — shown as `—`, never as `$0.00`. */
+    balanceUsd: number | null
+    renewsAt: string | null
+    /** Counted on the server: a browser in another zone would round differently. */
+    daysLeft: number | null
+  }
+  usage: {
+    repos: number
+    prs: number
+    findings: number
+    sessions: number
+    agents: AgentKind[]
+  }
+  spend: SpendData
+}
+
+export type SpendData = {
+  /** The window the numbers cover, in weeks. Printed beside them. */
+  weeks: number
+  runs: number
+  /** Runs an unchanged stage 0 digest answered without calling a model. */
+  reused: number
+  /** Runs that actually cost something — not simply the ones that were not reused. */
+  paid: number
+  costUsd: number
+  tokensIn: number
+  tokensOut: number
+  /** Null when no run in the window recorded a duration. */
+  medianDurationMs: number | null
 }
 
 /**

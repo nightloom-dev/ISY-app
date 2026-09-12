@@ -1,7 +1,17 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { age, compactDuration, duration, plural, relTime } from "./format"
+import {
+  age,
+  compactDuration,
+  count,
+  dayStamp,
+  duration,
+  durationMs,
+  plural,
+  relTime,
+  usd,
+} from "./format"
 
 test("relTime switches format at one hour", () => {
   assert.equal(relTime(0), "+00:00")
@@ -46,4 +56,29 @@ test("age buckets", () => {
 test("plural only pluralises above one", () => {
   assert.equal(plural(1, "CRITICAL"), "CRITICAL")
   assert.equal(plural(2, "CRITICAL"), "CRITICALS")
+})
+
+test("dayStamp prints a date without a clock, in UTC", () => {
+  assert.equal(dayStamp("2026-04-02T09:15:00.000Z"), "April 2, 2026")
+  // Pinned zone: an evening in UTC is the next day in half the world, and the
+  // server renders this string before the browser does.
+  assert.equal(dayStamp("2026-04-02T23:59:59.000Z"), "April 2, 2026")
+})
+
+test("usd keeps sub-cent runs visible", () => {
+  assert.equal(usd(1.4212), "$1.42")
+  assert.equal(usd(1.4212, 4), "$1.4212")
+  assert.equal(usd(0, 4), "$0.0000")
+})
+
+test("count groups thousands", () => {
+  assert.equal(count(0), "0")
+  assert.equal(count(1204), "1,204")
+})
+
+test("durationMs stays in milliseconds below a second", () => {
+  assert.equal(durationMs(0), "0ms")
+  assert.equal(durationMs(840), "840ms")
+  assert.equal(durationMs(5200), "5s")
+  assert.equal(durationMs(100_000), "1m 40s")
 })

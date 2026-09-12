@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   CircleHelp,
+  CircleUser,
   History,
   LayoutDashboard,
   SlidersHorizontal,
@@ -30,6 +31,7 @@ export function RailNav({}: RailNavProps = {}) {
   const historyActive = pathname === "/history"
   const settingsActive = pathname === "/settings"
   const supportActive = pathname === "/support"
+  const accountActive = pathname === "/account"
 
   return (
     <nav
@@ -177,6 +179,37 @@ export function RailNav({}: RailNavProps = {}) {
           </span>
         </TooltipTrigger>
         <TooltipContent side="right">Settings</TooltipContent>
+      </Tooltip>
+
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Link
+              href="/account"
+              aria-label="Profile"
+              aria-current={accountActive ? "true" : undefined}
+              className="relative flex h-12 w-full items-center justify-center"
+            />
+          }
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "absolute inset-y-0 left-0 w-0.5 bg-fg-strong",
+              accountActive ? "block" : "hidden"
+            )}
+          />
+          <span
+            className={cn(
+              "flex size-8 items-center justify-center rounded-sm transition-[background-color,color] duration-fast ease-isy",
+              "hover:bg-hover active:bg-active",
+              accountActive ? "text-fg-strong" : "text-fg-muted hover:text-fg-strong"
+            )}
+          >
+            <CircleUser className="size-4.5" aria-hidden />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="right">Profile</TooltipContent>
       </Tooltip>
     </nav>
   )
