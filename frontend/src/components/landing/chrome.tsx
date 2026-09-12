@@ -1,5 +1,5 @@
-import type { ReactNode } from "react"
 import Link from "next/link"
+import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 import { IsyMark } from "@/components/isy-mark"
@@ -88,15 +88,22 @@ export function Section({
 }
 
 /**
- * `rhythm.md: scale`. Three steps off the landing type scale:
- * pinnacle = `l-hero`, normal = `l-h2`, minor = `l-h2-sm`.
+ * `rhythm.md: scale`. Four steps off the landing type scale:
+ * pinnacle = `l-hero`, major = `l-h1`, normal = `l-h2`, minor = `l-h2-sm`.
  *
- * The pinnacle exists once, in 01, and `--text-l-hero` exists for it alone.
+ * `major` is the step between the peak and the body of a page, and only a page
+ * whose peak is its own claim can afford it: at 56/40 the two are a step apart
+ * rather than the 56/30 the landing needs, where the first screen has to read
+ * as the top of a page nine sections long.
+ *
+ * The pinnacle exists once per page — the landing spends it in 01, `/pricing`
+ * on its own first screen — and `--text-l-hero` exists for that one claim.
  * Below `md` all three drop a step — the peak to `l-h1-sm`, because 56px on a
  * 375 viewport is the whole first screen and nothing else.
  */
 const SCALE = {
   pinnacle: "text-l-h1-sm md:text-l-hero max-w-[20em]",
+  major: "text-l-h1-sm md:text-l-h1 max-w-[22em]",
   normal: "text-l-h2-sm md:text-l-h2 max-w-[24em]",
   minor: "text-l-h2-sm max-w-[26em]",
 } as const
@@ -348,12 +355,12 @@ export function Footer() {
   return (
     <footer className="w-full border-t border-border-subtle bg-canvas">
       <div className="mx-auto flex w-full flex-col items-start gap-l-stack px-l-gutter-sm py-8 md:flex-row md:items-center md:justify-between md:px-16">
-        <a
+        <Link
           href="/"
           className="text-l-lead font-semibold tracking-tight text-fg-strong transition-opacity duration-[var(--duration-base)] ease-out hover:opacity-[0.72] hover:duration-[var(--duration-fast)]"
         >
           ISY
-        </a>
+        </Link>
 
         <ul className="flex items-center gap-6">
           {NAV.map(({ label, href }) => (

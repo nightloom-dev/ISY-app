@@ -10,9 +10,17 @@ type Plan = {
   monthly: number
   /** Team is billed per member; the other three are one flat account price. */
   perSeat?: boolean
+  /**
+   * The plan this one is a superset of. Kept out of `features` so the list can
+   * mark every line with a `+` without prefixing one to a sentence that is a
+   * heading for the lines under it.
+   */
+  inherits?: string
   blurb: string
   features: string[]
   cta: string
+  /** One card carries a border and a badge. `rhythm.md` pays for exactly one. */
+  featured?: boolean
 }
 
 /**
@@ -39,8 +47,8 @@ const PLANS: Plan[] = [
     name: "Advanced",
     monthly: 15,
     blurb: "For one developer running agents across more than one project.",
+    inherits: "Free",
     features: [
-      "Everything in Free, plus:",
       "5 repositories",
       "150 analyzed pull requests / month",
       "Full cascade: triage and deep pass",
@@ -52,22 +60,23 @@ const PLANS: Plan[] = [
     name: "Pro",
     monthly: 30,
     blurb: "Every repository you own, analyzed with the full context pass.",
+    inherits: "Advanced",
     features: [
-      "Everything in Advanced, plus:",
       "Unlimited repositories",
       "1000 analyzed pull requests / month",
       "Call sites pulled into the deep pass",
       "Personal category settings",
     ],
     cta: "Choose Pro",
+    featured: true,
   },
   {
     name: "Team",
     monthly: 20,
     perSeat: true,
     blurb: "One bill, one dashboard, every author on the pull request.",
+    inherits: "Pro, for each member",
     features: [
-      "Everything in Pro, for each member",
       "All authors' sessions on one report",
       "Shared repository dashboard",
       "Org-wide category defaults",
@@ -84,35 +93,69 @@ function usd(amount: number) {
 
 const PERIODS = [
   { label: "Monthly", yearly: false },
-  { label: "Yearly", yearly: true },
+  /**
+   * The discount rides inside the label it applies to. A separate badge beside
+   * the switch is a second object saying something about the first one, and it
+   * stays lit while Monthly is selected — where it is not true of the price on
+   * screen.
+   */
+  { label: "Yearly", note: `${12 - YEARLY_MONTHS} months free`, yearly: true },
 ] as const
 
 /**
  * The only client component on the page: two radios and the prices they
  * change. Everything around it stays a server component.
  *
- * The period is not animated. A number that counts itself down to the annual
- * price is the reader watching an effect instead of reading a price, and
- * `motion.md` has no beat to pay for it with.
+ * Both beats are `motion.md §3` — the one section the landing left empty,
+ * because the landing has no control that swaps one object for another and
+ * this page is nothing but that. The thumb carries the switch, the prices
+ * carry its consequence; neither counts, both are 160ms and over.
+ *
+ * `touched` is what keeps the flip off the first frame. The four prices are
+ * already right when the page is drawn, so a number rising into place on load
+ * animates an event that did not happen.
  */
 export function Pricing() {
   const [yearly, setYearly] = useState(false)
+  const [touched, setTouched] = useState(false)
+
+  const choose = (next: boolean) => {
+    setYearly(next)
+    setTouched(true)
+  }
 
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-l-stack">
-        <div
-          role="radiogroup"
-          aria-label="Billing period"
-          className="inline-flex rounded-full bg-drawer p-1"
-        >
-          {PERIODS.map((period) => (
+      {/* Two equal columns rather than two labels sized by their text: the
+          thumb travels exactly its own width, which is what lets a single
+          `translateX(100%)` place it with no measuring. */}
+      <div
+        role="radiogroup"
+        aria-label="Billing period"
+        className="relative inline-grid grid-cols-2 rounded-full bg-drawer p-1"
+      >
+        {/* `transform` in a style attribute, never `translate-x-*`: the utility
+            sets the independent `translate` property, and the `reduce` rule in
+            `globals.css` cancels offsets written as `transform`. */}
+        <span
+          aria-hidden
+          style={{ transform: yearly ? "translateX(100%)" : undefined }}
+          className="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-fg-strong transition-transform duration-[var(--duration-base)] ease-isy"
+        />
+
+        {PERIODS.map((period) => {
+          const on = yearly === period.yearly
+
+          return (
             <label
               key={period.label}
               className={cn(
-                "cursor-pointer rounded-full px-4 py-1.5 text-l-caption font-semibold transition-colors duration-[var(--duration-base)] ease-out focus-within:ring-2 focus-within:ring-border-strong",
-                yearly === period.yearly
-                  ? "bg-fg-strong text-canvas"
+                // Above the thumb, and the thumb slides under it: the label
+                // that is being left keeps its text through the whole travel
+                // instead of blinking out at the start of it.
+                "relative z-10 cursor-pointer whitespace-nowrap rounded-full px-4 py-1.5 text-center text-l-caption font-semibold transition-colors duration-[var(--duration-base)] ease-out focus-within:ring-2 focus-within:ring-border-strong",
+                on
+                  ? "text-canvas"
                   : "text-fg-muted hover:text-fg-strong hover:duration-[var(--duration-fast)]"
               )}
             >
@@ -120,17 +163,26 @@ export function Pricing() {
                 type="radio"
                 name="billing-period"
                 className="sr-only"
-                checked={yearly === period.yearly}
-                onChange={() => setYearly(period.yearly)}
+                checked={on}
+                onChange={() => choose(period.yearly)}
               />
               {period.label}
+              {"note" in period ? (
+                <span
+                  className={cn(
+                    "ml-1.5 font-normal",
+                    // Against the lit pill the note sits on the inverted
+                    // surface, so it cannot borrow a foreground token — it is
+                    // the same ink at less of it.
+                    on ? "opacity-60" : "text-fg-faint"
+                  )}
+                >
+                  · {period.note}
+                </span>
+              ) : null}
             </label>
-          ))}
-        </div>
-
-        <span className="rounded-full border border-border-default px-2.5 py-1 font-mono text-l-code-sm text-fg-muted">
-          2 months free
-        </span>
+          )
+        })}
       </div>
 
       <div className="mt-l-block grid gap-l-gutter-sm md:grid-cols-4 md:gap-l-gutter">
@@ -141,17 +193,46 @@ export function Pricing() {
           return (
             <div
               key={plan.name}
-              className="flex min-w-0 flex-col rounded-landing border border-border-default bg-raised p-6"
+              className={cn(
+                "relative flex min-w-0 flex-col rounded-landing border p-6",
+                // One step of border and one of surface, not a colour of its
+                // own: the row still reads as four cards, with one of them
+                // nearer the reader.
+                plan.featured
+                  ? "border-border-strong bg-panel"
+                  : "border-border-default bg-raised"
+              )}
             >
-              <h3 className="text-l-h3 font-medium text-fg-strong">{plan.name}</h3>
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="text-l-h2-sm font-medium text-fg-strong md:text-l-h2">
+                  {plan.name}
+                </h3>
+                {plan.featured ? (
+                  <span className="rounded-full border border-border-strong px-2.5 py-0.5 font-mono text-l-code-sm text-fg">
+                    popular
+                  </span>
+                ) : null}
+              </div>
 
-              <div className="mt-l-stack">
-                <span className="text-l-stat-sm font-medium tabular text-fg-strong md:text-l-stat">
-                  {usd(shown)}
-                </span>
-                <span className="text-l-caption text-fg-muted">
-                  {plan.perSeat ? " /mo per member" : " /mo"}
-                </span>
+              {/* The clip is what makes it a flip and not a fade: the number
+                  is replaced, not crossfaded, so the one arriving has to come
+                  from behind an edge. The price and its unit move as one line —
+                  a clipped box around the digits alone would take its baseline
+                  from its own bottom edge and drop `/mo` off the line. */}
+              <div className="mt-l-stack overflow-hidden">
+                <div
+                  // Remount on every change: a keyframe replays when the node
+                  // is new, and this one is keyed by the number it shows.
+                  key={shown}
+                  className={cn(touched && "animate-price-flip")}
+                >
+                  <span className="text-l-stat-sm font-medium tabular text-fg-strong md:text-l-stat">
+                    {usd(shown)}
+                  </span>
+                  <span className="text-l-caption text-fg-muted">
+                    {plan.perSeat ? " /mo per member" : " /mo"}
+                  </span>
+                </div>
               </div>
 
               {/* Rendered even when empty — a blank line here keeps the four
@@ -165,20 +246,40 @@ export function Pricing() {
 
               <p className="mt-l-stack text-l-body text-fg-muted">{plan.blurb}</p>
 
+              {/* Held even on Free, for the reason the billing line above is:
+                  a blank line keeps the four feature lists on one baseline. */}
+              <p className="mt-l-stack text-l-body text-fg">
+                {plan.inherits ? `Everything in ${plan.inherits}, plus:` : " "}
+              </p>
+
+              {/* The marker is a `+` in its own column rather than a
+                  `list-style`: a disc cannot be replaced with a glyph that
+                  keeps the wrapped line hanging under the text and not under
+                  the marker. */}
               <ul className="mt-l-stack grid gap-2 text-l-body text-fg-muted">
                 {plan.features.map((feature) => (
-                  <li key={feature}>{feature}</li>
+                  <li key={feature} className="grid grid-cols-[0.75rem_1fr] gap-2">
+                    <span aria-hidden className="text-fg-muted">
+                      +
+                    </span>
+                    {feature}
+                  </li>
                 ))}
               </ul>
 
-              {/* ponytail: dead control — the product has no billing at all, so
-                  there is no checkout to point at. Give it an href when there
-                  is one. */}
+              {/* ponytail: the control is live to the hand and inert to the
+                  server — the product has no billing at all, so there is no
+                  checkout to point at yet. Swap the `button` for an `a` when
+                  there is one. */}
               <div className="mt-auto pt-l-stack-lg">
                 <button
                   type="button"
-                  disabled
-                  className="inline-flex h-9 w-full items-center justify-center rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas disabled:cursor-not-allowed disabled:opacity-40"
+                  className={cn(
+                    "inline-flex h-9 w-full cursor-pointer items-center justify-center rounded-full px-4 text-l-caption font-semibold transition-[background-color,scale] duration-[var(--duration-base)] ease-out active:scale-[0.99] active:duration-[80ms]",
+                    plan.featured
+                      ? "bg-fg-strong text-canvas hover:bg-white hover:duration-[var(--duration-fast)]"
+                      : "border border-border-strong text-fg-strong hover:bg-raised hover:duration-[var(--duration-fast)]"
+                  )}
                 >
                   {plan.cta}
                 </button>

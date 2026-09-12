@@ -64,8 +64,10 @@ export default function PricingPage() {
 
       {/* `still` for the same reason 01 takes it: this is the first screen, so
           it is drawn in its end state on the first frame. */}
-      <Section id="pricing-top" surface="base" padding={120} width="narrow" still>
-        <Claim>Pay for the pull requests that had something to say.</Claim>
+      <Section id="pricing-top" surface="base" padding={72} width="narrow" still>
+        <Claim scale="pinnacle" className="mb-l-stack-lg md:mb-l-stack-lg">
+          Pay for the pull requests that had something to say.
+        </Claim>
         <p className="max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
           Stage 0 runs on your machine on every plan, and silence costs nothing
           on all of them. What a plan buys is how many repositories are watched
@@ -78,9 +80,12 @@ export default function PricingPage() {
       </Section>
 
       <Section id="faq" surface="base" padding={96} width="narrow">
-        <Claim scale="minor">The questions that come before the card.</Claim>
+        {/* Centred as one column: the claim and the rows share the prose
+            width, and the pair is centred in the narrow container rather than
+            parked against its left edge. */}
+        <div className="mx-auto max-w-l-prose">
+          <Claim scale="major">The questions that come before the card.</Claim>
 
-        <div className="max-w-l-prose">
           {FAQ.map(({ q, a }) => (
             <details
               key={q}
