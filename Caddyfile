@@ -14,6 +14,20 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 	}
+
+	# Вебхуки GitHub App идут на бэкенд напрямую, мимо фронта: rewrites в
+	# frontend/next.config.ts покрывают только /api, /auth и /healthz, поэтому
+	# через фронт этот путь отдавал 404. Заводить для него ещё один rewrite не
+	# стоит: подпись доставки проверяется по сырому телу запроса
+	# (backend/server/src/routes/webhooks.ts), а лишний хоп рискует его изменить.
+	handle /webhooks/* {
+		reverse_proxy backend:3000
+	}
+
+	# Всё остальное — фронту, он сам проксирует /api, /auth и /healthz.
+	handle {
+		reverse_proxy frontend:3001
+	}
 }
 
 # Домена пока нет, поэтому сайт слушает по IP.
@@ -23,7 +37,6 @@
 #
 #     isy.play2go.cloud {
 #         import common
-#         reverse_proxy frontend:3001
 #     }
 #
 # Caddy сам получит сертификат Let's Encrypt и включит редирект с :80.
@@ -32,7 +45,6 @@
 
 :80 {
 	import common
-	reverse_proxy frontend:3001
 }
 
 https://203.0.113.10 {
@@ -40,5 +52,4 @@ https://203.0.113.10 {
 	# сертификат не на что, и рукопожатие падает с internal error.
 	tls internal
 	import common
-	reverse_proxy frontend:3001
 }
