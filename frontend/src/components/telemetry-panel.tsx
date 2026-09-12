@@ -1,26 +1,26 @@
-import { count, durationMs, usd } from "@/lib/format"
+import { count, durationMs } from "@/lib/format"
 import type { SpendData } from "@/lib/isy"
 
-export interface SpendPanelProps {
+export interface TelemetryPanelProps {
   spend: SpendData
 }
 
 /**
- * What the cascade has spent — the one block on the account screen that is a
- * window rather than a lifetime, so the window is printed next to the heading
- * instead of being left to the reader's assumption.
+ * The technical log: what the cascade did, in the units it measures itself in.
+ * Money is not here — it belongs next to the plan, where the reader is already
+ * asking what they owe — and the window is printed beside the heading rather
+ * than left to assumption, because it is the one block that is not the cycle.
  *
  * `reused` and `paid` are two different savings: the first is a run an
  * unchanged stage 0 digest answered for free, the second is what was left to
  * pay for. They do not add up to `runs`, and are not meant to — a pull request
  * with no candidates closes at no cost either.
  */
-export function SpendPanel({ spend }: SpendPanelProps) {
+export function TelemetryPanel({ spend }: TelemetryPanelProps) {
   const rows: [string, string][] = [
     ["Runs", count(spend.runs)],
     ["Reused verdicts", count(spend.reused)],
     ["Model runs", count(spend.paid)],
-    ["Cost", usd(spend.costUsd, 4)],
     ["Tokens in", count(spend.tokensIn)],
     ["Tokens out", count(spend.tokensOut)],
     [
@@ -30,18 +30,16 @@ export function SpendPanel({ spend }: SpendPanelProps) {
   ]
 
   return (
-    <section className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <header className="flex items-baseline gap-1.5">
-        <h2 className="eyebrow text-fg-muted">Spend</h2>
+        <h2 className="eyebrow text-fg-muted">Telemetry</h2>
         <span aria-hidden className="eyebrow text-fg-faint">
           ·
         </span>
-        <span className="text-meta text-fg-muted">
-          last {spend.weeks} weeks
-        </span>
+        <span className="text-meta text-fg-muted">last {spend.weeks} weeks</span>
       </header>
 
-      <dl className="flex flex-col rounded-md border border-border-default bg-panel px-4 py-2">
+      <dl className="flex flex-col">
         {rows.map(([label, value]) => (
           <div
             key={label}
@@ -53,6 +51,6 @@ export function SpendPanel({ spend }: SpendPanelProps) {
           </div>
         ))}
       </dl>
-    </section>
+    </div>
   )
 }

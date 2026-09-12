@@ -15,7 +15,7 @@ const database = await prisma.$queryRaw`select 1`.then(
 const REPO = "acme/account-db-test";
 const OTHER = "acme/account-db-test-other";
 
-test("lifetime counters see every run of the scope and count each finding once", {
+test("counters see every run of the scope and count each finding once", {
   skip: !database,
 }, async (t) => {
   const signals = (count: number) =>
@@ -64,6 +64,17 @@ test("lifetime counters see every run of the scope and count each finding once",
   // The scope is the whole filter: a repository the caller did not ask for
   // contributes neither a pull request nor a finding.
   assert.deepEqual(await prCounts([REPO, OTHER]), { prs: 3, findings: 11 });
+  // `since` is what makes this the cycle counter: the pull request whose only
+  // runs are older drops out entirely, and the one that was pushed again inside
+  // the window keeps the findings of its newest run.
+  assert.deepEqual(await prCounts([REPO], new Date("2026-09-11T00:00:00Z")), {
+    prs: 2,
+    findings: 7,
+  });
+  assert.deepEqual(await prCounts([REPO], new Date("2026-09-11T10:30:00Z")), {
+    prs: 1,
+    findings: 5,
+  });
 });
 
 test("an account with no repositories answers zeroes without a query", {

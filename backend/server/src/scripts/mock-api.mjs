@@ -12,6 +12,21 @@ import { readFileSync } from "node:fs";
 import { parseLines } from "isy/parser";
 import { buildReportView } from "../../dist/report-view.js";
 import {
+  ALLOWANCE,
+  SPEND_WEEKS,
+  avatarUrl,
+  countFindings,
+  cycleWindow,
+  daysLeft,
+  parseTier,
+  remaining,
+  spendSince,
+  // Both modules export a `spendSummary`: the account one takes the window it
+  // is summarising, history's is the log's own.
+  spendSummary as accountSpend,
+  windowDaysFor,
+} from "../../dist/account.js";
+import {
   CATEGORIES,
   DEFAULT_CONFIG,
   narrow,
@@ -603,6 +618,10 @@ function injectAssistantMessage(parsed, config) {
   parsed.blocks.splice(after + 1, 0, block);
 }
 
+/** Rough Pro-tier pricing, so the spend panel shows an order of magnitude rather than a round zero. */
+const cost = (tokensIn, tokensOut) =>
+  Number(((tokensIn * 1.25 + tokensOut * 10) / 1_000_000).toFixed(4));
+
 const analyses = SCENARIOS.map((scenario) => {
   const analysisId = scenario.id ?? scenario.fixture;
 
@@ -657,6 +676,13 @@ const analyses = SCENARIOS.map((scenario) => {
       outcome: scenario.outcome ?? (signals.length ? "published" : "silent"),
       signals,
       createdAt: ago(scenario.days),
+      // The cost columns. A transcript is almost all of the prompt, so the
+      // fixture's own token count stands in for stage 2's input; the output is
+      // the notes it wrote. Four decimals because that is what the column holds.
+      tokensIn: scenario.tokens,
+      tokensOut: 400 + signals.length * 600,
+      costUsd: cost(scenario.tokens, 400 + signals.length * 600),
+      durationMs: 8_000 + signals.length * 3_000,
     },
     sessions: parsedSessions.map((s) => ({
       id: s.id,
@@ -889,6 +915,84 @@ const scopedRows = (query) => {
 // Unscoped, for the repository counters and the startup line.
 const activeSplit = splitBy(activePrs(rows, sessions, QUEUED, states), viewOfPr);
 
+/**
+ * The plan, one knob: `MOCK_TIER=pro node ...` to see the paid screen. It is a
+ * server fact in production (`User.plan`), so it is one here too — the rail,
+ * the account screen and the hot spots window all read it, and a free account
+ * that could still ask for a month of hot spots would be a mock of nothing.
+ */
+const TIER = parseTier(process.env.MOCK_TIER);
+
+const SIGNED_UP = ago(212);
+const RENEWS_AT = ago(-19);
+
+/**
+ * Prepaid dollars. Invented, like every other row here: the real column is a
+ * shop window nothing writes, and a screen that only ever renders `—` is a
+ * screen nobody can look at.
+ */
+const CREDITS_USD = TIER === "pro" ? 42.5 : 4.2;
+
+/**
+ * The account screen. The counters are the current cycle — the month the rows
+ * fall in, through the same `cycleWindow` the route uses — and findings go
+ * through `countFindings`, which keeps the newest run per pull request: the
+ * same signal lives in every run after the one that found it, so summing rows
+ * would multiply the number by the pushes.
+ */
+function account() {
+  const now = new Date(NOW);
+  const since = spendSince(now);
+  const cycle = cycleWindow(now);
+  const thisCycle = rows.filter((row) => row.createdAt >= cycle.start);
+  const prsUsed = new Set(
+    thisCycle.map((row) => prKey(row.repoFullName, row.prNumber)),
+  ).size;
+  const limit = ALLOWANCE[TIER].prs;
+
+  // Pushes that left the stage 0 digest alone: answered from cache, no model
+  // call. The fixtures carry one run per pull request, so the cheap majority of
+  // a real table is added here — without it both savings lines read zero.
+  const reused = rows.flatMap((row) =>
+    Array.from({ length: row.prNumber % 4 }, () => ({
+      outcome: "reused",
+      costUsd: 0,
+      tokensIn: 0,
+      tokensOut: 0,
+      durationMs: 1_100,
+    })),
+  );
+
+  return {
+    profile: {
+      login: "mock-user",
+      githubId: 1,
+      avatarUrl: avatarUrl(1),
+      since: SIGNED_UP.toISOString(),
+    },
+    plan: {
+      tier: TIER,
+      creditsUsd: CREDITS_USD,
+      renewsAt: RENEWS_AT.toISOString(),
+      daysLeft: daysLeft(RENEWS_AT, now),
+    },
+    cycle: {
+      start: cycle.start.toISOString(),
+      resetsAt: cycle.end.toISOString(),
+      resetsInDays: daysLeft(cycle.end, now),
+      prs: { used: prsUsed, limit, left: remaining(limit, prsUsed) },
+      findings: countFindings(thisCycle),
+      sessions: sessions.size,
+    },
+    repos: repos.length,
+    agents: agentsSeen([...sessions.values()]),
+    spend: accountSpend(
+      [...rows.filter((row) => row.createdAt >= since), ...reused],
+      SPEND_WEEKS,
+    ),
+  };
+}
+
 /** The counter beside a repository counts the default tab, like the real route. */
 const routes = {
   "/api/v1/repos": { repos: repoList(repos, activeSplit.work) },
@@ -897,8 +1001,11 @@ const routes = {
     lastSyncAt: ago(0.05).toISOString(),
     connectedRepos: repos.length,
     agentsSeen: agentsSeen(sessionLog),
+    tier: TIER,
   },
   "/api/v1/me": { id: "mock", login: "mock-user", name: "Mock User" },
+  // Nothing to revoke without a session table; the button only needs the 200.
+  "/auth/logout": { ok: true },
 };
 
 /** One repository has a config, the rest run on defaults — both states are worth seeing. */
@@ -982,7 +1089,9 @@ function prsFor(query) {
 }
 
 function hotspotsFor(query) {
-  const days = parseWindowDays(query.get("window") ?? undefined);
+  // The lock in the period switcher is a drawing; `?window=1m` by hand walks
+  // past it, so the mock clamps where the real route does.
+  const days = windowDaysFor(TIER, parseWindowDays(query.get("window") ?? undefined));
   const since = new Date(Date.now() - days * DAY);
   const filtered = rows.filter((r) => r.createdAt >= since);
   return hotSpots(filtered);
@@ -1092,6 +1201,7 @@ createServer(async (request, response) => {
     (path === "/api/v1/hotspots" && hotspotsFor(query)) ||
     (path === "/api/v1/history/runs" && historyRunsFor(query)) ||
     (path === "/api/v1/history/summary" && historySummaryFor(query)) ||
+    (path === "/api/v1/account" && account()) ||
     routes[path];
   response.writeHead(body ? 200 : 404, { "content-type": "application/json" });
   response.end(JSON.stringify(body ?? { error: "not found" }));

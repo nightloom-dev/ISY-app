@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ALLOWANCE,
   avatarUrl,
   countFindings,
+  cycleWindow,
   daysLeft,
   numericCost,
   parseTier,
+  remaining,
   spendSince,
   spendSummary,
   windowDaysFor,
@@ -168,4 +171,30 @@ test("an unknown plan reads as free", () => {
 
 test("the avatar is addressed by id, so a rename does not break it", () => {
   assert.equal(avatarUrl(583231), "https://avatars.githubusercontent.com/u/583231?v=4");
+});
+
+test("the cycle is the calendar month the moment falls in, in UTC", () => {
+  const cycle = cycleWindow(NOW);
+  assert.equal(cycle.start.toISOString(), "2026-09-01T00:00:00.000Z");
+  assert.equal(cycle.end.toISOString(), "2026-10-01T00:00:00.000Z");
+});
+
+test("December rolls into the next year rather than into month 12", () => {
+  const cycle = cycleWindow(new Date("2026-12-31T23:59:59.999Z"));
+  assert.equal(cycle.start.toISOString(), "2026-12-01T00:00:00.000Z");
+  assert.equal(cycle.end.toISOString(), "2027-01-01T00:00:00.000Z");
+});
+
+test("the first instant of a month belongs to that month, not the one before", () => {
+  const cycle = cycleWindow(new Date("2026-09-01T00:00:00.000Z"));
+  assert.equal(cycle.start.toISOString(), "2026-09-01T00:00:00.000Z");
+  // `daysLeft` counts part of a day as a day, so a whole September is 30.
+  assert.equal(daysLeft(cycle.end, new Date("2026-09-01T00:00:00.000Z")), 30);
+});
+
+test("an overrun allowance has nothing left, never a negative remainder", () => {
+  assert.equal(remaining(ALLOWANCE.free.prs, 0), ALLOWANCE.free.prs);
+  assert.equal(remaining(25, 24), 1);
+  assert.equal(remaining(25, 25), 0);
+  assert.equal(remaining(25, 90), 0);
 });

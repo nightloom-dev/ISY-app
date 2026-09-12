@@ -1,11 +1,14 @@
 import type { FastifyInstance } from "fastify";
 import {
+  ALLOWANCE,
   SPEND_WEEKS,
   avatarUrl,
   countFindings,
+  cycleWindow,
   daysLeft,
   numericCost,
   parseTier,
+  remaining,
   spendSince,
   spendSummary,
 } from "../account.js";
@@ -19,10 +22,11 @@ import { prisma } from "../db.js";
  * is the only link between a person and a repository, so a pull request nobody
  * on this account uploaded a session for is not counted here either.
  *
- * The counters say "since you signed up", so they are asked of SQL rather than
- * computed over the recent rows the dashboard scans (`HISTORY_SCAN`): a lifetime
- * number quietly capped at the last 500 analyses would be a lie with a decimal
- * point. The spend is the one window on the screen, and it is labelled.
+ * Two questions, two scopes, and the screen says which is which. "What is left
+ * this month" is the cycle (`cycleWindow`) — the only number that can answer
+ * whether the next push will still be analysed. "What has this cost" is the
+ * spend window, twelve weeks, labelled. Lifetime totals were neither: they grow
+ * forever and decide nothing.
  */
 
 /** Runs whose only job here is to be counted: nothing but the signal array is read. */
@@ -34,8 +38,8 @@ const RUN_FIELDS = {
 } as const;
 
 /**
- * Pull requests this account has had analysed, and the findings standing on
- * them right now.
+ * Pull requests analysed in the window, and the findings standing on them right
+ * now. `since` left out means the whole table.
  *
  * Two queries, because a finding is a row inside `Analysis.signals` and SQL is
  * only asked which run is the newest per pull request. Everything older is left
@@ -47,12 +51,19 @@ const RUN_FIELDS = {
  * would do it without leaving the database — worth writing when an account's
  * pull requests outgrow a single page of rows.
  */
-export async function prCounts(repos: string[]): Promise<{ prs: number; findings: number }> {
+export async function prCounts(
+  repos: string[],
+  since?: Date,
+): Promise<{ prs: number; findings: number }> {
   if (repos.length === 0) return { prs: 0, findings: 0 };
 
   // An errored run computed nothing, so it never stands for a pull request —
   // the same exclusion `dashboard.ts:latestPerPr` makes.
-  const where = { repoFullName: { in: repos }, outcome: { not: "error" } };
+  const where = {
+    repoFullName: { in: repos },
+    outcome: { not: "error" },
+    ...(since ? { createdAt: { gte: since } } : {}),
+  };
   const groups = await prisma.analysis.groupBy({
     by: ["repoFullName", "prNumber"],
     where,
@@ -78,6 +89,7 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
   app.get("/api/v1/account", { onRequest: authenticate }, async (request) => {
     const userId = request.auth!.userId;
     const now = new Date();
+    const cycle = cycleWindow(now);
 
     const [user, repos] = await Promise.all([
       prisma.user.findUnique({
@@ -86,10 +98,11 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
       }),
       userRepos(userId),
     ]);
+    const tier = parseTier(user?.plan);
 
     const [counts, sessions, agents, spendRows] = await Promise.all([
-      prCounts(repos),
-      prisma.session.count({ where: { userId } }),
+      prCounts(repos, cycle.start),
+      prisma.session.count({ where: { userId, createdAt: { gte: cycle.start } } }),
       prisma.session.findMany({
         where: { userId },
         distinct: ["agent"],
@@ -119,19 +132,29 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
         since: user?.createdAt.toISOString() ?? null,
       },
       plan: {
-        tier: parseTier(user?.plan),
-        // Decimal stops here: `JSON.stringify` renders it as an object.
-        balanceUsd: user?.balanceUsd == null ? null : numericCost(user.balanceUsd),
+        tier,
+        // Decimal stops here: `JSON.stringify` renders it as an object. The
+        // screen calls it credits: prepaid dollars are the only thing a top-up
+        // could buy while the allowance below is the only thing they spend on.
+        creditsUsd: user?.balanceUsd == null ? null : numericCost(user.balanceUsd),
         renewsAt: user?.renewsAt?.toISOString() ?? null,
         daysLeft: daysLeft(user?.renewsAt ?? null, now),
       },
-      usage: {
-        repos: repos.length,
-        prs: counts.prs,
+      cycle: {
+        start: cycle.start.toISOString(),
+        /** The month boundary, not the plan's renewal — see `cycleWindow`. */
+        resetsAt: cycle.end.toISOString(),
+        resetsInDays: daysLeft(cycle.end, now),
+        prs: {
+          used: counts.prs,
+          limit: ALLOWANCE[tier].prs,
+          left: remaining(ALLOWANCE[tier].prs, counts.prs),
+        },
         findings: counts.findings,
         sessions,
-        agents: agentsSeen(agents),
       },
+      repos: repos.length,
+      agents: agentsSeen(agents),
       spend: spendSummary(spendRows, SPEND_WEEKS),
     };
   });

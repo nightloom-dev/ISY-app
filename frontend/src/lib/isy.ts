@@ -487,9 +487,16 @@ export interface HotSpotPeriodOption {
   proOnly?: boolean
 }
 
+/**
+ * Which periods each plan may ask for. The line between them is the server's
+ * `FREE_WINDOW_DAYS` (`backend/server/src/account.ts`), which clamps free to a
+ * day — so everything up to a day is unlocked here and everything past it is
+ * not. A lock drawn stricter than the gate is its own kind of lie: it would
+ * hide a period `?window=1d` hands over anyway.
+ */
 export const HOT_SPOT_PERIODS: readonly HotSpotPeriodOption[] = [
   { id: "6h", label: "6 hours", proOnly: false },
-  { id: "1d", label: "1 day", proOnly: true },
+  { id: "1d", label: "1 day", proOnly: false },
   { id: "2w", label: "2 weeks", proOnly: true },
   { id: "1m", label: "1 month", proOnly: true },
 ] as const
@@ -510,9 +517,10 @@ export type SystemStatusData = {
 }
 
 /**
- * The account screen. Every number here is an aggregate the server computed:
- * `usage` counts the whole life of the account, `spend` covers `spend.weeks`
- * and the panel says so.
+ * The account screen. Every number here is an aggregate the server computed,
+ * and the two scopes are kept apart on purpose: `cycle` is the current month —
+ * the only scope that can say whether the next push is still covered — while
+ * `spend` covers `spend.weeks` and the panel says so.
  */
 export type AccountData = {
   profile: {
@@ -525,19 +533,30 @@ export type AccountData = {
   }
   plan: {
     tier: UserTier
-    /** Null until a payment provider exists — shown as `—`, never as `$0.00`. */
-    balanceUsd: number | null
+    /** Prepaid dollars, shown as credits. Null until a payment provider exists. */
+    creditsUsd: number | null
     renewsAt: string | null
     /** Counted on the server: a browser in another zone would round differently. */
     daysLeft: number | null
   }
-  usage: {
-    repos: number
-    prs: number
+  /**
+   * The current cycle — a UTC calendar month until a provider writes renewal
+   * dates (`account.ts:cycleWindow`). Lifetime counters used to stand here and
+   * answered nothing: they only grow.
+   */
+  cycle: {
+    start: string
+    resetsAt: string
+    /** Null never happens in practice; the month boundary is always ahead of now. */
+    resetsInDays: number | null
+    /** What the plan allows this cycle, and what is left of it. */
+    prs: { used: number; limit: number; left: number }
     findings: number
     sessions: number
-    agents: AgentKind[]
   }
+  /** Repositories that have ever uploaded a session — a state, not a tally. */
+  repos: number
+  agents: AgentKind[]
   spend: SpendData
 }
 

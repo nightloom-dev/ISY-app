@@ -175,3 +175,49 @@ export const FREE_WINDOW_DAYS = 1;
 export function windowDaysFor(tier: Tier, days: number): number {
   return tier === "free" ? Math.min(days, FREE_WINDOW_DAYS) : days;
 }
+
+/**
+ * What one cycle of a plan includes.
+ *
+ * Constants rather than a `Plan` table: nothing bills against these yet, and a
+ * table would be a migration every time an unsettled price list changes its
+ * mind. The screen reads them as "what is left", which is the only question an
+ * account page answers that a dashboard cannot.
+ *
+ * ponytail: placeholder numbers with no provider behind them. The ceiling is
+ * the first charge — the real allowance arrives with the provider, in the same
+ * move that takes `balanceUsd` and `renewsAt` into a `Billing` table.
+ */
+export interface Allowance {
+  /** Pull requests analysed per cycle. */
+  prs: number;
+}
+
+export const ALLOWANCE: Record<Tier, Allowance> = {
+  free: { prs: 25 },
+  pro: { prs: 500 },
+};
+
+/**
+ * The cycle every counter on the account screen is measured against: the
+ * calendar month, in UTC for the same reason `daysLeft` is computed here — a
+ * month boundary read in two zones is two different months.
+ *
+ * `renewsAt` deliberately does not move this boundary. Nothing writes that
+ * column (`schema.prisma`), so a cycle anchored to it would be anchored to
+ * nothing; when a provider starts writing it, this is the single function that
+ * has to learn about it.
+ */
+export function cycleWindow(now: Date): { start: Date; end: Date } {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  return {
+    start: new Date(Date.UTC(year, month, 1)),
+    end: new Date(Date.UTC(year, month + 1, 1)),
+  };
+}
+
+/** What is left of an allowance. Never negative: an overrun reads as zero left, not as a debt. */
+export function remaining(limit: number, used: number): number {
+  return Math.max(0, limit - used);
+}
