@@ -86,7 +86,7 @@
 | Понижение severity | `downgrade` | `survivedToDiff === false` и категория не в `SURVIVAL_EXEMPT` (`abandoned_approach`, `known_gap`, `destructive_command`, `user_correction_ignored`) — источник: `backend/server/src/gate.ts:23-30`, `backend/server/src/gate.ts:47-50` |
 | Дедупликация сигналов | `dedupeKey` | ключ = категория + первый файл + нормализованный префикс заголовка в 40 символов — источник: `backend/server/src/gate.ts:57-60` |
 | Повторять ли упавшую джобу | `isFinalAttempt` | постоянная ошибка провайдера (статусы 400, 401, 402, 403, 404, 422) либо исчерпанная таблица бэкоффа — источник: `backend/server/src/queue.ts:57-59`, `backend/server/src/llm.ts:139` |
-| Формат ответа модели | `deepseekProvider` | пробует `json_schema`, при 400 с упоминанием `response_format` спускается к `json_object`, затем к `none`; выбранный режим запоминается на процесс — источник: `backend/server/src/llm.ts:125-126`, `backend/server/src/llm.ts:244-264` |
+| Формат ответа модели | `gatewayProvider` | пробует `json_schema`, при 400 с упоминанием `response_format` спускается к `json_object`, затем к `none`; выбранный режим запоминается на процесс — источник: `backend/server/src/llm.ts:129-130`, `backend/server/src/llm.ts:260-280` |
 
 ### Что получается на выходе
 
@@ -239,7 +239,8 @@
 - Поиск call sites упал: ошибка проглатывается, стадия 2 идёт без блока `context` — источник: `backend/server/src/cascade.ts:340-348`, `backend/server/src/context.ts:231-235`
 - Ответ модели не JSON → `the model did not return JSON: <первые 200 символов>`; пустой ответ → `the model returned an empty completion` — источник: `backend/server/src/llm.ts:82-91`
 - Ответ не проходит схему → `triage response does not match the schema: …` / `deep response does not match the schema: …`, джоба повторяется — источник: `backend/server/src/stage1.ts:218-223`, `backend/server/src/stage2.ts:837-844`
-- `DEEPSEEK_API_KEY` не задан → `DEEPSEEK_API_KEY is not set`; `ISY_LLM_URL` не задан → `ISY_LLM_URL is not set` — источник: `backend/server/src/llm.ts:215-219`
+- Ключ шлюза не задан ни в `ISY_LLM_KEY`, ни в старом `DEEPSEEK_API_KEY` → `ISY_LLM_KEY is not set`; `ISY_LLM_URL` не задан → `ISY_LLM_URL is not set` — источник: `backend/server/src/llm.ts:218-234`
+- `ISY_MODEL_TRIAGE` / `ISY_MODEL_DEEP` не заданы → `ISY_MODEL_TRIAGE is not set` / `ISY_MODEL_DEEP is not set` — источник: `backend/server/src/stage1.ts:231-234`, `backend/server/src/stage2.ts:851-855`
 - `GITHUB_WEBHOOK_SECRET` не задан → исключение `GITHUB_WEBHOOK_SECRET is not set` на запросе — источник: `backend/server/src/routes/webhooks.ts:30`
 - `GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY` не заданы → `… is not set` — источник: `backend/server/src/github.ts:20-33`
 - Комментарий удалён человеком (404/410): отчёт пересоздаётся, «пустой» комментарий — нет, строка `PrComment` удаляется — источник: `backend/server/src/publish.ts:7-13`, `backend/server/src/publish.ts:119-126`, `backend/server/src/publish.ts:155-161`
@@ -413,8 +414,8 @@
 - **`queue` — два разных модуля.** `backend/client/src/queue.ts` — ретраи выгрузки на диске разработчика; `backend/server/src/queue.ts` — воркер по таблице `Job` — источник: `AGENTS.md` §5, оба файла
 - **`agent` — два значения.** Наблюдаемый CLI и субагент внутри сессии (`isSidechain`) — источник: `AGENTS.md` §5, `backend/client/src/types.ts:17`
 - **`Session.claudeSessionId`** — имя колонки историческое, хранит id сессии любого из трёх CLI — источник: `backend/server/prisma/schema.prisma:36`
-- **`DEEPSEEK_API_KEY`** — имя историческое, ключ шлюза (сейчас OpenRouter) — источник: `README.md:292`, `backend/server/src/llm.ts:215`
-- **Дефолты моделей в коде — `deepseek-v4-flash` / `deepseek-v4-pro`**, а в `.env.example` подставлено `z-ai/glm-5.3` для обеих стадий — источник: `backend/server/src/stage1.ts:226`, `backend/server/src/stage2.ts:847`, `backend/server/.env.example:8-9`
+- **Ключ шлюза — `ISY_LLM_KEY`** (сейчас OpenRouter); историческое имя `DEEPSEEK_API_KEY` читается как фолбэк и подлежит удалению — источник: `README.md:317`, `backend/server/src/llm.ts:218-226`
+- **Имени вендора модели в коде нет**: дефолтов у `ISY_MODEL_TRIAGE` / `ISY_MODEL_DEEP` не существует, id приходит только из окружения, а `.env.example` называет `meta/muse-spark-1.3` для обеих стадий — источник: `backend/server/src/stage1.ts:231-234`, `backend/server/src/stage2.ts:851-855`, `backend/server/.env.example:12-13`
 - **Ссылки `§N` в комментариях кода указывают на `TZ.md`**, которого в репозитории нет (см. GAPS) — источник: `AGENTS.md` §3, `README.md:24`
 
 ### Прочие термины из кода
@@ -500,8 +501,8 @@
 - Зависимости сервера: `fastify` 5, `@octokit/rest` 22, `@octokit/app` 16, `ajv` 8, `diff` 8, `yaml` 2, `pg` 8, `dotenv` 17 — источник: `backend/server/package.json`
 - Клиент — без рантайм-зависимостей вовсе (только devDependencies) — источник: `backend/client/package.json`
 - Фронтенд: Next.js 16 (App Router), Tailwind v4, shadcn/ui — источник: `README.md:123`
-- Обязательные переменные окружения: `DATABASE_URL`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `DEEPSEEK_API_KEY`, `ISY_LLM_URL`, `ISY_MODEL_TRIAGE`, `ISY_MODEL_DEEP` — источник: `backend/server/.env.example:1-11`
-- У `ISY_LLM_URL` **нет дефолта намеренно**: неверный-но-правдоподобный дефолт превратил бы ошибку конфигурации в «модель не поддерживается» — источник: `backend/server/src/llm.ts:41-46`
+- Обязательные переменные окружения: `DATABASE_URL`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `ISY_LLM_KEY`, `ISY_LLM_URL`, `ISY_MODEL_TRIAGE`, `ISY_MODEL_DEEP` — источник: `backend/server/.env.example:1-15`
+- У `ISY_LLM_URL` и у обоих `ISY_MODEL_*` **нет дефолта намеренно**: неверный-но-правдоподобный дефолт превратил бы ошибку конфигурации в «модель не поддерживается» — источник: `backend/server/src/llm.ts:41-46`, `backend/server/src/stage1.ts:225-230`
 - `GITHUB_APP_PRIVATE_KEY` — многострочный PEM; хранится в base64 и декодируется при чтении, потому что дашборды PaaS ломают переводы строк — источник: `README.md:279-280`, `backend/server/src/github.ts:16-24`
 - Права GitHub App, которыми пользуется код: чтение коммитов и файлов PR, чтение содержимого репозитория (`.isy.yml`), создание и правка комментариев issue, code search — источник: `backend/server/src/github.ts:47-82`, `backend/server/src/github.ts:157-189`, `backend/server/src/publish.ts:81-129`, `backend/server/src/github.ts:221-231`
 - Healthcheck: `GET /healthz` → `{"ok":true}` — источник: `backend/server/src/index.ts:50`

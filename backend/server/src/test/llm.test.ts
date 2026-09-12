@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   costUsd,
-  deepseekProvider,
+  gatewayProvider,
   isPermanentLlmFailure,
   loggingProvider,
   parseCompletion,
@@ -31,7 +31,7 @@ function completion(content: string): Parameters<typeof parseCompletion>[0] {
 test("parseCompletion reads the JSON body and the usage", () => {
   const result = parseCompletion(
     completion('{"worth_deep_analysis":false}'),
-    "deepseek-v4-flash",
+    "meta/muse-spark-1.3-contributor",
   );
 
   assert.deepEqual(result.json, { worth_deep_analysis: false });
@@ -44,12 +44,12 @@ test("parseCompletion keeps the reasoning the gateway returned", () => {
   const body = completion('{"ok":true}');
   const withReasoning = parseCompletion(
     { choices: [{ message: { ...body.choices![0]!.message, reasoning: "weighed rule 6" } }], usage: body.usage },
-    "deepseek-v4-flash",
+    "meta/muse-spark-1.3-contributor",
   );
 
   assert.equal(withReasoning.reasoning, "weighed rule 6");
   // A gateway that does not send one leaves the field off entirely.
-  assert.equal(parseCompletion(body, "deepseek-v4-flash").reasoning, undefined);
+  assert.equal(parseCompletion(body, "meta/muse-spark-1.3-contributor").reasoning, undefined);
 });
 
 test("parseCompletion prefers the cost the gateway billed", () => {
@@ -67,7 +67,7 @@ test("parseCompletion prefers the cost the gateway billed", () => {
 test("parseCompletion unwraps a fenced block", () => {
   const result = parseCompletion(
     completion('```json\n{"ok":true}\n```'),
-    "deepseek-v4-flash",
+    "meta/muse-spark-1.3-contributor",
   );
 
   assert.deepEqual(result.json, { ok: true });
@@ -75,19 +75,19 @@ test("parseCompletion unwraps a fenced block", () => {
 
 test("parseCompletion rejects an empty or non-JSON completion", () => {
   assert.throws(
-    () => parseCompletion(completion("   "), "deepseek-v4-flash"),
+    () => parseCompletion(completion("   "), "meta/muse-spark-1.3-contributor"),
     /empty completion/,
   );
   assert.throws(
-    () => parseCompletion(completion("sure thing!"), "deepseek-v4-flash"),
+    () => parseCompletion(completion("sure thing!"), "meta/muse-spark-1.3-contributor"),
     /not return JSON/,
   );
 });
 
 test("costUsd bills both directions and stays at zero for an unpriced model", () => {
   assert.equal(
-    costUsd("deepseek-v4-flash", 1_000_000, 1_000_000).toFixed(4),
-    "0.3500",
+    costUsd("meta/muse-spark-1.3-contributor", 1_000_000, 1_000_000).toFixed(4),
+    "0.3000",
   );
   assert.equal(costUsd("some-new-model", 1_000_000, 1_000_000), 0);
 });
@@ -101,13 +101,13 @@ test("the provider sends the schema and surfaces an error status", async () => {
     return new Response('{"error":"no balance"}', { status: 402 });
   }) as typeof fetch;
 
-  process.env.DEEPSEEK_API_KEY = "test-key";
+  process.env.ISY_LLM_KEY = "test-key";
   process.env.ISY_LLM_URL = "https://example.test/v1/chat/completions";
 
   try {
     await assert.rejects(
-      deepseekProvider().complete({
-        model: "deepseek-v4-flash",
+      gatewayProvider().complete({
+        model: "meta/muse-spark-1.3-contributor",
         system: "system",
         user: "user",
         responseSchema: { type: "object" },
@@ -123,7 +123,7 @@ test("the provider sends the schema and surfaces an error status", async () => {
   }
 
   assert.equal(sent?.url, "https://example.test/v1/chat/completions");
-  assert.equal(sent?.body.model, "deepseek-v4-flash");
+  assert.equal(sent?.body.model, "meta/muse-spark-1.3-contributor");
   assert.deepEqual(
     (sent?.body.response_format as { json_schema: { name: string } })
       .json_schema.name,
@@ -149,7 +149,7 @@ test("loggingProvider dumps the prompt and the answer, and passes the result thr
 
   try {
     const result = await loggingProvider(inner, logContext).complete({
-      model: "deepseek-v4-flash",
+      model: "meta/muse-spark-1.3-contributor",
       system: "system prompt",
       user: JSON.stringify({ sessions: [] }),
       responseSchema: { type: "object" },
@@ -189,7 +189,7 @@ test("loggingProvider dumps a failed call and rethrows it", async () => {
   try {
     await assert.rejects(
       loggingProvider(inner, logContext).complete({
-        model: "deepseek-v4-pro",
+        model: "meta/muse-spark-1.3",
         system: "system prompt",
         user: "not json",
         responseSchema: { type: "object" },
@@ -235,13 +235,13 @@ test("steps down to a weaker response_format when the gateway refuses the strong
     );
   }) as typeof fetch;
 
-  process.env.DEEPSEEK_API_KEY = "test-key";
+  process.env.ISY_LLM_KEY = "test-key";
   process.env.ISY_LLM_URL = "https://example.test/v1/chat/completions";
   delete process.env.ISY_LLM_RESPONSE_FORMAT;
 
   try {
-    const first = await deepseekProvider().complete({
-      model: "deepseek-v4-flash",
+    const first = await gatewayProvider().complete({
+      model: "meta/muse-spark-1.3-contributor",
       system: "system",
       user: "user",
       responseSchema: {
@@ -266,8 +266,8 @@ test("steps down to a weaker response_format when the gateway refuses the strong
     assert.match(messages[0]!.content, /"properties"/);
 
     // The answer is remembered: the next call does not pay for the discovery again.
-    await deepseekProvider().complete({
-      model: "deepseek-v4-flash",
+    await gatewayProvider().complete({
+      model: "meta/muse-spark-1.3-contributor",
       system: "system",
       user: "user",
       responseSchema: { type: "object" },
@@ -294,13 +294,13 @@ test("a failure that is not about the format is raised, not stepped down", async
     return new Response('{"error":"no balance"}', { status: 402 });
   }) as typeof fetch;
 
-  process.env.DEEPSEEK_API_KEY = "test-key";
+  process.env.ISY_LLM_KEY = "test-key";
   process.env.ISY_LLM_URL = "https://example.test/v1/chat/completions";
 
   try {
     await assert.rejects(
-      deepseekProvider().complete({
-        model: "deepseek-v4-flash",
+      gatewayProvider().complete({
+        model: "meta/muse-spark-1.3-contributor",
         system: "system",
         user: "user",
         responseSchema: { type: "object" },
@@ -325,13 +325,13 @@ test("a rejected request carries its status, and the refusal counts as permanent
   globalThis.fetch = (async () =>
     new Response('{"error":{"message":"18+ age confirmation"}}', { status: 403 })) as typeof fetch;
 
-  process.env.DEEPSEEK_API_KEY = "test-key";
+  process.env.ISY_LLM_KEY = "test-key";
   process.env.ISY_LLM_URL = "https://example.test/v1/chat/completions";
 
   let thrown: unknown;
   try {
-    await deepseekProvider().complete({
-      model: "deepseek-v4-pro",
+    await gatewayProvider().complete({
+      model: "meta/muse-spark-1.3",
       system: "system",
       user: "user",
       responseSchema: { type: "object" },
@@ -372,12 +372,12 @@ test("no cap is sent when the caller asks for none, so nothing truncates the ans
     );
   }) as typeof fetch;
 
-  process.env.DEEPSEEK_API_KEY = "test-key";
+  process.env.ISY_LLM_KEY = "test-key";
   process.env.ISY_LLM_URL = "https://example.test/v1/chat/completions";
 
   try {
-    await deepseekProvider().complete({
-      model: "deepseek-v4-pro",
+    await gatewayProvider().complete({
+      model: "meta/muse-spark-1.3",
       system: "system",
       user: "user",
       responseSchema: { type: "object" },

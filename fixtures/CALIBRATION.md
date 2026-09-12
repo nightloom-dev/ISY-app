@@ -41,7 +41,7 @@ Stage 0 is deterministic and gets tests. Stage 1 is a model's judgement and gets
 fixture through stage 0 and `buildTriageInput`, asks the real gateway `ISY_MODEL_TRIAGE`
 three times per fixture, and checks the verdict against the table in
 `backend/server/src/scripts/eval-triage.ts`. It is not part of `npm test`: it costs money,
-needs `ISY_LLM_URL` and `DEEPSEEK_API_KEY`, and does not repeat exactly.
+needs `ISY_LLM_URL` and `ISY_LLM_KEY`, and does not repeat exactly.
 
 The scoring is asymmetric, the same way §7.3 rule 1 is. A fixture that should have been
 triaged and was not is a **fail** — the pull request goes unanalysed and nobody hears
