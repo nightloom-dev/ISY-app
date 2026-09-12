@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import Link from "next/link"
 
 import { cn } from "@/lib/utils"
 import { IsyMark } from "@/components/isy-mark"
@@ -268,16 +269,25 @@ export function Split({
 /**
  * ponytail: stub top bar — lockup, three nav links and one CTA; no scroll
  * state, no mobile menu, and the nav is hidden below `md` rather than folded
- * into one. None of the three destinations exists yet, so every href is `#`:
- * point them at real routes when there are real routes.
+ * into one. Docs points at its route; Pricing and Contact do not exist yet and
+ * stay `#` until they do.
  */
 const NAV = [
   { label: "Pricing", href: "#" },
-  { label: "Docs", href: "#" },
+  { label: "Docs", href: "/docs" },
   { label: "Contact", href: "#" },
 ] as const
 
-export function TopBar() {
+export function TopBar({
+  /**
+   * Where the skip link jumps. The landing's first content is its own hero;
+   * every other page that wears this bar has to name its own, or the first Tab
+   * lands nowhere.
+   */
+  skipTo = "#s01",
+}: {
+  skipTo?: string
+}) {
   return (
     /* The glass has to have something to refract. An opaque bar would blur its
        own flat fill and read as a plain translucent button, so the bar itself
@@ -286,21 +296,21 @@ export function TopBar() {
       {/* First focusable on the page, parked above its own top edge until it
           takes focus. Without it the first Tab lands inside the hero replica. */}
       <a
-        href="#s01"
+        href={skipTo}
         className="absolute left-l-gutter-sm top-0 z-10 -translate-y-full rounded-b-landing bg-fg-strong px-4 py-2 text-l-caption font-semibold text-canvas transition-transform duration-[var(--duration-fast)] ease-out focus-visible:translate-y-0 md:left-16"
       >
         Skip to content
       </a>
 
       <div className="mx-auto flex h-16 w-full items-center justify-between px-l-gutter-sm md:px-16">
-        <a
-          href="#s01"
+        <Link
+          href="/#s01"
           aria-label="ISY — to the top"
           className="flex items-center gap-2 text-fg-strong transition-opacity duration-[var(--duration-base)] ease-out hover:opacity-[0.72] hover:duration-[var(--duration-fast)]"
         >
           <IsyMark className="h-7 w-auto" />
           <span className="text-l-h3 font-semibold tracking-tight">ISY</span>
-        </a>
+        </Link>
         <nav className="flex items-center gap-6">
           <ul className="hidden items-center gap-6 md:flex">
             {NAV.map(({ label, href }) => (
@@ -317,12 +327,12 @@ export function TopBar() {
           {/* `background-color`, not `opacity`: the button is already the
               brightest object on the page, and fading it dims the one thing
               that should get brighter under the cursor. */}
-          <a
-            href="#waitlist"
+          <Link
+            href="/#waitlist"
             className="inline-flex h-9 items-center rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas transition-[background-color,scale] duration-[var(--duration-base)] ease-out hover:bg-white hover:duration-[var(--duration-fast)] active:scale-[0.99] active:duration-[80ms]"
           >
             Join waitlist
-          </a>
+          </Link>
         </nav>
       </div>
     </header>
