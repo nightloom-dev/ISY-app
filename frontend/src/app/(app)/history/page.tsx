@@ -2,8 +2,9 @@ import { redirect } from "next/navigation"
 
 import { HistoryView } from "@/components/history-view"
 import { UpsellScreen } from "@/components/upsell"
+import { WaitlistScreen } from "@/components/waitlist-screen"
 import type { Filters } from "@/components/history-filters"
-import { PlanRequired, Unauthorized, api } from "@/lib/api"
+import { PlanRequired, Unauthorized, Waitlisted, api } from "@/lib/api"
 import { DEFAULT_HISTORY_WEEKS, HISTORY_WINDOWS } from "@/lib/isy"
 import type {
   HistoryMode,
@@ -86,6 +87,7 @@ export default async function HistoryPage({
     ])
   } catch (error) {
     if (error instanceof Unauthorized) redirect(signInHref(`/history?${here}`))
+    if (error instanceof Waitlisted) return <WaitlistScreen />
     // The three history routes are guarded on the server (`requirePaid`), so
     // this is the whole lock: there is no version of the page to render.
     if (error instanceof PlanRequired) {
