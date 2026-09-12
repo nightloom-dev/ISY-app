@@ -31,17 +31,19 @@ function request(method: string, url: string, payload?: Record<string, unknown>)
 before(async () => {
   if (!database) return;
 
+  // `admittedAt` on both halves: `authenticate` 403s a waitlisted account, and
+  // an upsert that only sets it on create leaves a row made before the gate out.
   const user = await prisma.user.upsert({
     where: { githubId: -4 },
-    create: { githubId: -4, githubLogin: "keys-db-test" },
-    update: {},
+    create: { githubId: -4, githubLogin: "keys-db-test", admittedAt: new Date() },
+    update: { admittedAt: new Date() },
   });
   userId = user.id;
 
   const other = await prisma.user.upsert({
     where: { githubId: -5 },
-    create: { githubId: -5, githubLogin: "keys-db-test-other" },
-    update: {},
+    create: { githubId: -5, githubLogin: "keys-db-test-other", admittedAt: new Date() },
+    update: { admittedAt: new Date() },
   });
   otherUserId = other.id;
 
