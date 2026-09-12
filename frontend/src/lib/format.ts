@@ -54,6 +54,16 @@ export function age(iso: string, now: number): string {
   return `${Math.floor(sec / 604800)}w`
 }
 
+/**
+ * The same age inside a sentence. `age` answers "how old" in a column, where
+ * the unit alone is enough; a row that says "created 12m ago" needs the word,
+ * and "created now ago" is not a thing anyone writes.
+ */
+export function ago(iso: string, now: number): string {
+  const label = age(iso, now)
+  return label === "now" ? "just now" : `${label} ago`
+}
+
 export function absolute(iso: string): string {
   return new Date(iso).toISOString().replace("T", " ").slice(0, 19) + " UTC"
 }

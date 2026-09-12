@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation"
 
 import type { Repo } from "@/components/repo-select"
+import { parseSection } from "@/components/settings-nav"
 import { SettingsView } from "@/components/settings-view"
 import { WaitlistScreen } from "@/components/waitlist-screen"
 import { SIGN_IN_PATH, Unauthorized, Waitlisted, api } from "@/lib/api"
@@ -16,6 +17,8 @@ import type { RepoConfigResponse, UserSettings } from "@/lib/isy"
  *
  * The repository is in the query string rather than in component state, because
  * its config is read here, on the server: picking another one is a navigation.
+ * `?section=` is not the same kind of thing — nothing on the server depends on
+ * it. It is only how a link from the keys page says which group to open on.
  */
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   let data: [{ settings: UserSettings }, { repos: Repo[] }]
@@ -31,7 +34,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   }
 
   const [{ settings }, { repos }] = data
-  const asked = (await searchParams).repo
+  const query = await searchParams
+  const asked = query.repo
   const selected =
     typeof asked === "string" && repos.some((repo) => repo.id === asked)
       ? asked
@@ -55,6 +59,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       activeRepo={selected}
       settings={settings}
       config={config}
+      initialSection={parseSection(query.section)}
     />
   )
 }

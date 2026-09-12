@@ -29,7 +29,9 @@ export function RailNav({}: RailNavProps = {}) {
   // a screen of its own now, so the rail no longer watches the hash.
   const dashboardActive = pathname === "/dashboard"
   const historyActive = pathname === "/history"
-  const settingsActive = pathname === "/settings"
+  // `/settings/api_keys` is a settings screen too: the rail marks the area, not
+  // the exact page.
+  const settingsActive = pathname.startsWith("/settings")
   const supportActive = pathname === "/support"
   const accountActive = pathname === "/account"
 

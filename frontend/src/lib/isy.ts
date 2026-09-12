@@ -647,3 +647,29 @@ export type RepoConfigResponse = {
   effective: RepoConfigData
   categories: string[]
 }
+
+/**
+ * One key the account signs with. The token itself is returned once, by the
+ * request that created it, and is never stored — so every later read of a key
+ * is the name, the ends of the string and the two dates.
+ */
+export type ApiKey = {
+  id: string
+  /** What it was called. Null on keys made before the screen could name them. */
+  name: string | null
+  /** `cli` is a key for `isy init`; `web` is a browser session's own cookie. */
+  kind: "cli" | "web"
+  /** `isy_abcd…wxyz`. Null on keys issued before previews were stored. */
+  preview: string | null
+  createdAt: string
+  /** Null until something signs with it. */
+  lastUsedAt: string | null
+  /** The key this browser is signed in with: revoking it signs out. */
+  current: boolean
+}
+
+export type ApiKeysResponse = {
+  keys: ApiKey[]
+  /** How many may be active at once. The form stops asking at this number. */
+  max: number
+}

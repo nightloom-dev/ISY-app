@@ -16,6 +16,15 @@ export function randomId(): string {
   return randomBytes(24).toString("base64url");
 }
 
+/**
+ * `isy_abcd…wxyz` — enough of a token to recognise it in a list of keys, and
+ * not enough to use. Stored at creation because nothing else survives: the
+ * middle exists only inside `hashToken`, which is one way.
+ */
+export function tokenPreview(token: string): string {
+  return `${token.slice(0, TOKEN_PREFIX.length + 4)}…${token.slice(-4)}`;
+}
+
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }

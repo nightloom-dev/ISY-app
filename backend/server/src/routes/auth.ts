@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { authenticateAny, clearSessionCookie, setSessionCookie, waitlistOn } from "../auth.js";
 import { prisma } from "../db.js";
-import { createExpiringSet, generateToken, hashToken } from "../tokens.js";
+import { createExpiringSet, generateToken, hashToken, tokenPreview } from "../tokens.js";
 
 const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
@@ -15,6 +15,8 @@ const STATE_TTL_MS = 10 * 60 * 1000;
  * GitHub, and `state` is the only thing that does — so it carries the flag.
  */
 const WEB_STATE_PREFIX = "web:";
+/** Where the dashboard keeps this account's keys (`frontend/src/app/(app)/settings/api_keys`). */
+const KEYS_PATH = "/settings/api_keys";
 
 const pendingStates = createExpiringSet(STATE_TTL_MS);
 
@@ -103,9 +105,16 @@ async function fetchGithubUser(accessToken: string): Promise<{ id: number; login
   return { id: payload.id, login: payload.login };
 }
 
-async function issueToken(userId: string): Promise<string> {
+/**
+ * `kind` is what the keys screen tells a machine's key from the browser's own
+ * session by. The preview is stored here because it cannot be recovered later:
+ * after this function returns, only the hash of the token is left.
+ */
+async function issueToken(userId: string, kind: "cli" | "web"): Promise<string> {
   const token = generateToken();
-  await prisma.apiToken.create({ data: { userId, tokenHash: hashToken(token) } });
+  await prisma.apiToken.create({
+    data: { userId, kind, preview: tokenPreview(token), tokenHash: hashToken(token) },
+  });
   return token;
 }
 
@@ -117,7 +126,12 @@ function escapeHtml(value: string): string {
   );
 }
 
-function successPage(login: string, token: string, waitlisted: boolean): string {
+function successPage(
+  login: string,
+  token: string,
+  keysUrl: string,
+  waitlisted: boolean,
+): string {
   const command = `npx isy init --token ${token}`;
   return `<!doctype html>
 <html lang="en">
@@ -144,6 +158,8 @@ uploading the moment access opens.</p>
     : ""
 }<p class="warn">This token is shown once and grants upload access to your account. Store it in
 <code>~/.isy/config.json</code> and nowhere else. Run <code>npx isy logout</code> to revoke it.</p>
+<p>Lost it, or setting up a second machine? Every key this account has is at
+<a href="${escapeHtml(keysUrl)}">${escapeHtml(keysUrl)}</a> — make one there, revoke one there.</p>
 </body>
 </html>`;
 }
@@ -197,7 +213,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
 
       const admitted = user.admittedAt !== null || !waitlistOn();
 
-      const token = await issueToken(user.id);
+      const token = await issueToken(user.id, web ? "web" : "cli");
       request.log.info({ userId: user.id, login: user.githubLogin, admitted }, "issued api token");
 
       if (web) {
@@ -214,7 +230,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       return reply
         .type("text/html; charset=utf-8")
         .header("cache-control", "no-store")
-        .send(successPage(user.githubLogin, token, !admitted));
+        .send(successPage(user.githubLogin, token, `${webBaseUrl()}${KEYS_PATH}`, !admitted));
     },
   );
 

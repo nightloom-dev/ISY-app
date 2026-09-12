@@ -3,6 +3,7 @@ import test from "node:test"
 
 import {
   age,
+  ago,
   compactDuration,
   count,
   dayStamp,
@@ -51,6 +52,15 @@ test("age buckets", () => {
   assert.equal(age(ago(2 * 3_600_000), now), "2h")
   assert.equal(age(ago(3 * 86_400_000), now), "3d")
   assert.equal(age(ago(14 * 86_400_000), now), "2w")
+})
+
+test("ago says just now rather than now ago", () => {
+  const now = Date.parse("2026-09-11T12:00:00Z")
+  const at = (sec: number) => new Date(now - sec * 1000).toISOString()
+
+  assert.equal(ago(at(5), now), "just now")
+  assert.equal(ago(at(600), now), "10m ago")
+  assert.equal(ago(at(86_400 * 3), now), "3d ago")
 })
 
 test("plural only pluralises above one", () => {

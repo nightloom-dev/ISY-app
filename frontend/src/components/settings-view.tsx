@@ -5,6 +5,7 @@ import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { RepoSelect, type Repo } from "@/components/repo-select"
+import { SettingsNav, type SettingsSectionId } from "@/components/settings-nav"
 import { Separator } from "@/components/ui/separator"
 import type {
   RepoConfigData,
@@ -19,6 +20,8 @@ export interface SettingsViewProps {
   settings: UserSettings
   /** Null when no repository is connected, or its config could not be read. */
   config: RepoConfigResponse | null
+  /** Which group to open on, for links arriving from the keys page. */
+  initialSection?: SettingsSectionId
 }
 
 /**
@@ -45,18 +48,12 @@ const SOURCE_NOTE: Record<RepoConfigResponse["source"], string> = {
 }
 
 /**
- * The groups the form is split into. Which one is open is component state, not a
+ * The groups the form is split into live in `settings-nav.tsx`, beside the keys
+ * page that shares the rail. Which one is open is still component state, not a
  * route: the repository in the query string is what the server reads, and every
- * group is edited against the same object.
+ * group is edited against the same object. `?section=` only says where to open.
  */
-const SECTIONS = [
-  { id: "silence", label: "Silence" },
-  { id: "categories", label: "Categories" },
-  { id: "thresholds", label: "Thresholds" },
-  { id: "paths", label: "Ignored paths" },
-] as const
-
-type SectionId = (typeof SECTIONS)[number]["id"]
+type SectionId = SettingsSectionId
 
 /** How long a slider stays still before the value is sent. */
 const COMMIT_DELAY_MS = 400
@@ -75,11 +72,12 @@ export function SettingsView({
   activeRepo,
   settings: initial,
   config,
+  initialSection,
 }: SettingsViewProps) {
   const router = useRouter()
   const [settings, setSettings] = useState<UserSettings>(initial)
   const [status, setStatus] = useState<Status>("idle")
-  const [section, setSection] = useState<SectionId>("silence")
+  const [section, setSection] = useState<SectionId>(initialSection ?? "silence")
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const repo = config?.config ?? null
@@ -143,7 +141,7 @@ export function SettingsView({
   const chosen = categories.filter(
     (one) => enabled.has(one) && !offInRepo(one)
   ).length
-  const counts: Partial<Record<SectionId, string>> = {
+  const counts: Partial<Record<SectionId | "api_keys", string>> = {
     categories: `${chosen}/${categories.length}`,
     paths: String(
       (repo?.ignore_paths.length ?? 0) + (settings.ignore_paths ?? []).length
@@ -154,7 +152,10 @@ export function SettingsView({
     <div className="flex min-h-full">
       <div className="min-w-0 flex-1 px-8 py-6">
         <div className="flex flex-col gap-6">
-          <header className="flex items-center justify-between">
+          {/* Fixed height, not the tallest child: the repository select stands
+              on one of these two screens and not the other, and without it the
+              page below would start a few pixels higher on the keys page. */}
+          <header className="flex h-7 items-center justify-between">
             <h1 className="text-display font-semibold text-fg-strong">
               Settings
             </h1>
@@ -181,33 +182,11 @@ export function SettingsView({
           </header>
 
           <div className="flex min-w-0 items-start gap-6">
-            <nav
-              aria-label="Settings sections"
-              className="flex w-56 shrink-0 flex-col gap-1"
-            >
-              {SECTIONS.map((one) => (
-                <button
-                  key={one.id}
-                  type="button"
-                  onClick={() => setSection(one.id)}
-                  aria-current={section === one.id ? "true" : undefined}
-                  className={cn(
-                    "flex h-8 cursor-pointer items-center justify-between gap-2 rounded-sm px-2.5 text-left text-body",
-                    "transition-[background-color,color] duration-fast ease-isy",
-                    section === one.id
-                      ? "bg-selected text-fg-strong"
-                      : "text-fg-muted hover:bg-hover hover:text-fg"
-                  )}
-                >
-                  <span>{one.label}</span>
-                  {counts[one.id] && (
-                    <span className="tabular font-mono text-meta text-fg-muted">
-                      {counts[one.id]}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </nav>
+            <SettingsNav
+              active={section}
+              onSelect={setSection}
+              counts={counts}
+            />
 
             <div className="flex min-w-0 max-w-160 flex-1 flex-col gap-4">
               {/* The rule the whole screen is about, so it stays put while the

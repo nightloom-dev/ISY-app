@@ -38,10 +38,22 @@ model ApiToken {
   id         String    @id @default(cuid())
   userId     String
   user       User      @relation(fields: [userId], references: [id])
+  /// What the person called this key on the settings screen. Null on the
+  /// browser's own session token, and on keys issued before it could be named.
+  name       String?
+  /// Where it came from: "cli" is a key a machine runs `isy init` with, "web"
+  /// the cookie the dashboard signed in on. One table, because it is one grant.
+  kind       String    @default("cli")
+  /// The first and last few characters, so one row in a list can be told from
+  /// another. Not a secret: the middle only ever existed in `tokenHash`.
+  preview    String?
   tokenHash  String    @unique
   lastUsedAt DateTime?
   revokedAt  DateTime?
   createdAt  DateTime  @default(now())
+
+  /// The keys screen reads every token one account owns; nothing else did.
+  @@index([userId])
 }
 
 model Session {

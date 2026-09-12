@@ -9,6 +9,7 @@
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { generateToken, tokenPreview } from "../../dist/tokens.js";
 import { parseLines } from "isy/parser";
 import { buildReportView } from "../../dist/report-view.js";
 import {
@@ -1026,6 +1027,58 @@ ignore_paths:
 /** In place of a `User.settings` column. Lives as long as the process does. */
 let settings = { categories: ["unverified_fix", "known_gap"], publish_confidence: 0.8 };
 
+/**
+ * In place of the `ApiToken` rows. Two states worth seeing: the browser's own
+ * session, which the screen has to warn about, and a key that has never been
+ * used. Tokens are real strings from `tokens.js` so the previews look right.
+ */
+const MAX_ACTIVE_KEYS = 20;
+let keys = [
+  {
+    id: "key-web",
+    name: null,
+    kind: "web",
+    preview: tokenPreview(generateToken()),
+    createdAt: ago(6).toISOString(),
+    lastUsedAt: ago(0.02).toISOString(),
+    current: true,
+  },
+  {
+    id: "key-laptop",
+    name: "work laptop",
+    kind: "cli",
+    preview: tokenPreview(generateToken()),
+    createdAt: ago(30).toISOString(),
+    lastUsedAt: ago(1.5).toISOString(),
+    current: false,
+  },
+  {
+    id: "key-unused",
+    name: "spare",
+    kind: "cli",
+    preview: tokenPreview(generateToken()),
+    createdAt: ago(2).toISOString(),
+    lastUsedAt: null,
+    current: false,
+  },
+];
+
+/** The one response that carries a token: after this only the preview is left. */
+function createKey(name) {
+  const token = generateToken();
+  const key = {
+    id: `key-${Math.random().toString(36).slice(2, 10)}`,
+    name: typeof name === "string" && name.trim() ? name.trim().slice(0, 64) : null,
+    kind: "cli",
+    preview: tokenPreview(token),
+    createdAt: new Date().toISOString(),
+    lastUsedAt: null,
+    current: false,
+  };
+  keys = [key, ...keys];
+  return { token, key };
+}
+
 function repoConfig(query) {
   const repo = query.get("repo");
   if (!repos.includes(repo)) return undefined;
@@ -1180,6 +1233,30 @@ createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "POST" && path === "/api/v1/keys") {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString();
+    const created =
+      keys.length >= MAX_ACTIVE_KEYS
+        ? undefined
+        : createKey(raw ? JSON.parse(raw).name : undefined);
+    response.writeHead(created ? 201 : 409, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify(created ?? { error: `${MAX_ACTIVE_KEYS} keys are active already` }),
+    );
+    return;
+  }
+
+  if (request.method === "DELETE" && path.startsWith("/api/v1/keys/")) {
+    const id = decodeURIComponent(path.slice("/api/v1/keys/".length));
+    const found = keys.some((key) => key.id === id);
+    keys = keys.filter((key) => key.id !== id);
+    response.writeHead(found ? 204 : 404, found ? {} : { "content-type": "application/json" });
+    response.end(found ? undefined : JSON.stringify({ error: "no such key" }));
+    return;
+  }
+
   // The one write the UI makes: the whole object in, what was kept back out.
   if (request.method === "PUT" && path === "/api/v1/settings") {
     const chunks = [];
@@ -1197,6 +1274,7 @@ createServer(async (request, response) => {
     (path === "/api/v1/history" && historyFor(query)) ||
     (path === "/api/v1/notes" && notesFor(query)) ||
     (path === "/api/v1/settings" && { settings }) ||
+    (path === "/api/v1/keys" && { keys, max: MAX_ACTIVE_KEYS }) ||
     (path === "/api/v1/repo-config" && repoConfig(query)) ||
     (path === "/api/v1/hotspots" && hotspotsFor(query)) ||
     (path === "/api/v1/history/runs" && historyRunsFor(query)) ||
