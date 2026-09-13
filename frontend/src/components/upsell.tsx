@@ -5,15 +5,7 @@ import { Lock } from "lucide-react"
 import { PRICING_PATH } from "@/lib/routes"
 import { cn } from "@/lib/utils"
 
-/**
- * What a free plan is shown where a paid one would show data.
- *
- * One wording for both places it appears: a screen the plan does not include
- * (`LockedPreview`), and a note under the blurred rows of the repository
- * switcher (`UpsellNote` in `repo-select.tsx`). Saying it the same way is the
- * point — the reader should recognise the second lock as the same thing as the
- * first.
- */
+/** The note under the blurred rows of the repository switcher. */
 const LINE = "Unlock all ISY potential with Solo or higher plan"
 
 export function UpsellNote({ className }: { className?: string }) {
@@ -35,8 +27,10 @@ export function UpsellNote({ className }: { className?: string }) {
  *
  * `children` is the real component filled with demo data (`lib/demo-history.ts`):
  * a lock is easier to read against the thing being sold than against an empty
- * frame. It is dimmed by a flat layer rather than blurred — the reader is meant
- * to recognise the screen, and the card above keeps full contrast either way.
+ * frame. It is dimmed by a flat layer rather than blurred, and only lightly:
+ * the screen has to stay recognisable. What lifts the card off it is its own
+ * shadow and border, not a darker background — pushing the dim far enough to
+ * separate them would hide the thing being sold.
  *
  * `inert` is the whole containment: the preview stays mounted, but no click,
  * link or keystroke reaches it, so none of its handlers fetch anything. Same
@@ -56,9 +50,9 @@ export function LockedPreview({
       <div inert aria-hidden className="pointer-events-none select-none">
         {children}
       </div>
-      <div className="absolute inset-0 bg-canvas/65" />
+      <div className="absolute inset-0 bg-canvas/45" />
       <div className="absolute inset-0 flex items-center justify-center p-8">
-        <div className="flex w-100 flex-col gap-4 rounded-md border border-border-strong bg-panel p-6">
+        <div className="flex w-100 flex-col gap-4 rounded-md border border-border-strong bg-panel p-6 shadow-float">
           <Lock aria-hidden className="size-5 text-fg-muted" />
           <h2 className="text-display font-semibold text-fg-strong">{title}</h2>
           <ul className="flex flex-col gap-2">
@@ -69,7 +63,6 @@ export function LockedPreview({
               </li>
             ))}
           </ul>
-          <p className="text-meta text-fg-faint">{LINE}</p>
           <Link
             href={PRICING_PATH}
             className={cn(
