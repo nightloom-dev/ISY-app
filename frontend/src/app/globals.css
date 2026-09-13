@@ -325,6 +325,16 @@
   }
 }
 
+/* Paused until the page has finished loading (`app/page.tsx`): every step is
+   `both`, so a paused hero holds its start state — the final layout with parts
+   of it still transparent — instead of playing against a page that is still
+   swapping fonts and hydrating the replica. */
+.hero-hold .animate-hero-rise,
+.hero-hold .animate-hero-frame,
+.hero-hold .animate-hero-cue {
+  animation-play-state: paused;
+}
+
 @keyframes isy-hero-cue {
   0%,
   100% {

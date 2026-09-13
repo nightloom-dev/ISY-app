@@ -39,6 +39,21 @@ export default function LandingPage() {
         <style>{".reveal{opacity:1!important;translate:none!important}"}</style>
       </noscript>
 
+      {/* The hero sequence is a CSS animation, so it starts on the first frame
+          — mid-load, while fonts swap and the replica hydrates, which is the
+          flicker. Held paused on a class set before the hero is parsed and
+          released on `load`; the steps are `both`, so a held hero is the final
+          layout at its start state and nothing reflows when it plays. Without
+          a script the class is never set and the sequence plays as before. The
+          1.5s cap is the floor under a resource that loads slowly or not at
+          all: an unread hero is worse than a slightly early one. */}
+      <script
+        dangerouslySetInnerHTML={{
+          __html:
+            "var r=function(){document.documentElement.classList.remove('hero-hold')};document.documentElement.classList.add('hero-hold');addEventListener('load',r,{once:true});setTimeout(r,1500)",
+        }}
+      />
+
       <TopBar />
       <Section01 />
       <Section02 />
