@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ChevronUp, X } from "lucide-react"
 
-import { cn } from "@/lib/utils"
+import { cn, scrollWithin } from "@/lib/utils"
 import type { Severity, TranscriptMessageData } from "@/lib/isy"
 import { TranscriptMessage } from "@/components/transcript-message"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -85,10 +85,17 @@ export function Drawer({
   // the reader sees the top of the transcript for a frame and then a jerk —
   // `messages` is in the dependencies because they arrive after the first open,
   // and until they do there is nothing to scroll to.
+  //
+  // Scoped to the scroll port rather than left to `scrollIntoView`, which moves
+  // every scrollable ancestor as well: on the report page there are none, and on
+  // the landing's hero replica the ancestor is the page itself.
   useLayoutEffect(() => {
     if (!open || !focus) return
     const el = bodyRef.current?.querySelector(`[data-message-id="${focus}"]`)
-    el?.scrollIntoView({ block: "start", behavior: "auto" })
+    if (!el) return
+    const port = el.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
+    if (port) scrollWithin(el, port)
+    else el.scrollIntoView({ block: "start", behavior: "auto" })
   }, [open, focus, messages])
 
   return (
@@ -107,7 +114,13 @@ export function Drawer({
       <div className="flex h-full w-[var(--layout-drawer)] flex-col">
         <header className="sticky top-0 z-[var(--z-sticky)] flex h-10 shrink-0 items-center gap-1 border-b border-border-subtle bg-drawer px-3">
           <span className="eyebrow text-fg-muted">Transcript ·</span>
-          <span className="font-mono text-meta text-fg-muted">{sessionId}</span>
+          {/* `min-w-0 truncate` rather than nothing: at 520px the id fits on
+              one line, but the drawer is also rendered at landing widths
+              (`landing/hero-replica.tsx` re-scales `--layout-drawer`), and a
+              wrapped uuid pushes the header off its own 40px band. */}
+          <span className="min-w-0 truncate font-mono text-meta text-fg-muted">
+            {sessionId}
+          </span>
           <span className="flex-1" />
           <button
             type="button"

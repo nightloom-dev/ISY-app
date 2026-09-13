@@ -150,16 +150,16 @@
      one. */
   --ease-hero: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* The hero plays as one sequence: claim, lead, frame, transcript, then the
-     findings the frame exists for. Every step is `both`, so nothing occupies
-     layout it does not already hold — the first frame is the final layout with
-     some of it still transparent, and CLS stays at zero. Delays are written at
+  /* The hero plays as one sequence: claim, its turn, lead, then the frame the
+     claim is answered in. Inside the frame nothing is timed — the replica is
+     live, and a note that fades in is a note the first click races. Every step
+     is `both`, so nothing occupies layout it does not already hold — the first
+     frame is the final layout with some of it still transparent, and CLS stays
+     at zero. Delays are written at
      the call site: the order is the argument, and it belongs next to the
      elements being ordered rather than in a token name. */
   --animate-hero-rise: isy-hero-rise 620ms var(--ease-hero) both;
   --animate-hero-frame: isy-hero-frame 820ms var(--ease-hero) both;
-  --animate-hero-drawer: isy-hero-drawer 620ms var(--ease-hero) both;
-  --animate-hero-note: isy-hero-note 460ms var(--ease-hero) both;
   /* The one thing on the page that moves on its own, and the only one that has
      a job: the hero ends on a closed frame, and nothing in a closed frame says
      the page continues. It starts after the sequence above has finished. */
@@ -322,24 +322,6 @@
   from {
     opacity: 0;
     transform: translateY(20px) scale(0.99);
-  }
-}
-
-/* Sideways, because the drawer is the pane that slid in from the right in the
-   product. It is the content that moves and never the pane: the pane's left
-   border is the seam between the two halves of the frame, and a border that
-   travels opens a gap in a frame that is supposed to be whole. */
-@keyframes isy-hero-drawer {
-  from {
-    opacity: 0;
-    transform: translateX(12px);
-  }
-}
-
-@keyframes isy-hero-note {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
   }
 }
 

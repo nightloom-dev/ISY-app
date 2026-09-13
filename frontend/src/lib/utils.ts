@@ -44,3 +44,30 @@ const twMerge = extendTailwindMerge({
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
+
+/**
+ * Bring `el` into view inside `container` and nowhere else.
+ *
+ * `Element.scrollIntoView` walks every scrollable ancestor up to the document,
+ * which is right on a screen that is one pane and wrong wherever the pane is
+ * embedded in something that scrolls on its own — the landing's hero replica
+ * carries a real drawer inside a page, and one anchored message would take the
+ * whole page with it. Measuring against the container instead keeps the jump
+ * where it belongs, and the caller decides whether the element lands at the top
+ * of the port or in the middle of it.
+ */
+export function scrollWithin(
+  el: Element,
+  container: HTMLElement,
+  block: "start" | "center" = "start",
+  behavior: ScrollBehavior = "auto"
+) {
+  const target = el.getBoundingClientRect()
+  const port = container.getBoundingClientRect()
+  const offset =
+    block === "center" ? (port.height - target.height) / 2 : 0
+  container.scrollTo({
+    top: container.scrollTop + target.top - port.top - offset,
+    behavior,
+  })
+}
