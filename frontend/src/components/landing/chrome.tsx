@@ -277,13 +277,12 @@ export function Split({
 /**
  * ponytail: stub top bar — lockup, three nav links and one CTA; no scroll
  * state, no mobile menu, and the nav is hidden below `md` rather than folded
- * into one. Pricing and Docs point at their routes; Contact stays `#` until
- * it has one.
+ * into one. All three links point at their routes.
  */
 const NAV = [
   { label: "Pricing", href: "/pricing" },
   { label: "Docs", href: "/docs" },
-  { label: "Contact", href: "#" },
+  { label: "Contact", href: "/contact" },
 ] as const
 
 export function TopBar({
