@@ -496,8 +496,8 @@ export interface SessionLogRow {
  *
  * This is the only screen a session can reach without a pull request. A branch
  * that never opened one, a session with no file edits (which `matching.ts` will
- * not select, §6.3), an upload that simply has not been matched yet — none of
- * them appear anywhere else, and their absence reads as "the upload failed".
+ * not select), an upload that simply has not been matched yet — none of them
+ * appear anywhere else, and their absence reads as "the upload failed".
  */
 export function sessionLogRows(
   /** Newest first: the caller orders by `startedAt`, and the log keeps that. */

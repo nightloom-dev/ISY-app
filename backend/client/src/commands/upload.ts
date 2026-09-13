@@ -124,7 +124,7 @@ async function notePlan(plan: PlanStatus | undefined, report: UploadReport): Pro
 
 /**
  * Where the account stands on the waitlist, as the last answer said. Kept in
- * the config so the SessionStart line can say it without a call (§4.2).
+ * the config so the SessionStart line can say it without a call.
  */
 async function noteWaitlist(report: UploadReport, waitlisted: boolean): Promise<void> {
   if (waitlisted) {
@@ -393,7 +393,7 @@ export function formatUploadReport(report: UploadReport): string {
 }
 
 // The client never sees the analysis itself: a job is created when a pull request
-// webhook matches this session by commit SHA (§6.3), which can be minutes later or
+// webhook matches this session by commit SHA, which can be minutes later or
 // never. The alert says what actually happened, not what we hope happens next.
 export function formatUploadAlert(report: UploadReport): string | undefined {
   // An update notice is worth the line even when there was nothing to upload:

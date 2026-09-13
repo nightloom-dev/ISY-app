@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import { storeLlmCall } from "./storage.js";
 
-/** JSON Schema, as far as the provider is concerned: an opaque object (§7.4). */
+/** JSON Schema, as far as the provider is concerned: an opaque object. */
 export type JSONSchema = Record<string, unknown>;
 
 export interface LlmRequest {
@@ -29,7 +29,7 @@ export interface LlmResponse {
    * Nothing in the pipeline reads it — it exists so a signal can be argued with
    * after the fact, and it is dumped next to the answer it produced. Note this
    * is the reasoning of the model ISY runs, not the `thinking` blocks of the
-   * agent under analysis: those never leave the transcript (§11).
+   * agent under analysis: those never leave the transcript.
    */
   reasoning?: string;
 }
@@ -51,7 +51,7 @@ const DEFAULT_TIMEOUT_MS = 120_000;
  *
  * ponytail: hand-copied from the provider price list and therefore stale by
  * definition — an unknown model simply costs 0 here and `Analysis.costUsd`
- * under-reports. Re-check the prices before anyone reads the numbers (§7.4).
+ * under-reports. Re-check the prices before anyone reads the numbers.
  */
 const PRICE_PER_MTOK: Record<string, { in: number; out: number }> = {
   "meta/muse-spark-1.3": { in: 1.25, out: 4.25 },
@@ -107,8 +107,8 @@ export function parseCompletion(body: ChatCompletion, model: string): LlmRespons
 }
 
 /**
- * The single implementation behind `LlmProvider` (§7.4). No retries of its own:
- * a failed call fails the job and the queue retries the whole analysis (§5.2).
+ * The single implementation behind `LlmProvider`. No retries of its own:
+ * a failed call fails the job and the queue retries the whole analysis.
  */
 /**
  * How the provider is asked for JSON, strongest first.
@@ -245,7 +245,7 @@ export function gatewayProvider(): LlmProvider {
           body: JSON.stringify({
             model: req.model,
             ...(req.maxTokens === undefined ? {} : { max_tokens: req.maxTokens }),
-            // Triage is a judgement call, not a creative task (§7.3).
+            // Triage is a judgement call, not a creative task.
             temperature: 0,
             messages: [
               { role: "system", content: systemFor(format, req) },

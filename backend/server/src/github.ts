@@ -32,13 +32,13 @@ function githubApp(): App<{ Octokit: typeof Octokit }> {
   return app;
 }
 
-/** Client authenticated as the App installation that sent the webhook (§6.1). */
+/** Client authenticated as the App installation that sent the webhook. */
 export function installationOctokit(installationId: number): Promise<Octokit> {
   return githubApp().getInstallationOctokit(installationId);
 }
 
 /**
- * SHAs of every commit in the PR, oldest first (§6.3).
+ * SHAs of every commit in the PR, oldest first.
  *
  * ponytail: GitHub caps this endpoint at 250 commits, so a longer PR loses its
  * oldest ones. Sessions on those commits still reach the branch fallback.
@@ -89,7 +89,7 @@ export function splitRepo(repoFullName: string): [string, string] {
 
 /**
  * The truncation flag reaches the model, so a missing hunk is never read as
- * proof that an edit did not survive into the pull request (§7.4).
+ * proof that an edit did not survive into the pull request.
  */
 /**
  * Cuts an oversized diff on a file boundary rather than mid-hunk: half a hunk
@@ -120,7 +120,7 @@ export function isDiffUnavailable(cause: unknown): boolean {
 }
 
 /**
- * The unified diff of the pull request (§7.4). Without it stage 2 cannot tell
+ * The unified diff of the pull request. Without it stage 2 cannot tell
  * whether an edit made in the session is still in the code under review.
  */
 export async function prDiff(
@@ -146,7 +146,7 @@ export async function prDiff(
 }
 
 /**
- * The repository's own settings, read from the branch under review (§10). A
+ * The repository's own settings, read from the branch under review. A
  * repository with no file is the common case, not an error, so a 404 is an
  * empty answer; anything else is logged and also falls back to the defaults,
  * because a pull request must not go unanalysed over its config.

@@ -46,7 +46,7 @@ function transcriptWithCandidate(): string {
   return lines.join("\n");
 }
 
-/** Too short for the volume gate: stage 0 rejects it outright (§7.2). */
+/** Too short for the volume gate: stage 0 rejects it outright. */
 function shortTranscript(): string {
   return [
     record(0, "assistant", [

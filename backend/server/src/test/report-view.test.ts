@@ -101,7 +101,7 @@ test("an absolute path is shown relative to where the agent worked", () => {
       message: { role: "assistant", content: [use(uuid, "Read", input)] },
     });
 
-  // Through the door every transcript leaves storage by (§11): masking is what
+  // Through the door every transcript leaves storage by: masking is what
   // makes a path under the working directory relative, and the feed labels what
   // masking left rather than relativising a second time against a `cwd` that
   // masking already turned into `.`.
@@ -153,7 +153,7 @@ test("the feed says what the agent did without quoting what anyone said", () => 
     "Thinking",
     "Assistant message",
   ]);
-  // §11.1: neither the prompt nor the thinking text reaches a label.
+  // Privacy: neither the prompt nor the thinking text reaches a label.
   assert.ok(
     !labels.some((label) => /rate limiter|secret reasoning/.test(label)),
   );
@@ -350,10 +350,10 @@ test("an insight lands on the transcript message its anchor points at", () => {
     (item) => item.type === "insight",
   );
   assert.ok(insight && insight.type === "insight");
-  // FRONT-BACK D5: the front end has no "high".
+  // The front end has no "high".
   assert.equal(insight.severity, "critical");
   assert.ok(insight.anchorId.startsWith("a7-"));
-  // FRONT-BACK D6: the anchor has to name a message the drawer actually renders.
+  // The anchor has to name a message the drawer actually renders.
   assert.ok(
     report.transcript.some((message) => message.id === insight.anchorId),
   );
@@ -1056,8 +1056,8 @@ test("the row budget is spent on rows, and every session keeps its share", () =>
 });
 
 test("the report page carries no path from the developer's machine", () => {
-  // The page is public by link (§9), so this is the widest of the three
-  // audiences. Masking happens once, where a transcript leaves storage
+  // The page is public by link, so this is the widest of the three audiences.
+  // Masking happens once, where a transcript leaves storage
   // (`storage.ts:readTranscript`), and everything the page builds is downstream
   // of it — the hover path, the diff header, the code header, a command and its
   // output alike.

@@ -16,9 +16,9 @@ export interface LoadedReport {
 }
 
 /**
- * Access is by unguessable link, with no repository permission check (§9).
+ * Access is by unguessable link, with no repository permission check.
  *
- * ponytail: the accepted §11.3 risk — a leaked link is a leaked report. Replace
+ * ponytail: a known and accepted risk — a leaked link is a leaked report. Replace
  * with a GitHub permission check before the first external pilot.
  */
 export async function loadReportView(analysisId: string): Promise<LoadedReport | undefined> {

@@ -1,7 +1,7 @@
 import { prisma } from "./db.js";
 import type { Session } from "./generated/prisma/client.js";
 
-/** How far before the PR was opened the branch fallback still accepts a session (§6.3). */
+/** How far before the PR was opened the branch fallback still accepts a session. */
 const FALLBACK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface Match {
@@ -20,7 +20,7 @@ export function fallbackWindowStart(prCreatedAt: Date): Date {
   return new Date(prCreatedAt.getTime() - FALLBACK_WINDOW_MS);
 }
 
-/** The branch fallback only counts when no SHA matched — first hit wins (§6.3). */
+/** The branch fallback only counts when no SHA matched — first hit wins. */
 export function pickMatch(byShas: Session[], byBranch: Session[]): Match {
   if (byShas.length > 0) return { sessions: byShas, matchedBy: "sha" };
   if (byBranch.length > 0) return { sessions: byBranch, matchedBy: "branch" };
@@ -28,7 +28,7 @@ export function pickMatch(byShas: Session[], byBranch: Session[]): Match {
 }
 
 /**
- * Sessions of every linked account whose work landed in this PR (§6.3). Access is
+ * Sessions of every linked account whose work landed in this PR. Access is
  * granted per repository, so the author of the session is not part of the query.
  *
  * ponytail: `recentShas` is matched with an array overlap and has no GIN index —
@@ -36,7 +36,7 @@ export function pickMatch(byShas: Session[], byBranch: Session[]): Match {
  */
 /**
  * A session that edited nothing has nothing to say about a pull request, so it
- * never joins one (§6.3). `null` is "not parsed yet" and stays in: the answer
+ * never joins one. `null` is "not parsed yet" and stays in: the answer
  * comes from the first cascade that reads the transcript, which writes it back.
  */
 const TOUCHED_FILES = { OR: [{ hasFileEdits: null }, { hasFileEdits: true }] };

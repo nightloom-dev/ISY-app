@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-/** Actions the analysis reacts to (§6.1). Everything else is noise. */
+/** Actions the analysis reacts to. Everything else is noise. */
 const ANALYZED_ACTIONS = new Set(["opened", "synchronize", "reopened", "ready_for_review"]);
 
 /** Actions that only move a pull request's state. `reopened` is in both sets. */
@@ -18,7 +18,7 @@ export interface AnalyzePrPayload {
   prNumber: number;
   prHeadSha: string;
   installationId: number;
-  /** Head branch, for the fallback when no SHA matches (§6.3). */
+  /** Head branch, for the fallback when no SHA matches. */
   branch: string;
   /** Cached on the Analysis row: the UI lists pull requests by title, not by number. */
   prTitle: string;
@@ -26,7 +26,7 @@ export interface AnalyzePrPayload {
   prCreatedAt: string;
 }
 
-/** Checks `X-Hub-Signature-256` against the raw body (§6.2). */
+/** Checks `X-Hub-Signature-256` against the raw body. */
 export function verifySignature(secret: string, body: Buffer, header: string | undefined): boolean {
   if (!header) return false;
   const digest = createHmac("sha256", secret).update(body).digest("hex");
@@ -64,12 +64,12 @@ export function analyzePrJob(event: unknown): AnalyzePrPayload | undefined {
   } = (event ?? {}) as PullRequestEvent;
 
   if (!action || !ANALYZED_ACTIONS.has(action)) return undefined;
-  // Drafts stay silent until they are marked ready (§6.2).
+  // Drafts stay silent until they are marked ready.
   if (pullRequest?.draft && action !== "ready_for_review") return undefined;
 
   const repoFullName = repository?.full_name;
   const prHeadSha = pullRequest?.head?.sha;
-  // Both come with the event, which saves the worker a GET /pulls/{n} (§6.3).
+  // Both come with the event, which saves the worker a GET /pulls/{n}.
   const branch = pullRequest?.head?.ref;
   const prCreatedAt = pullRequest?.created_at;
   const installationId = installation?.id;

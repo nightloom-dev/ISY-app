@@ -62,11 +62,11 @@ function flag(name: string, fallback?: string): string | undefined {
 }
 
 /**
- * How a run is judged, and the asymmetry is deliberate (§7.3 rule 1). A missed
- * session is a hole in the product: the pull request goes unanalysed and nobody
- * finds out. A session triaged as worth looking at when it was not costs one
- * stage 2 call, and the publication gate still holds the comment back. So a
- * false negative fails the eval and a false positive is only reported.
+ * How a run is judged, and the asymmetry is deliberate. A missed session is a
+ * hole in the product: the pull request goes unanalysed and nobody finds out. A
+ * session triaged as worth looking at when it was not costs one stage 2 call,
+ * and the publication gate still holds the comment back. So a false negative
+ * fails the eval and a false positive is only reported.
  */
 function judge(expected: Expectation, runs: TriageResponse[]): { verdict: Verdict; note: string } {
   const approvals = runs.filter((run) => run.worth_deep_analysis).length;
@@ -97,7 +97,7 @@ async function evaluate(file: string, runs: number): Promise<Result> {
   const name = basename(file, ".jsonl");
   // The fixture is a transcript as it was recorded; production only ever hands
   // a model one that came back through `storage.ts:readTranscript`. Masked here
-  // too, or the measurement is of an input the models never get (§11).
+  // too, or the measurement is of an input the models never get.
   const raw = maskTranscript(await readFile(file, "utf8"));
   const session = parseLines(raw.split("\n"));
   const input = buildTriageInput([{ session, stage0: runStage0(session) }]);

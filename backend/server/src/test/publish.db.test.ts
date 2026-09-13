@@ -34,7 +34,7 @@ interface Recorded {
   updated: Array<{ id: number; body: string }>;
 }
 
-/** Minimal stand-in for the endpoints §6.4 uses, plus a call log to assert on. */
+/** Minimal stand-in for the endpoints the sticky comment uses, plus a call log to assert on. */
 function fakeOctokit(
   comments: Array<{
     id: number;

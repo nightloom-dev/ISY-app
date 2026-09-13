@@ -3,7 +3,7 @@ import type { PreparedRoots } from "isy/mask-paths";
 import type { Signal } from "./stage2.js";
 
 /**
- * Path masking as the server needs it (§11).
+ * Path masking as the server needs it.
  *
  * The client masks on the way out (`isy/mask-paths`), so a transcript uploaded
  * by a current client arrives clean and everything here is a no-op — masking is

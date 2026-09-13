@@ -132,7 +132,7 @@ async function evaluate(file: string, runs: number): Promise<Result> {
   // Production only ever hands a model a transcript that came back through
   // `storage.ts:readTranscript`, so stage 0 and the deep prompt both see masked
   // paths. Measuring the raw fixture would measure an input that never ships
-  // (§11) — `eval-triage.ts` masks here for the same reason.
+  // — `eval-triage.ts` masks here for the same reason.
   const raw = maskTranscript(await readFile(file, "utf8"));
   const session = parseLines(raw.split("\n"));
   const stage0 = runStage0(session);

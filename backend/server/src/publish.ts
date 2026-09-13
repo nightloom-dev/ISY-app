@@ -47,9 +47,9 @@ function remember(
 
 /**
  * The comment id remembered for this pull request, falling back to a scan for
- * the marker when the row is missing (§6.4 step 1). The scan is what makes the
- * `PrComment` table a cache rather than the source of truth: losing it costs
- * one extra listing, never a duplicate comment.
+ * the marker when the row is missing. The scan is what makes the `PrComment`
+ * table a cache rather than the source of truth: losing it costs one extra
+ * listing, never a duplicate comment.
  *
  * Both the publish and the clear path go through here, so a lost row cannot
  * strand an outdated comment either.
@@ -95,7 +95,7 @@ async function createComment(
 }
 
 /**
- * Writes the report into the one comment ISY owns on this pull request (§6.4).
+ * Writes the report into the one comment ISY owns on this pull request.
  * Every later run edits that same comment, so a PR under active review keeps a
  * single set of notes instead of a new one per push.
  *
@@ -130,10 +130,10 @@ export async function upsertSticky(
 }
 
 /**
- * Brings the existing comment down to the "no signals left" text (§6.4 rule 4).
- * Unlike a report, this one is never recreated: a comment a human deleted has
- * nothing left to say, so posting it again would be noise, and the row pointing
- * at it is dead.
+ * Brings the existing comment down to the "no signals left" text. Unlike a
+ * report, this one is never recreated: a comment a human deleted has nothing
+ * left to say, so posting it again would be noise, and the row pointing at it
+ * is dead.
  */
 export async function clearSticky(
   octokit: Octokit,
@@ -160,7 +160,7 @@ export async function clearSticky(
     return undefined;
   }
 
-  // The id may have come from the scan rather than the table (§6.4 step 1).
+  // The id may have come from the scan rather than the table.
   await remember(repoFullName, prNumber, existing, true);
   return existing;
 }

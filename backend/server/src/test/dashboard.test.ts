@@ -199,7 +199,7 @@ test("terminal notes carry the label the comment uses and a task naming the pull
     /In tests\/test_rounding\.py around line 42: ISY flagged "Test weakened to pass"/,
   );
   assert.match(note!.prompt, /behind acme\/api#7/);
-  // The machine key never leaves the pipeline (§8).
+  // The machine key never leaves the pipeline.
   assert.ok(!note!.prompt.includes("test_modified_to_pass"));
 });
 

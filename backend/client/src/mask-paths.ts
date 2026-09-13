@@ -1,6 +1,6 @@
 /**
  * Absolute paths, rewritten so they say where a file is without saying whose
- * machine it is on (§11).
+ * machine it is on.
  *
  * A transcript records paths as the agent saw them —
  * `/home/alice/work/isy/src/a.ts` — and those strings reach a pull request

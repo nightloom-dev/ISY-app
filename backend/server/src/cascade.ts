@@ -64,7 +64,7 @@ export interface SessionDigest {
 }
 
 export interface CascadeResult {
-  /** The last stage that ran, which is what `Analysis.stage` records (§5.1). */
+  /** The last stage that ran, which is what `Analysis.stage` records. */
   stage: CascadeStage;
   /** Sessions whose transcript was actually read. */
   sessionIds: string[];
@@ -76,13 +76,13 @@ export interface CascadeResult {
   digests: SessionDigest[];
   candidates: number;
   triage?: TriageResponse;
-  /** What the publication gate decided (§7.6) — the code decides, not the model. */
+  /** What the publication gate decided — the code decides, not the model. */
   publish: boolean;
   /** Signals for the report: deduped, thresholded, ordered, capped. */
   signals: Signal[];
   /**
    * Every signal that survived cleanup, including the ones the display
-   * threshold keeps out of the comment: the report page shows the lot (§9).
+   * threshold keeps out of the comment: the report page shows the lot.
    */
   signalsAll: Signal[];
   tokensIn: number;
@@ -122,7 +122,7 @@ const PROSE_ANCHORED: ReadonlySet<string> = new Set(["unverified_assumption", "k
  * An agent that writes "that was wrong, fixing it" has already told the
  * reviewer everything such a note carries, and by the next call it has usually
  * fixed it. Repeating it back costs a read and says nothing the transcript did
- * not say out loud — so it is dropped here rather than published (§8).
+ * not say out loud — so it is dropped here rather than published.
  */
 function selfReported(signal: Signal, sessions: readonly Loaded[]): boolean {
   const anchor = signal.anchor;
@@ -213,9 +213,9 @@ export async function sessionDigests(
 }
 
 /**
- * The three stages of §7. Each one can end the analysis in `SILENT`, and the
- * expensive stage never runs on a pull request the cheap ones already cleared.
- * Publication itself is the caller's job: this function only decides.
+ * The three stages of the cascade. Each one can end the analysis in `SILENT`,
+ * and the expensive stage never runs on a pull request the cheap ones already
+ * cleared. Publication itself is the caller's job: this function only decides.
  *
  * `fetchDiff` is a thunk, not a value: stage 2 is its only consumer, so a pull
  * request that goes silent at stage 0 or 1 costs no GitHub call and cannot fail
@@ -260,7 +260,7 @@ export async function runCascade(
   }
 
   /*
-   * What the repository asked to see (§10). Applied here rather than in the
+   * What the repository asked to see. Applied here rather than in the
    * gate alone so a switched-off category costs nothing: it cannot pay for a
    * triage call, and it cannot push the weight over the deep-analysis floor.
    *

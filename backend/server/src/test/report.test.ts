@@ -244,7 +244,7 @@ test("the trail says where it was cut and where the agent stopped working", () =
 
 test("no path from the developer's machine reaches the comment", () => {
   // An analysis stored before masking existed is still re-rendered on every
-  // push, so the comment masks again on the way out (§11).
+  // push, so the comment masks again on the way out.
   const body = render([
     signal({
       files: ["/home/alice/work/isy/src/a.ts"],

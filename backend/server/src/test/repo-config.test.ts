@@ -91,7 +91,7 @@ thresholds:
   assert.equal(config.thresholds.maxSignals, DEFAULT_THRESHOLDS.maxSignals);
 });
 
-test("ignore_paths match the two shapes §10 documents", () => {
+test("ignore_paths match the two shapes .isy.yml actually uses", () => {
   const config = parseRepoConfig(`
 ignore_paths:
   - "vendor/**"

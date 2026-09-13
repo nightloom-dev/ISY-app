@@ -84,7 +84,7 @@ test("matchSessions falls back to the branch only when no SHA matches", {
   assert.deepEqual(nothing, { sessions: [], matchedBy: "none" });
 
   // A session a previous run parsed and found no file edit in never joins
-  // another pull request; one nobody has parsed yet still does (§6.3).
+  // another pull request; one nobody has parsed yet still does.
   const readOnly = await seed("read-only", { headSha: sha("e"), hasFileEdits: false });
   const withEdits = await seed("with-edits", { headSha: sha("e"), hasFileEdits: true });
 

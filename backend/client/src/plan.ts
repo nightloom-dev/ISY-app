@@ -3,7 +3,7 @@
  * line it is worth printing.
  *
  * The CLI cannot see an analysis: a run starts when a pull request webhook
- * matches the session, minutes later or never (§6.3). So the one thing it can
+ * matches the session, minutes later or never. So the one thing it can
  * usefully say is that the next match will be refused — otherwise a plan that
  * ran out looks exactly like a pull request that has not arrived yet.
  */

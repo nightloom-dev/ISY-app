@@ -1,11 +1,11 @@
 /**
  * The two enums the UI speaks that the pipeline does not. Kept in one place so
  * every endpoint answers with the same words: the gate and the prompts reason
- * in `low/medium/high` (§7.5) and must not learn about the front-end names.
+ * in `low/medium/high` and must not learn about the front-end names.
  */
 import type { Severity } from "./stage2.js";
 
-/** FRONT-BACK D5. `low` is an assumption, not a small crisis. */
+/** The front-end's severity names: `low` is an assumption, not a small crisis. */
 export type UiSeverity = "critical" | "friction" | "assumption";
 
 const UI_SEVERITY: Record<Severity, UiSeverity> = {
@@ -30,7 +30,7 @@ export function uiPrTitle(title: string | null | undefined): string {
   return title && title.length > 0 ? title : NO_PR_TITLE;
 }
 
-/** FRONT-BACK D1. The client says `claude`, the design system says `claude-code`. */
+/** The front-end's agent names: the client says `claude`, the UI `claude-code`. */
 export type UiAgent = "claude-code" | "codex-cli" | "kimi-cli" | "gemini-cli" | "unknown";
 
 const UI_AGENT: Record<string, UiAgent> = {

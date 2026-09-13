@@ -99,7 +99,7 @@ const sessionBodySchema = {
     },
     transcript: { type: "string", minLength: 1 },
     // How far the transcript had grown at each commit it spans, oldest first.
-    // Turns a record index into the commit it belongs to (§9).
+    // Turns a record index into the commit it belongs to.
     commits: {
       type: "array",
       maxItems: 100,
@@ -166,7 +166,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
 
   /**
    * What this developer wants to hear about, in the vocabulary `.isy.yml` uses
-   * (§10). Read and written by `isy settings`; the analysis applies them on top
+   *. Read and written by `isy settings`; the analysis applies them on top
    * of the repository's file, and only ever to narrow it.
    */
   app.get("/api/v1/settings", { onRequest: authenticate }, async (request) => {
@@ -267,7 +267,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
       };
 
       // One row per session: a session that grows across several commits
-      // replaces itself rather than leaving its earlier prefix behind (§4.2).
+      // replaces itself rather than leaving its earlier prefix behind.
       const session = await prisma.session.upsert({
         where: { userId_claudeSessionId: identity },
         create: { ...record, ...identity },
@@ -282,7 +282,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
         existing ? "replaced session" : "stored session",
       );
 
-      // The other end of the ordering race (§6.3). A pull request opened before
+      // The other end of the ordering race. A pull request opened before
       // this session arrived matched nothing and stayed silent; now that the
       // session exists, queue the run the webhook had no material for.
       //

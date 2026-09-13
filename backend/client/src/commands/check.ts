@@ -207,7 +207,7 @@ export async function runCheck(
     return;
   }
 
-  // A SessionStart hook must never delay or break the session it announces (§4.2):
+  // A SessionStart hook must never delay or break the session it announces:
   // no network, and any failure means silence rather than a broken launch.
   try {
     // Deliberately without `cwd`: the post-commit hook is per repository and

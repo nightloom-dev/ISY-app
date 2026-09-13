@@ -550,7 +550,7 @@ test("a lock file's body reaches the model from neither the call nor the result"
 test("the deep prompt names no directory on the developer's machine", () => {
   // A transcript reaches this stage through `storage.ts:readTranscript`, which
   // is where masking happens — the gateway is a third party, so the prompt is
-  // as far outside the machine as a published comment is (§11).
+  // as far outside the machine as a published comment is.
   const cwd = "/home/alice/work/isy";
   const raw = [
     JSON.stringify({

@@ -140,7 +140,7 @@ export interface IsyConfig {
   apiBaseUrl?: string;
   extraRedactPatterns?: string[];
   lastUploadAt?: string;
-  /** The client version the server last said it expects (§4.2). */
+  /** The client version the server last said it expects. */
   latestVersion?: string;
   /** The server last answered "waitlisted"; the first accepted upload clears it. */
   waitlisted?: boolean;

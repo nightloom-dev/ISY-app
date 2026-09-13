@@ -28,10 +28,11 @@ const MAX_SIGNALS_FROM_MODEL = 20;
 
 /**
  * Ceiling on the transcripts handed to the deep stage. The context window is 1M
- * tokens (§7.4), and this budget stays well inside it.
+ * tokens, and this budget stays well inside it.
  *
  * ponytail: 2M characters is a guess with a safety margin, not a measurement —
- * §12 sets the honest number once a corpus exists. Tunable without a deploy.
+ * the honest number comes from a corpus of real sessions, once one exists.
+ * Tunable without a deploy.
  */
 export function deepMaxChars(): number {
   return Number(process.env.ISY_DEEP_MAX_CHARS ?? 2_000_000);
@@ -52,7 +53,7 @@ export interface Signal {
   files: string[];
   /** Line in the PR diff, when the model could place it. */
   diffLine: number | null;
-  /** `null` is only legitimate for `known_gap` (§7.5); the gate drops the rest. */
+  /** `null` is only legitimate for `known_gap`; the gate drops the rest. */
   anchor: SignalAnchor | null;
   survivedToDiff: boolean;
   /**
@@ -294,7 +295,7 @@ export interface DeepInput {
 
 export interface DeepInputSource {
   sessionId?: string;
-  /** Full transcript text, already redacted on the client (§4.4). */
+  /** Full transcript text, already redacted on the client. */
   raw: string;
   candidates: readonly Candidate[];
 }
@@ -757,10 +758,10 @@ export function trimForModel(raw: string): TrimmedTranscript {
 }
 
 /**
- * The deep stage input (§7.4): the transcripts stripped to their user and
- * assistant records, the diff, and the stage 0 candidates as hints. The budget
- * is shared evenly, so one huge session cannot push the others out of the
- * request — and it is spent after the trim, on content rather than client state.
+ * The deep stage input: the transcripts stripped to their user and assistant
+ * records, the diff, and the stage 0 candidates as hints. The budget is shared
+ * evenly, so one huge session cannot push the others out of the request — and it
+ * is spent after the trim, on content rather than client state.
  */
 export function buildDeepInput(
   sessions: readonly DeepInputSource[],
@@ -838,7 +839,7 @@ export function resolveAnchors(
 const ajv = new Ajv({ allErrors: true });
 const validateSignals = ajv.compile<ModelSignalsResponse>(SIGNALS_SCHEMA);
 
-/** Throws on anything the schema rejects: the queue retries the whole job (§5.2). */
+/** Throws on anything the schema rejects: the queue retries the whole job. */
 export function parseDeepResponse(json: unknown): ModelSignalsResponse {
   if (!validateSignals(json)) {
     throw new Error(

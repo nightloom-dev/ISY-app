@@ -100,7 +100,7 @@ export interface HotSpot {
 // shape fits is a door the next query goes around.
 export function signalsOf(row: { signals: unknown }): Signal[] {
   // The one door onto stored signals for every dashboard answer, so masking an
-  // analysis written before the rule existed happens once, here (§11).
+  // analysis written before the rule existed happens once, here.
   return Array.isArray(row.signals) ? maskSignals(row.signals as unknown as Signal[]) : [];
 }
 
@@ -190,7 +190,7 @@ function titleOf(row: AnalysisRow): string {
 
 /**
  * The newest run per pull request. Rows arrive newest first, so the first one
- * seen for a pull request wins — that is also FRONT-BACK D4's `max(createdAt)`.
+ * seen for a pull request wins, which is the `max(createdAt)` the UI expects.
  *
  * Errored runs computed nothing, so a pull request whose latest attempt failed
  * shows the last verdict that actually has signals rather than an empty card.
@@ -215,9 +215,9 @@ export function severityCounts(signals: readonly Signal[]): Partial<Record<UiSev
 }
 
 /**
- * FRONT-BACK D3: the status is not a column. A queued or running job for this
- * pull request means work is in flight, and whether an earlier verdict exists
- * is what separates a first analysis from a re-analysis.
+ * The status is not a column. A queued or running job for this pull request
+ * means work is in flight, and whether an earlier verdict exists is what
+ * separates a first analysis from a re-analysis.
  */
 export function statusOf(row: AnalysisRow, queued: ReadonlySet<string>): PrStatus {
   if (!queued.has(`${row.repoFullName}#${row.prNumber}`)) return "ready";
@@ -238,9 +238,9 @@ export function stateOf(row: AnalysisRow, states: PrStates): PrState {
 }
 
 /**
- * Zone 1: one card per still-open pull request (HOMEPAGE_SPEC §2.C, whose empty
- * state reads "No open pull requests"). A closed one moves to the archive
- * rather than disappearing — `archivedPrs` is the other half of the same split.
+ * Zone 1: one card per still-open pull request (the empty state reads "No open
+ * pull requests"). A closed one moves to the archive rather than disappearing —
+ * `archivedPrs` is the other half of the same split.
  */
 export function activePrs(
   rows: readonly AnalysisRow[],
@@ -274,7 +274,7 @@ export function activePrs(
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-/** Session wall-clock behind one analysis, summed (FRONT-BACK C5). */
+/** Session wall-clock behind one analysis, summed. */
 export function durationSecOf(
   row: AnalysisRow,
   sessions: ReadonlyMap<string, SessionRow>,

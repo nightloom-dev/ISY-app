@@ -3,7 +3,7 @@ import type { ApiOptions, Settings } from "../api.js";
 import { readConfig } from "../config.js";
 
 /**
- * The keys an account may set, in the vocabulary `.isy.yml` uses (§10): one set
+ * The keys an account may set, in the vocabulary `.isy.yml` uses: one set
  * of words for the repository file and for the personal setting, because the
  * person reading one is about to read the other.
  */

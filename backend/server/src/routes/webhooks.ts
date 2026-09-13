@@ -7,8 +7,7 @@ import { analyzePrJob, prStateEvent, verifySignature } from "../webhooks.js";
 const WEBHOOK_BODY_BYTES = 1024 * 1024;
 
 /**
- * Whether GitHub is still talking to us, for the dashboard's system panel
- * (FRONT-BACK D9).
+ * Whether GitHub is still talking to us, for the dashboard's system panel.
  *
  * `rejectedAt` is a timestamp rather than a count because the endpoint is
  * public: anyone can post garbage at it, and a count would leave every user's
@@ -58,7 +57,7 @@ export async function registerWebhookRoutes(app: FastifyInstance): Promise<void>
     const payload = analyzePrJob(request.body);
     if (!payload) return reply.code(202).send({ queued: false, state: state?.state });
 
-    // Answer before the analysis runs — GitHub times webhooks out after 10 seconds (§6.2).
+    // Answer before the analysis runs — GitHub times webhooks out after 10 seconds.
     const jobId = await enqueueAnalyzePr(payload);
     request.log.info(
       { jobId, repo: payload.repoFullName, prNumber: payload.prNumber },

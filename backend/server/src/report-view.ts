@@ -11,8 +11,8 @@ import type { Signal } from "./stage2.js";
 
 /**
  * The report page, assembled from what the run already left behind: the signals
- * on the Analysis row and the transcripts on disk (§9). Nothing here calls a
- * model or GitHub — a report is a view over stored data, not a second analysis.
+ * on the Analysis row and the transcripts on disk. Nothing here calls a model
+ * or GitHub — a report is a view over stored data, not a second analysis.
  *
  * The shapes below are the front-end's, spelled out once (`frontend/src/lib/isy.ts`).
  */
@@ -127,7 +127,7 @@ export interface FrictionIndex {
 /**
  * One section of the report: a session, with its own clock.
  *
- * Several sessions can feed one pull request (§6.3), and laying them end to end
+ * Several sessions can feed one pull request, and laying them end to end
  * on a single scale made a day-long pause read as one prolonged run. Each
  * section restarts at `+00:00` and says whose work it is.
  */
@@ -160,7 +160,7 @@ export interface ReportViewData {
   transcript: TranscriptMessageData[];
 }
 
-/** DESIGN_SYSTEM §6 — fourteen event types collapsed into seven groups. */
+/** Fourteen event types collapsed into the seven groups the page draws. */
 const KIND_BY_TOOL: Record<string, NodeKind> = {
   Read: "read",
   Grep: "read",
@@ -194,7 +194,7 @@ function toolUseOf(
   return typeof block.raw.id === "string" ? useById.get(block.raw.id) : undefined;
 }
 
-/** COMPONENTS §B — a group is three or more consecutive nodes of one run. */
+/** A group is three or more consecutive nodes of one run. */
 const GROUP_MIN = 3;
 /**
  * A pause this long ends a run. Without it two unrelated passes over one file,
@@ -256,7 +256,7 @@ function targetOf(use: ToolUse): string | undefined {
  */
 const MAX_ROWS = 2000;
 const MAX_CONTENT = 4000;
-/** COMPONENTS §I — three lines either side of a change, as `git diff` shows. */
+/** Three lines either side of a change, as `git diff` shows. */
 const DIFF_CONTEXT = 3;
 /** Unchanged runs are folded away, so this buys a lot more of an edit than it used to. */
 const MAX_DIFF_LINES = 80;
@@ -279,9 +279,9 @@ function roleOf(record: TranscriptRecord | undefined): string {
 /**
  * What a node says it did.
  *
- * Prompts and `thinking` are never quoted (§7.4, §11.1): a message node says
- * that a message happened and the drawer is where the text lives. Tool calls
- * are what the agent *did*, so those carry their argument, exactly as the
+ * Prompts and `thinking` are never quoted: a message node says that a
+ * message happened and the drawer is where the text lives. Tool calls are
+ * what the agent *did*, so those carry their argument, exactly as the
  * evidence trail in the pull request comment already does.
  */
 function labelOfBlock(block: ContentBlock, record: TranscriptRecord | undefined): string {
@@ -301,7 +301,7 @@ const VERB: Record<string, string> = {
  * A path as the reader would say it.
  *
  * Everything under the working directory arrives relative already — masking
- * made it so on the way out of storage (§11), and the working directory itself
+ * made it so on the way out of storage, and the working directory itself
  * came through as `.`. So a path still absolute here is somewhere else: `/etc`,
  * another checkout. The last two segments keep enough to tell two `core.py`
  * apart, with the cut marked so nobody reads it as a real path.
@@ -375,8 +375,8 @@ function identityOf(block: ContentBlock): string | undefined {
  * record indices it hands out are what a `commits` mark counts against
  * (`routes/sessions.ts`), so dropping one there would move a session's history
  * out from under its commits. The index kept here is the original one, so the
- * ids built from it — which the drawer's anchors are (FRONT-BACK D6) — are the
- * same ids whether or not anything was dropped.
+ * ids built from it — which the drawer's anchors are — are the same ids whether
+ * or not anything was dropped.
  */
 export function distinctBlocks(session: ParsedSession): { block: ContentBlock; index: number }[] {
   const seen = new Set<string>();
@@ -410,7 +410,7 @@ function secondsSince(base: number, timestamp: string | undefined): number | und
  *
  * `tool_result` blocks produce nothing: a result belongs to the call that asked
  * for it and shows up in the drawer under that call. Subagent work is kept and
- * marked rather than hidden (§14) — the design system has no flag for it, so
+ * marked rather than hidden — the design system has no flag for it, so
  * the label carries the mark.
  *
  * `ends` collects when each node's work finished — a tool's result timestamp,
@@ -452,17 +452,17 @@ export function feedNodes(
 
     nodes.push({
       // The transcript message shares this id, which is what lets an insight
-      // anchored on a uuid scroll the drawer to the right place (FRONT-BACK D6).
+      // anchored on a uuid scroll the drawer to the right place.
       id,
       t,
       kind: use ? kindOfTool(use.name) : block.type === "thinking" ? "thinking" : "message",
       label: block.isSidechain ? `Subagent · ${label}` : label,
-      // Thinking is the one thing the drawer does not carry (§11.1), so there
+      // Thinking is the one thing the drawer does not carry, so there
       // is nothing behind the node to open.
       hasTrace: block.type !== "thinking",
       target: use ? targetOf(use) : undefined,
       path: path && !label.includes(path) ? path : undefined,
-      // Neither reasoning nor assistant prose is ever quoted (§11.1), so a row
+      // Neither reasoning nor assistant prose is ever quoted, so a row
       // for one carries no information a run header cannot carry as a count.
       // A user turn is the opposite: it is where the work changed direction.
       quiet: !use && (block.type === "thinking" || roleOf(record) !== "user") ? true : undefined,
@@ -858,7 +858,7 @@ export function transcriptMessages(session: ParsedSession): TranscriptMessageDat
  * a function of the signals alone is what lets the triage list and the report
  * page show the same number without the list opening a transcript.
  *
- * ponytail: no corpus behind the bands yet; §12 calibrates them once one exists.
+ * ponytail: no corpus behind the bands yet; they get calibrated once one exists.
  */
 const BAND: Record<UiSeverity, { floor: number; ceiling: number }> = {
   critical: { floor: 8, ceiling: 10 },
@@ -870,9 +870,9 @@ const BAND: Record<UiSeverity, { floor: number; ceiling: number }> = {
  * The ceiling of the CLEAN band: the floor of `friction`, so a run is clean
  * while nothing above an assumption came back. Assumptions are notes, not
  * findings, and the card already prints them green (`thresholdOf`, front end) —
- * a lower ceiling put those pull requests under the flagged tab wearing a
- * CLEAN band. Named rather than spelled at the call sites: §12 recalibrates the
- * bands one day, and "the dashboard hides quiet pull requests" has to survive it.
+ * a lower ceiling put those pull requests under the flagged tab wearing a CLEAN
+ * band. Named rather than spelled at the call sites: the bands get recalibrated
+ * one day, and "the dashboard hides quiet pull requests" has to survive it.
  */
 export const CLEAN_CEILING = 5;
 
@@ -942,7 +942,7 @@ function modelOf(session: ParsedSession): string | undefined {
  * of the sessions behind it.
  *
  * Sessions are laid end to end on one timeline: several sessions can feed one
- * pull request (§6.3), and the reader wants one story rather than a tab per
+ * pull request, and the reader wants one story rather than a tab per
  * upload.
  */
 export function buildReportView(source: ReportSource): ReportViewData {

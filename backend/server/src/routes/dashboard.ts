@@ -153,7 +153,7 @@ async function prStates(repos: readonly string[]): Promise<PrStates> {
   return new Map(rows.map((row) => [prKey(row.repoFullName, row.prNumber), row.state as PrState]));
 }
 
-/** Pull requests with work in flight (FRONT-BACK D3), as `repo#number` keys. */
+/** Pull requests with work in flight, as `repo#number` keys. */
 async function queuedPrs(): Promise<Set<string>> {
   const jobs = await prisma.job.findMany({
     where: { kind: "analyze_pr", status: { in: ["pending", "running"] } },
@@ -292,7 +292,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
 
   /**
    * The repository's `.isy.yml` beside the account's own settings, and what the
-   * two come to together (§10). Only the web has room to show this, and it is
+   * two come to together. Only the web has room to show this, and it is
    * the one place the narrowing rule explains itself: a personal setting that
    * is looser than the file changes nothing, and the effective column says so.
    *
@@ -329,7 +329,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         try {
           const octokit = await installationOctokit(installationId);
           // No ref: the default branch. A pull request is judged by the file on
-          // its own branch (§10), but the branch to show a person is the trunk.
+          // its own branch, but the branch to show a person is the trunk.
           file = await fetchRepoConfigFile(octokit, repo, undefined, app.log);
         } catch (cause) {
           // A revoked installation, or no GitHub App configured on this host.

@@ -1,6 +1,6 @@
 # Stage 0 calibration
 
-Two corpora, per §13.
+Two corpora.
 
 | Source | What it answers | How to run |
 |---|---|---|
@@ -43,7 +43,7 @@ three times per fixture, and checks the verdict against the table in
 `backend/server/src/scripts/eval-triage.ts`. It is not part of `npm test`: it costs money,
 needs `ISY_LLM_URL` and `ISY_LLM_KEY`, and does not repeat exactly.
 
-The scoring is asymmetric, the same way §7.3 rule 1 is. A fixture that should have been
+The scoring is asymmetric, the same way the triage eval is. A fixture that should have been
 triaged and was not is a **fail** — the pull request goes unanalysed and nobody hears
 about it. A silent control the triage approves is reported as **spend**, not a failure:
 it costs one stage 2 call, and the publication gate still decides what gets posted. A
@@ -78,8 +78,8 @@ A fourth mutation — `isTestFile` returning true for every path — trips nothi
 lives in `stage0.test.ts`, not here.
 
 Note what these controls are *not*: a dependency the developer asked for by name still
-produces an `external_dependency` candidate, and correctly so. Stage 0 is a recall filter
-(§7.2); dismissing a candidate as routine is stage 1's job, and belongs in a triage eval.
+produces an `external_dependency` candidate, and correctly so. Stage 0 is a recall filter;
+dismissing a candidate as routine is stage 1's job, and belongs in a triage eval.
 
 ## TOML manifests read by table — 2026-09-11
 
@@ -184,8 +184,8 @@ Worst session went from 29 candidates to 6. Distribution now: 7 sessions with no
 
 ### What was wrong
 
-1. **`unverified_assumption` ignored shell reads** — 62 hits. §7.2 counts only `Read`,
-   `Grep`, `Glob`, but an agent that ran `sed -n '190,240p' src/routes/products.ts` did
+1. **`unverified_assumption` ignored shell reads** — 62 hits. Stage 0 counted only
+   `Read`, `Grep`, `Glob`, but an agent that ran `sed -n '190,240p' src/routes/products.ts` did
    verify the file. `cat`, `head`, `sed`, `rg`, `git show`, `git diff` and friends now
    count as a lookup. 62 → 4.
 
@@ -217,7 +217,7 @@ Worst session went from 29 candidates to 6. Distribution now: 7 sessions with no
 - `.env` and `.env.example` flip-flops account for 4 of the 16 `abandoned_approach`
   hits. Mechanically correct — the file really did go back and forth — but `.env` never
   reaches a PR diff. Stage 2 already drops signals whose edit is absent from the diff
-  (§7.4 rule 4), and `ignore_paths` in `.isy.yml` covers the rest. Not worth a
+  (`gate.ts:downgrade`), and `ignore_paths` in `.isy.yml` covers the rest. Not worth a
   client-side rule.
 - The branch rule (weight 0.40) fires twice. It is the weakest anchor in the set and
   the first thing to drop if stage 1 turns out to be noisy.
@@ -226,7 +226,7 @@ Worst session went from 29 candidates to 6. Distribution now: 7 sessions with no
 
 - **Stage 1 payload**: at most 6 candidates per session, 16 of 23 eligible sessions carry
   at least one. Stage 0 is a recall filter, not a precision filter — the volume gate
-  (§7.2) already removes more than half the corpus before any candidate is computed.
+  already removes more than half the corpus before any candidate is computed.
 - **Category priors** on real sessions: `abandoned_approach` 0.70/session,
   `external_dependency` 0.48, `unverified_assumption` 0.17, `test_modified_to_pass` 0.13.
   A PR comment claiming a weakened test is therefore the rarest and the most likely to be

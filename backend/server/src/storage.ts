@@ -11,9 +11,10 @@ function dataDir(): string {
 }
 
 /**
- * ponytail: raw transcripts live on the local disk (a PaaS volume). §5.3 wants
- * S3-compatible storage — swap the two functions below once a bucket exists,
- * `rawPath` is already the only thing the database knows about.
+ * ponytail: raw transcripts live on the local disk (a PaaS volume).
+ * S3-compatible storage is the eventual plan — swap the two functions below
+ * once a bucket exists, `rawPath` is already the only thing the database knows
+ * about.
  */
 export async function storeTranscript(
   userId: string,
@@ -29,8 +30,8 @@ export async function storeTranscript(
 }
 
 /**
- * The stored gzip JSONL as text, ready for the parser (§7.2), with every
- * absolute path masked (§11).
+ * The stored gzip JSONL as text, ready for the parser, with every absolute path
+ * masked.
  *
  * The masking sits here rather than at each caller because this is the only
  * door out of storage: the cascade and the report page both come through it,
@@ -64,7 +65,7 @@ export async function deleteTranscript(rawPath: string): Promise<void> {
 /**
  * One LLM call written next to the transcripts, on the same volume. Nothing
  * reads these back: they exist so that a person on the server can open the
- * exact prompt and answer behind an analysis of a pull request (§7.3, §7.4).
+ * exact prompt and answer behind an analysis of a pull request.
  *
  * `repoFullName` comes off a webhook payload, so the two path segments are
  * built from a whitelist rather than from whatever GitHub sent.

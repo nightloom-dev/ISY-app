@@ -925,7 +925,7 @@ const READER = /^\s*(?:sudo\s+)?(?:cat|head|tail|less|more|bat|nl|wc|sed|awk|rg|
  *
  * Stage 0 only ever sees a redacted transcript — `analyze.ts` redacts before it
  * parses, the server masks on the way out of storage — and redaction is what
- * makes a path inside the working directory relative (§11). So the question is
+ * makes a path inside the working directory relative. So the question is
  * the shape of the path, and there is no working directory left to compare
  * against: `.` is all that survives of it.
  */

@@ -157,7 +157,7 @@ function rows(report: CommitReport): Row[] {
 
 /**
  * Silence is the default: a commit that surfaced nothing new prints nothing at
- * all, the same rule the pull request comment follows (§7.6).
+ * all, the same rule the pull request comment follows.
  */
 export function formatCommit(report: CommitReport): string | undefined {
   if (report.candidates.length === 0) return undefined;

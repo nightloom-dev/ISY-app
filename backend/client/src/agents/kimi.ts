@@ -350,7 +350,7 @@ export const kimiAgent: Agent = {
       await mkdir(isyHome(), { recursive: true, mode: 0o700 });
       await appendFile(pendingAlertPath(), `${message}\n`);
     } catch {
-      // An alert is never worth breaking a session over (§4.2).
+      // An alert is never worth breaking a session over.
     }
   },
 };

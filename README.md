@@ -21,7 +21,7 @@ A hook captures the transcript of an agent session, the server matches it agains
 request, and a cascade of three stages decides whether anything is worth saying. On a clean
 pull request ISY stays quiet: no comment, no placeholder.
 
-Original spec: [`TZ.md`](TZ.md). Repository map for AI assistants: [`AGENTS.md`](AGENTS.md).
+Repository map for AI assistants: [`AGENTS.md`](AGENTS.md).
 
 ## How it works
 

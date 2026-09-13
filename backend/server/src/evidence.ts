@@ -3,11 +3,11 @@ import type { ParsedSession, ToolUse } from "isy/types";
 /**
  * How the agent reached a signal, in the reviewer's terms: the last few tool
  * calls before the record the model anchored on. The body alone reads as an
- * assertion — the trail is what makes it checkable (§8).
+ * assertion — the trail is what makes it checkable.
  *
  * Only tool calls, never message or thinking text: quoting the developer's
- * prompts or the agent's reasoning is ruled out by §11, and a tool call is what
- * the agent did rather than what it said.
+ * prompts or the agent's reasoning is ruled out on privacy grounds, and a tool
+ * call is what the agent did rather than what it said.
  */
 export interface EvidenceStep {
   /** Record index within the session, so two steps are visibly ordered. */

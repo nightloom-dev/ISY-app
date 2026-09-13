@@ -19,11 +19,12 @@ const CATEGORIES: SignalCategory[] = [
 ];
 
 /**
- * Caps on the compressed session view (§7.3). Thinking blocks dominate the
+ * Caps on the compressed session view. Thinking blocks dominate the
  * volume, so they get an explicit budget and everything else a plain cap.
  *
- * ponytail: the numbers are guesses. §12 sets the honest ones once a corpus of
- * real sessions exists — until then a long session loses its oldest thinking.
+ * ponytail: the numbers are guesses. The honest ones come from a corpus of real
+ * sessions, once one exists — until then a long session loses its oldest
+ * thinking.
  */
 export const MAX_THINKING_CHARS = 40_000;
 export const MAX_THINKING_BLOCK_CHARS = 2_000;
@@ -145,7 +146,7 @@ function truncate(text: string, limit: number): string {
 }
 
 /**
- * The compressed view stage 1 runs on (§7.3): candidates, thinking and tool
+ * The compressed view stage 1 runs on: candidates, thinking and tool
  * metadata. Tool result bodies stay out — that is the whole point of the stage,
  * and `stage1.test.ts` guards it.
  */
@@ -214,7 +215,7 @@ function omitted(total: number, kept: number): number | undefined {
 const ajv = new Ajv({ allErrors: true });
 const validateTriage = ajv.compile<TriageResponse>(TRIAGE_SCHEMA);
 
-/** Throws on anything the schema rejects: the queue retries the whole job (§5.2). */
+/** Throws on anything the schema rejects: the queue retries the whole job. */
 export function parseTriageResponse(json: unknown): TriageResponse {
   if (!validateTriage(json)) {
     throw new Error(`triage response does not match the schema: ${ajv.errorsText(validateTriage.errors)}`);

@@ -110,7 +110,7 @@ function attribute(transcript: string): { breakdown: Breakdown; records: number 
 async function measure(file: string): Promise<Measured> {
   // The fixture is a transcript as it was recorded; production only ever hands
   // a model one that came back through `storage.ts:readTranscript`. Masked here
-  // too, or the measurement is of an input the models never get (§11).
+  // too, or the measurement is of an input the models never get.
   const raw = maskTranscript(await readFile(file, "utf8"));
   const trimmed = trimForModel(raw);
   const { breakdown, records } = attribute(trimmed.transcript);

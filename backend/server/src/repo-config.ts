@@ -5,7 +5,7 @@ import { DEFAULT_THRESHOLDS } from "./gate.js";
 import type { Thresholds } from "./gate.js";
 import type { Signal } from "./stage2.js";
 
-/** The file, at the root of the pull request's branch (§10). */
+/** The file, at the root of the pull request's branch. */
 export const CONFIG_PATH = ".isy.yml";
 
 /** Every category the pipeline knows, in the order the settings screen lists them. */
@@ -23,7 +23,7 @@ export const CATEGORIES: readonly SignalCategory[] = [
 ];
 
 export interface RepoConfig {
-  /** ISY does nothing at all on this repository (§11.1). */
+  /** ISY does nothing at all on this repository. */
   disabled: boolean;
   /**
    * The categories that may reach the pull request. `undefined` means the file
@@ -70,7 +70,7 @@ function readCategories(
       continue;
     }
     // A typo that silently re-enables a category the repository meant to switch
-    // off is the failure worth a line in the log (§10).
+    // off is the failure worth a line in the log.
     log?.warn({ config: CONFIG_PATH, entry }, "unknown category in .isy.yml, ignored");
   }
   return known;
@@ -84,7 +84,7 @@ function readStrings(value: unknown): string[] {
 /**
  * The repository's own settings, or the defaults. Every failure — broken YAML,
  * a scalar where a map belongs, a threshold out of range — falls back rather
- * than throwing: a pull request must never be blocked by its own config (§10).
+ * than throwing: a pull request must never be blocked by its own config.
  */
 export function parseRepoConfig(text: string, log?: FastifyBaseLogger): RepoConfig {
   let raw: unknown;
@@ -127,9 +127,9 @@ const ANY_DIRS = "\u0000";
 const ANY = "\u0001";
 
 // ponytail: one regular expression per glob — `**` crosses separators, `*` and
-// `?` do not. Enough for the two shapes §10 documents, `vendor/**` and
-// `**/*.generated.*`; reach for a matcher library only when a repository turns
-// up needing brace expansion or negation.
+// `?` do not. Enough for the two shapes `.isy.yml` actually uses, `vendor/**`
+// and `**/*.generated.*`; reach for a matcher library only when a repository
+// turns up needing brace expansion or negation.
 function globToRegExp(glob: string): RegExp {
   const source = glob
     .replace(/[.+^${}()|[\]\\]/g, "\\$&")
@@ -290,7 +290,7 @@ export function combineUserSettings(all: readonly UserSettings[]): UserSettings 
   };
 }
 
-/** The repository's settings, narrowed by the account's. Never widened (§10). */
+/** The repository's settings, narrowed by the account's. Never widened. */
 export function narrow(base: RepoConfig, user: UserSettings): RepoConfig {
   const categories =
     base.categories === undefined

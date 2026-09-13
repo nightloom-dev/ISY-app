@@ -9,7 +9,7 @@ import { clock, day, span } from "./time.js";
 
 /**
  * Trailer that makes the comment findable again when the `PrComment` row is
- * gone (§6.4). Changing it orphans every comment already published.
+ * gone. Changing it orphans every comment already published.
  */
 export const MARKER = "<!-- isy:report:v1 -->";
 
@@ -19,7 +19,7 @@ const CLEAN = "Analysed, nothing above the publication threshold.";
 const STAGE0 =
   "Sessions matched, but the stage-0 heuristics gate filtered them all out (too short or no file edits). Nothing to analyse.";
 
-/** Human-readable names, never the machine keys (§8). */
+/** Human-readable names, never the machine keys. */
 export const CATEGORY_LABELS: Record<SignalCategory, string> = {
   abandoned_approach: "Abandoned approach",
   unverified_assumption: "Unverified assumption",
@@ -33,7 +33,7 @@ export const CATEGORY_LABELS: Record<SignalCategory, string> = {
   stale_context: "Resumed on stale context",
 };
 
-/** How far the cascade got, in the reviewer's words rather than §7's stage numbers. */
+/** How far the cascade got, in the reviewer's words rather than stage numbers. */
 const STAGE_LABELS: Record<CascadeStage, string> = {
   heuristics: "heuristics",
   flash: "triage",
@@ -55,7 +55,7 @@ export interface PrRef {
 }
 
 export interface ReportInput extends PrRef {
-  /** Already deduped, thresholded and ordered by the gate (§7.6). */
+  /** Already deduped, thresholded and ordered by the gate. */
   signals: readonly Signal[];
   sessionCount: number;
   analysisId: string;
@@ -63,7 +63,7 @@ export interface ReportInput extends PrRef {
 
 /**
  * The report page is a separate day's work and the first thing on the cut list
- * (§15), so an unset base URL drops the link instead of printing a broken one.
+ *, so an unset base URL drops the link instead of printing a broken one.
  */
 function reportLink(analysisId: string, label = "full report"): string {
   const baseUrl = process.env.PUBLIC_BASE_URL;
@@ -116,7 +116,7 @@ function fileLink(file: string, diffLine: number | null, pr: PrRef): string {
 /**
  * The scannable half of a signal: what it is, how sure the model was, and where
  * to look. Severity and confidence are printed because the gate already ranks
- * on them — hiding them leaves the reviewer guessing why a note is here (§7.6).
+ * on them — hiding them leaves the reviewer guessing why a note is here.
  */
 function heading(signal: Signal, pr: PrRef): string {
   const file = signal.files[0];
@@ -152,7 +152,7 @@ const TIME_WIDTH = 5;
 
 /**
  * The tool calls behind the note, folded away. Collapsed rather than inline
- * because §8 is explicit that the comment is scanned: the trail is for the
+ * because the comment is scanned rather than read: the trail is for the
  * reviewer who does not believe the body, and it costs nothing until then.
  *
  * Drawn as a preformatted timeline rather than a bullet list. The list version
@@ -271,8 +271,9 @@ function when(signal: Signal): string {
  * enough for an instruction that invents nothing.
  *
  * Self-contained on purpose. The session that earned the note is over by the
- * time anyone reads it, and §11 rules out quoting its prompts or its thinking,
- * so the fixing agent gets a place, a finding and a task rather than a history.
+ * time anyone reads it, and privacy rules out quoting its prompts or its
+ * thinking, so the fixing agent gets a place, a finding and a task rather than
+ * a history.
  */
 export function agentPromptText(
   signal: Signal,
@@ -293,7 +294,7 @@ export function agentPromptText(
   ].join("\n\n");
 }
 
-/** Collapsed for the same reason as the trail: it costs nothing until wanted (§8). */
+/** Collapsed for the same reason as the trail: it costs nothing until wanted. */
 function agentPrompt(signal: Signal, pr: PrRef): string {
   return [
     "<details><summary>🤖 Prompt for AI agents</summary>",
@@ -305,7 +306,7 @@ function agentPrompt(signal: Signal, pr: PrRef): string {
   ].join("\n");
 }
 
-/** One block per signal: a heading to scan, a body to read, a trail to check, a task to hand off (§8). */
+/** One block per signal: a heading to scan, a body to read, a trail to check, a task to hand off. */
 function section(signal: Signal, pr: PrRef): string {
   const parts = [`${heading(signal, pr)}\n${signal.body}`];
   if (signal.evidence) parts.push(trail(signal.evidence));
@@ -318,7 +319,7 @@ function footer(lead?: string): string {
   return ["---", lead, MARKER].filter(Boolean).join("\n");
 }
 
-/** Sticky body posted once sessions match, before the cascade runs (§6.4). */
+/** Sticky body posted once sessions match, before the cascade runs. */
 export function renderStarted(sessionCount: number): string {
   const n = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
   return [HEADING, `Analysis in progress — ${n} matched.`, footer()].join("\n\n");
@@ -358,7 +359,7 @@ function callout(signals: readonly Signal[], analysisId: string): string | undef
   ].join("\n");
 }
 
-/** The comment body for a pull request the gate cleared for publication (§8). */
+/** The comment body for a pull request the gate cleared for publication. */
 export function renderReport({ signals: stored, sessionCount, analysisId, ...pr }: ReportInput): string {
   // The last gate before GitHub. Everything published here was masked when it
   // was stored; a comment re-rendered from an older analysis was not.
@@ -374,13 +375,13 @@ export function renderReport({ signals: stored, sessionCount, analysisId, ...pr 
 }
 
 /**
- * The comment for a run that found nothing worth publishing (§6.4 rule 4).
- * Updated rather than deleted: deletion breaks the links in the PR timeline.
+ * The comment for a run that found nothing worth publishing. Updated rather
+ * than deleted: deletion breaks the links in the PR timeline.
  *
  * The lead line is what makes a clean pull request distinguishable from one
  * ISY never looked at — the run is on the record even when the report is
  * empty. A pull request with no sessions at all still gets no comment: that
- * silence is the product decision (§6.3), and the caller keeps it.
+ * silence is the product decision, and the caller keeps it.
  *
  * `hadSignals` picks the wording: retiring findings that were published before
  * is a different message from a run that never had any. A clean run stopped at

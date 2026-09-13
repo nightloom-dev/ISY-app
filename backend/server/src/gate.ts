@@ -1,7 +1,7 @@
 import type { Severity, Signal } from "./stage2.js";
 
 /**
- * The publication decision belongs to code, not to the model (§7.6). Defaults
+ * The publication decision belongs to code, not to the model. Defaults
  * lean towards silence: a lone low-severity signal never earns a comment.
  */
 export interface Thresholds {
@@ -19,7 +19,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
 const RANK: Record<Severity, number> = { low: 1, medium: 2, high: 3 };
 const LOWER: Record<Severity, Severity> = { high: "medium", medium: "low", low: "low" };
 
-/** Categories whose whole point is that the change did not reach the diff (§7.4). */
+/** Categories whose whole point is that the change did not reach the diff. */
 export const SURVIVAL_EXEMPT: ReadonlySet<string> = new Set([
   "abandoned_approach",
   "known_gap",
@@ -42,7 +42,7 @@ export interface GateResult {
 
 /**
  * A signal whose edit did not survive into the diff matters less — unless the
- * category is about work that was dropped on purpose (§7.4 rule 4).
+ * category is about work that was dropped on purpose.
  */
 function downgrade(signal: Signal): Signal {
   if (signal.survivedToDiff || SURVIVAL_EXEMPT.has(signal.category)) return signal;
@@ -52,7 +52,7 @@ function downgrade(signal: Signal): Signal {
 /**
  * ponytail: near-duplicate titles are compared by a normalised 40-character
  * prefix. Cheap and good enough for two sessions describing the same edit;
- * revisit only if the corpus shows it merging unrelated signals (§13).
+ * revisit only if the corpus shows it merging unrelated signals.
  */
 export function dedupeKey(signal: Signal): string {
   const title = signal.title.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 40);
@@ -64,7 +64,7 @@ function byImportance(a: Signal, b: Signal): number {
   return b.confidence - a.confidence;
 }
 
-/** Duplicates across the sessions of one PR collapse into the strongest copy (§14). */
+/** Duplicates across the sessions of one PR collapse into the strongest copy. */
 export function dedupe(signals: readonly Signal[]): Signal[] {
   const best = new Map<string, Signal>();
 
@@ -84,14 +84,14 @@ function publishable(signal: Signal, thresholds: Thresholds): boolean {
 
 /**
  * Turns the raw stage 2 output into a publication decision and the list that
- * goes into the comment (§7.6). Thresholds are an argument, not a config read:
- * `.isy.yml` fills them in later without touching this function (§10).
+ * goes into the comment. Thresholds are an argument, not a config read:
+ * `.isy.yml` fills them in later without touching this function.
  */
 export function applyGate(
   signals: readonly Signal[],
   thresholds: Thresholds = DEFAULT_THRESHOLDS,
 ): GateResult {
-  // §7.5: only known_gap may come without an anchor. Anything else is unproven.
+  // Only known_gap may come without an anchor. Anything else is unproven.
   const anchored = signals.filter(
     (signal) => signal.anchor !== null || signal.category === "known_gap",
   );

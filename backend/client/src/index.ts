@@ -126,7 +126,7 @@ async function run(
       return runCommitCommand({ json: values.json, hook: false }, process.cwd());
     }
     case "upload": {
-      // A SessionEnd hook must not break the session it reports on (§4.2).
+      // A SessionEnd hook must not break the session it reports on.
       if (values.hook) {
         try {
           const report = await runUpload(

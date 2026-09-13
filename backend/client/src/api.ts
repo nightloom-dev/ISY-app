@@ -15,7 +15,7 @@ export const DEFAULT_API_BASE_URL = "https://isy-production.up.railway.app";
 
 export interface UploadPayload {
   sessionId: string;
-  /** Which CLI recorded this (§4.5). The server cannot tell Codex from Claude Code. */
+  /** Which CLI recorded this. The server cannot tell Codex from Claude Code. */
   agent?: string;
   contentHash: string;
   startedAt: string;
@@ -166,7 +166,7 @@ export async function verifyToken(
   return { ok: true, githubLogin, waitlisted };
 }
 
-/** One finding as the terminal shows it, task included (§8). */
+/** One finding as the terminal shows it, task included. */
 export interface Note {
   label: string;
   severity: string;

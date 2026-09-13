@@ -27,7 +27,7 @@ import { randomId } from "./tokens.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
 
 const ANALYZE_PR = "analyze_pr";
-/** Backoff between retries, in order (§5.2). Running out of entries fails the job. */
+/** Backoff between retries, in order. Running out of entries fails the job. */
 const RETRY_DELAYS_MS = [1, 5, 25].map((minutes) => minutes * 60_000);
 const STALE_LOCK_MS = 15 * 60_000;
 const POLL_MS = 2000;
@@ -145,7 +145,7 @@ export function isFinalAttempt(cause: unknown, attempts: number): boolean {
 
 /**
  * Queues an analysis of a PR. A pending job for the same PR is updated in place
- * instead of duplicated, so a burst of pushes costs one analysis (§6.2).
+ * instead of duplicated, so a burst of pushes costs one analysis.
  *
  * ponytail: two webhooks landing at the same millisecond can both miss the
  * pending row and queue twice — the worker would just analyse the PR twice.
@@ -161,7 +161,7 @@ export async function enqueueAnalyzePr(payload: AnalyzePrPayload): Promise<strin
     create: {
       repoFullName: payload.repoFullName,
       prNumber: payload.prNumber,
-      // Only an open pull request produces an analysed action (§6.2), so this is
+      // Only an open pull request produces an analysed action, so this is
       // a fact about the event rather than a guess.
       state: "open",
       branch: payload.branch,
@@ -222,7 +222,7 @@ export async function enqueueForSession(session: {
   return jobIds;
 }
 
-/** Takes one due job, skipping rows another worker is already holding (§5.2). */
+/** Takes one due job, skipping rows another worker is already holding. */
 export async function claimJob(): Promise<Job | undefined> {
   const rows = await prisma.$queryRaw<Job[]>`
     UPDATE "Job" SET status = 'running', "lockedAt" = now(), attempts = attempts + 1
@@ -247,11 +247,11 @@ async function reclaimStale(log: FastifyBaseLogger): Promise<void> {
 }
 
 /**
- * Every run of the cascade leaves one row, whatever it decided (§5.1). A PR
+ * Every run of the cascade leaves one row, whatever it decided. A PR
  * nobody has a session for leaves a trace in the database and nothing in
- * GitHub — silence is the product decision, not an error (§6.3).
+ * GitHub — silence is the product decision, not an error.
  *
- * Returns the row id: the report link in the comment is built from it (§8).
+ * Returns the row id: the report link in the comment is built from it.
  */
 async function recordAnalysis(
   payload: AnalyzePrPayload,
@@ -275,7 +275,7 @@ async function recordAnalysis(
       stage: result.stage,
       outcome,
       // The whole kept list, not the capped display one: the report page shows
-      // the signals the comment left out (§9).
+      // the signals the comment left out.
       signals: (result.signalsAll ?? []) as unknown as Prisma.InputJsonValue,
       tokensIn: result.tokensIn,
       tokensOut: result.tokensOut,
@@ -289,8 +289,8 @@ async function recordAnalysis(
 }
 
 /**
- * Records the run and brings the sticky comment in line with it (§6.4): the
- * report when the gate published, the "no signals left" text when a comment
+ * Records the run and brings the sticky comment in line with it: the report
+ * when the gate published, the "no signals left" text when a comment
  * already exists and the signals are gone, nothing in GitHub otherwise.
  *
  * `existing` is the sticky id already resolved by the caller (often after posting
@@ -312,10 +312,10 @@ async function settle(
   const publish = result.publish === true;
 
   // The row comes before every GitHub call: the report link is built from its id
-  // (§8), and a listing that fails on a rate limit must not throw away the record
+  //, and a listing that fails on a rate limit must not throw away the record
   // of a run that already paid for both LLM stages.
   // Emptying a comment is not a publication: the outcome follows the gate, so
-  // `published` keeps meaning "these signals reached the pull request" (§5.1).
+  // `published` keeps meaning "these signals reached the pull request".
   //
   // ponytail: a publication that fails after this leaves a row claiming
   // `published` and the retry adds a second one. Cheaper than holding a
@@ -378,7 +378,7 @@ async function settle(
       renderNoSignals({ ...summary, hadSignals: true }),
     );
   } else {
-    // No sessions and no comment to retire: complete silence (§6.3).
+    // No sessions and no comment to retire: complete silence.
     return analysisId;
   }
 
@@ -563,7 +563,7 @@ async function analyzePr(
 
   if (sessions.length === 0) {
     // Silent, but not inert: a force-push that leaves the PR with no matching
-    // session still has to retire the findings of the run that had one (§6.4).
+    // session still has to retire the findings of the run that had one.
     const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
     await settle(
       octokit,
@@ -581,9 +581,9 @@ async function analyzePr(
   log.info(context, "matched sessions to the pull request");
 
   // Read from the branch under review, so a pull request changes the settings it
-  // is itself judged by (§10). `disabled` stops here: no cascade, no comment,
+  // is itself judged by. `disabled` stops here: no cascade, no comment,
   // and an existing one is left alone — deleting it would break the links in
-  // the timeline (§6.4).
+  // the timeline.
   const config = narrow(
     await fetchRepoConfig(octokit, payload.repoFullName, payload.prHeadSha, log),
     await settingsOf(sessions, log),
@@ -699,7 +699,7 @@ async function analyzePr(
       return await prDiff(octokit, payload.repoFullName, payload.prNumber);
     } catch (cause) {
       // An oversized or unborn diff is not worth retrying: stage 2 works without
-      // it, it just cannot tell whether an edit survived into the PR (§7.4).
+      // it, it just cannot tell whether an edit survived into the PR.
       if (!isDiffUnavailable(cause)) throw cause;
       log.warn({ err: cause, ...context }, "pull request diff unavailable, stage 2 runs without it");
       return { text: "", truncated: true };
@@ -806,7 +806,7 @@ async function runJob(job: Job, log: FastifyBaseLogger): Promise<void> {
  * Polls the queue in this same process and returns a stop function.
  *
  * ponytail: one job per tick caps throughput at roughly 30 a minute. Widen the
- * tick or move to BullMQ + Redis if the queue starts lagging (§5.2).
+ * tick or move to BullMQ + Redis if the queue starts lagging.
  */
 export function startWorker(log: FastifyBaseLogger): () => void {
   let busy = false;

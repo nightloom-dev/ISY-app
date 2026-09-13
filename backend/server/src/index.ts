@@ -16,10 +16,10 @@ function httpError(statusCode: number, message: string): Error {
   return Object.assign(new Error(message), { statusCode });
 }
 
-// Fastify does not decompress request bodies. The hook sends gzip (§4.5).
+// Fastify does not decompress request bodies. The hook sends gzip.
 app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {
   let raw = body as Buffer;
-  // Kept before decompression: the webhook signature covers the bytes as sent (§6.2).
+  // Kept before decompression: the webhook signature covers the bytes as sent.
   request.rawBody = raw;
 
   if (/\bgzip\b/i.test(request.headers["content-encoding"] ?? "")) {

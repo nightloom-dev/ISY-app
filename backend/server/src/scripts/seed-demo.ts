@@ -113,8 +113,8 @@ async function main(): Promise<void> {
     // The archive.
     {
       number: 214,
-      title: "Remove TZ.md from the tree",
-      branch: "docs/drop-tz",
+      title: "Remove the legacy spec from the tree",
+      branch: "docs/drop-legacy-spec",
       agent: "claude",
       ageDays: 2,
       durationMin: 12,

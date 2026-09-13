@@ -164,7 +164,7 @@ const HEREDOC = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/;
  * quoting `npm install`, a fixture holding `DROP DATABASE`, a test asserting on
  * `rm -rf`. Everything that reads a command reads it segment by segment, and a
  * body's lines are segments, so without this the detectors report a dozen
- * commands the agent never ran (§13). The opening line stays — that one really
+ * commands the agent never ran. The opening line stays — that one really
  * did run.
  */
 export function withoutHeredocs(command: string): string {
