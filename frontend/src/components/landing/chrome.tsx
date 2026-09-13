@@ -322,12 +322,12 @@ export function TopBar({
           <ul className="hidden items-center gap-6 md:flex">
             {NAV.map(({ label, href }) => (
               <li key={label}>
-                <a
+                <Link
                   href={href}
                   className="text-l-caption text-fg-muted transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:duration-[var(--duration-fast)]"
                 >
                   {label}
-                </a>
+                </Link>
               </li>
             ))}
           </ul>
@@ -365,12 +365,12 @@ export function Footer() {
         <ul className="flex items-center gap-6">
           {NAV.map(({ label, href }) => (
             <li key={label}>
-              <a
+              <Link
                 href={href}
                 className="text-l-caption text-fg-muted transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:duration-[var(--duration-fast)]"
               >
                 {label}
-              </a>
+              </Link>
             </li>
           ))}
         </ul>
