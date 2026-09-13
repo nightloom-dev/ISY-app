@@ -7,7 +7,7 @@ import { readConfig, updateConfig } from "../config.js";
 import { collectGitMetadata } from "../git.js";
 import { autoInstallGitHook } from "../githook.js";
 import type { GitMetadata, GitResult } from "../git.js";
-import type { IsyConfig, SessionFile } from "../types.js";
+import type { DiscoveredSession, IsyConfig } from "../types.js";
 import { logError, logLine } from "../log.js";
 import { parseLines } from "../parser.js";
 import { packageVersion } from "../paths.js";
@@ -190,7 +190,7 @@ interface Target {
   agent: Agent;
   path: string;
   /** Set when the target came from a scan, which already knows size and mtime. */
-  file?: SessionFile;
+  file?: DiscoveredSession;
   /**
    * Where this session ran. Only a sweep sets it: every other path knows the
    * directory before it knows the session, because a hook named it.
@@ -220,7 +220,21 @@ async function changedSessions(cwd: string, state: ClientState): Promise<Target[
 }
 
 /**
- * Every changed session on this machine, whatever directory it ran in.
+ * How far back a sweep looks. A sweep has no baseline to start from — every
+ * session it has never seen reads as changed — so without a window the first
+ * one on a machine would upload years of transcripts from every directory the
+ * CLI was ever used in. Nothing older than this can reach an analysis anyway:
+ * sessions are matched to a pull request by commit SHA (§6.3), and a transcript
+ * untouched for a fortnight belongs to commits that were pushed long ago.
+ *
+ * ponytail: a fixed window, not a high-water mark. A machine that was offline
+ * longer than this loses the tail; move the boundary to a `lastSweepAt` in the
+ * config if that ever happens to anyone.
+ */
+const SWEEP_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * Every recently changed session on this machine, whatever directory it ran in.
  *
  * What a sweep starts from, and the answer to a CLI with no clear end to a
  * session: a desktop app fires no SessionEnd hook, so there is no moment that
@@ -234,18 +248,20 @@ async function changedSessions(cwd: string, state: ClientState): Promise<Target[
  */
 async function sweptSessions(state: ClientState, report: UploadReport): Promise<Target[]> {
   const targets: Target[] = [];
+  const oldest = Date.now() - SWEEP_WINDOW_MS;
   let rootless = 0;
   report.scanned = 0;
 
   for (const agent of await presentAgents()) {
     for (const file of await agent.allSessions()) {
       report.scanned += 1;
+      if (file.modifiedAt.getTime() < oldest) continue;
       if (looksUnchanged(state[file.path] ?? {}, file)) continue;
 
       // A session whose directory cannot be read is one nothing can be said
       // about: without it there is no repository, no branch and no root to make
-      // the transcript's paths relative to (§8).
-      const cwd = await agent.cwdOf(file.path);
+      // the transcript's paths relative to (§8). Kimi's listing already knows.
+      const cwd = file.cwd ?? (await agent.cwdOf(file.path));
       if (!cwd) {
         rootless += 1;
         continue;
@@ -465,7 +481,10 @@ export async function runUpload(
       config,
       api,
       workingDir,
-      hook?.session_id ?? "unknown",
+      // Per target, not per run: a run covers many sessions, and one fallback
+      // shared between them would file them all under the same id — which the
+      // server keys on, so each would replace the last.
+      target.file?.sessionId ?? hook?.session_id ?? "unknown",
       report,
     );
   }

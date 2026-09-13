@@ -121,17 +121,20 @@ async function readSession(dir: string): Promise<KimiSession | undefined> {
 }
 
 /**
- * Every session on this machine as the rest of isy sees one: newest first, with
- * the working directory `state.json` recorded already attached, because reading
- * it is what listing a Kimi session costs anyway.
+ * Kimi sessions as the rest of isy sees one: newest first, with the working
+ * directory `state.json` recorded already attached, because reading it is what
+ * listing a Kimi session costs anyway.
+ *
+ * Takes the sessions rather than finding them, so a caller that only wants one
+ * directory filters first and pays no `stat` for the rest.
  */
-async function recordedSessions(): Promise<DiscoveredSession[]> {
-  const sessions: DiscoveredSession[] = [];
+async function discovered(sessions: readonly KimiSession[]): Promise<DiscoveredSession[]> {
+  const found: DiscoveredSession[] = [];
 
-  for (const session of await allSessions()) {
+  for (const session of sessions) {
     try {
       const info = await stat(session.transcript);
-      sessions.push({
+      found.push({
         sessionId: session.sessionId,
         path: session.transcript,
         sizeBytes: info.size,
@@ -143,8 +146,8 @@ async function recordedSessions(): Promise<DiscoveredSession[]> {
     }
   }
 
-  sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
-  return sessions;
+  found.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
+  return found;
 }
 
 /** Every session on this machine, in no particular order. */
@@ -280,12 +283,15 @@ export const kimiAgent: Agent = {
   },
 
   async sessionsIn(cwd: string): Promise<SessionFile[]> {
-    return (await recordedSessions()).filter((session) => session.cwd === cwd);
+    return discovered((await allSessions()).filter((session) => session.cwd === cwd));
   },
 
   // Kimi reads `state.json` to list anything at all, so unlike the other two
-  // adapters the working directory comes for free with the listing.
-  allSessions: recordedSessions,
+  // adapters the working directory comes for free with the listing — which is
+  // why `DiscoveredSession` carries it and a sweep never asks `cwdOf` again.
+  async allSessions(): Promise<DiscoveredSession[]> {
+    return discovered(await allSessions());
+  },
 
   async cwdOf(path: string): Promise<string | undefined> {
     return recordedCwd(await readState(sessionDirFor(path)));

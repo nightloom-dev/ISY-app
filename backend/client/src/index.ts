@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import { agentById } from "./agents/index.js";
 import { parkAlert } from "./alert.js";
+import { claimSweep, releaseSweep } from "./state.js";
 import { runAnalyze } from "./commands/analyze.js";
 import { runCheck } from "./commands/check.js";
 import { runCommitCommand } from "./commands/commit.js";
@@ -166,17 +167,33 @@ async function run(
     // SessionStart hook, later by a timer — so a line worth showing is parked
     // for the next session start rather than written to a stdout nobody reads.
     case "sweep": {
-      const report = await runUpload({ silent: values.silent, sweep: true }, process.cwd());
-      if (values.json) {
-        console.log(JSON.stringify(report, null, 2));
+      // One sweep at a time on a machine: two CLIs opened together would scan
+      // the same transcripts and upload each of them twice.
+      if (!(await claimSweep())) {
+        if (!values.silent) console.log("isy: a sweep is already running");
         return;
       }
-      if (values.silent) {
-        const alert = formatUploadAlert(report);
-        if (alert) await parkAlert(alert);
-        return;
+
+      try {
+        const report = await runUpload({ silent: values.silent, sweep: true }, process.cwd());
+        if (values.json) {
+          console.log(JSON.stringify(report, null, 2));
+          return;
+        }
+        if (values.silent) {
+          const alert = formatUploadAlert(report);
+          if (alert) await parkAlert(alert);
+          return;
+        }
+        console.log(formatUploadReport(report));
+      } catch (error) {
+        // Spawned detached with its output discarded, so an uncaught throw would
+        // leave nothing anywhere — and `isy health` reads the journal to answer
+        // exactly this question.
+        logError(`sweep: ${String(error)}`);
+      } finally {
+        await releaseSweep();
       }
-      console.log(formatUploadReport(report));
       return;
     }
     case "analyze":

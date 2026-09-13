@@ -64,9 +64,8 @@ export function projectDir(cwd: string): string {
   return join(claudeProjectsDir(), projectSlug(cwd));
 }
 
-export async function findSessions(cwd: string): Promise<SessionFile[]> {
-  const dir = projectDir(cwd);
-
+/** The transcripts in one project folder, unsorted: the callers below sort. */
+async function sessionsInDir(dir: string): Promise<SessionFile[]> {
   let entries: string[];
   try {
     entries = await readdir(dir);
@@ -92,8 +91,15 @@ export async function findSessions(cwd: string): Promise<SessionFile[]> {
     }
   }
 
-  sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
   return sessions;
+}
+
+function newestFirst(sessions: SessionFile[]): SessionFile[] {
+  return sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
+}
+
+export async function findSessions(cwd: string): Promise<SessionFile[]> {
+  return newestFirst(await sessionsInDir(projectDir(cwd)));
 }
 
 export async function latestSession(cwd: string): Promise<SessionFile | undefined> {
@@ -118,35 +124,9 @@ export async function allClaudeSessions(): Promise<SessionFile[]> {
   }
 
   const sessions: SessionFile[] = [];
-  for (const project of projects) {
-    const dir = join(root, project);
-    let entries: string[];
-    try {
-      entries = await readdir(dir);
-    } catch {
-      continue;
-    }
+  for (const project of projects) sessions.push(...(await sessionsInDir(join(root, project))));
 
-    for (const entry of entries) {
-      if (!entry.endsWith(".jsonl")) continue;
-      const path = join(dir, entry);
-      try {
-        const info = await stat(path);
-        if (!info.isFile()) continue;
-        sessions.push({
-          sessionId: basename(entry, ".jsonl"),
-          path,
-          sizeBytes: info.size,
-          modifiedAt: info.mtime,
-        });
-      } catch {
-        continue;
-      }
-    }
-  }
-
-  sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
-  return sessions;
+  return newestFirst(sessions);
 }
 
 /**

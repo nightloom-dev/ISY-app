@@ -27,6 +27,11 @@ export const COMMIT_COMMAND = "npx isy commit --hook || true";
  * stop for the network. Its exit code is therefore never ours, which is also
  * why nothing here can reject a push. stdin is closed explicitly — git writes
  * the refs being pushed to it, and the upload has no use for them.
+ *
+ * Backgrounding is also why the block has to go at the top of the file rather
+ * than the bottom (`insert`): `&` always succeeds, so as the last line of
+ * someone else's pre-push it would hand git a 0 for a push their own hook had
+ * just rejected.
  */
 export const PUSH_COMMAND = "npx isy upload --silent --all >/dev/null 2>&1 </dev/null &";
 
@@ -49,6 +54,26 @@ export type GitHookOutcome =
 
 function block(command: string): string {
   return `${BEGIN}\n${command}\n${END}`;
+}
+
+/**
+ * Where a new block goes: straight after the shebang, ahead of whatever the
+ * user's own script does.
+ *
+ * Two reasons, one position. A hook whose last statement is `exec` or `exit`
+ * never reaches a block appended below it — and isy would still report it as
+ * installed, because the text is in the file. And the hook's exit status is the
+ * status of its last command, so a block at the bottom answers git on the
+ * user's behalf: for pre-push that turns a rejection into a push.
+ */
+function insert(contents: string, desired: string): string {
+  if (!contents.startsWith("#!")) return `${desired}\n${contents}`;
+
+  // A file that is nothing but a shebang has no line to insert before.
+  const cut = contents.indexOf("\n");
+  if (cut < 0) return `${contents}\n${desired}\n`;
+
+  return `${contents.slice(0, cut + 1)}${desired}\n${contents.slice(cut + 1)}`;
 }
 
 /**
@@ -138,10 +163,7 @@ async function installOne(
     return "already-present";
   }
 
-  const next =
-    existing === undefined
-      ? `${contents}${contents.endsWith("\n") ? "" : "\n"}\n${desired}\n`
-      : contents.replace(existing, desired);
+  const next = existing === undefined ? insert(contents, desired) : contents.replace(existing, desired);
 
   await writeFile(path, next, "utf8");
   await chmod(path, 0o755);
@@ -150,8 +172,8 @@ async function installOne(
 
 /**
  * Adds the block to each of this repository's hooks, creating the file where
- * there is none and appending to the user's own script where there is. An older
- * block is replaced in place rather than stacked — which is also how a
+ * there is none and inserting above the user's own script where there is
+ * (`insert`). An older block is replaced in place rather than stacked — which is also how a
  * repository wired by an isy that only knew about post-commit picks up
  * pre-push: it reports "installed" until every hook is there.
  */

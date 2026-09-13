@@ -137,7 +137,10 @@ What replaces the missing hook is `isy sweep`: every session on the machine, acr
 whatever directory it ran in. It never reads a transcript it does not have to — size and mtime
 tell it which ones grew — and the directory each one ran in is read out of the transcript
 itself, because the folder name cannot be turned back into a path. It runs detached at every
-SessionStart, and a line it has to report is parked and shown at the next one.
+SessionStart — one at a time, behind a lock — and a line it has to report is parked and shown
+at the next one. It looks back a fortnight and no further: a transcript older than that belongs
+to commits that were pushed long ago, and without the limit the first sweep on a machine would
+upload every session the CLI ever wrote.
 
 ```bash
 isy sweep                # upload everything that changed, from anywhere

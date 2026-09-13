@@ -25,17 +25,40 @@ export async function parkAlert(message: string): Promise<void> {
  * park landing between the read and the truncate is not lost — it creates a
  * fresh file the next drain picks up. Two CLIs starting at once means one of
  * them wins the rename and shows the backlog; neither shows it twice.
+ *
+ * A claim that cannot then be read is put back. Stranding it would lose every
+ * line in it silently, and a `.claimed-<pid>` nobody reads is not a backlog,
+ * it is litter.
  */
 export async function drainAlerts(): Promise<string> {
   const claimed = `${pendingAlertPath()}.claimed-${process.pid}`;
   try {
     await rename(pendingAlertPath(), claimed);
-    const parked = await readFile(claimed, "utf8");
-    await unlink(claimed);
-    return parked.trim();
   } catch {
     return "";
   }
+
+  let parked: string;
+  try {
+    parked = await readFile(claimed, "utf8");
+  } catch {
+    try {
+      await rename(claimed, pendingAlertPath());
+    } catch {
+      // Nothing left to try; the alert is gone either way.
+    }
+    return "";
+  }
+
+  // Already read, so a failed unlink costs nothing but the file: the next drain
+  // from this pid renames over it.
+  try {
+    await unlink(claimed);
+  } catch {
+    // See above.
+  }
+
+  return parked.trim();
 }
 
 /** What to show now, with anything parked earlier ahead of it. */

@@ -113,6 +113,38 @@ function sessionIdOf(path: string): string {
   return ROLLOUT_ID.exec(name)?.[1] ?? name;
 }
 
+/**
+ * The newest rollouts as the rest of isy sees a session, newest first.
+ *
+ * Rollout names open with an ISO timestamp under a date tree, so the paths
+ * arrive in creation order — but mtime is what a sweep compares against, and a
+ * resumed session is appended to long after it was named, so the sort is by
+ * mtime. `keep` runs before the `stat`, which is what lets a per-directory
+ * listing cost one first line per rollout rather than a first line and a stat.
+ */
+async function scanRollouts(keep?: (path: string) => Promise<boolean>): Promise<SessionFile[]> {
+  const sessions: SessionFile[] = [];
+
+  for (const path of (await rolloutPaths()).slice(0, SCAN_LIMIT)) {
+    if (keep && !(await keep(path))) continue;
+    try {
+      const info = await stat(path);
+      if (!info.isFile()) continue;
+      sessions.push({
+        sessionId: sessionIdOf(path),
+        path,
+        sizeBytes: info.size,
+        modifiedAt: info.mtime,
+      });
+    } catch {
+      continue;
+    }
+  }
+
+  sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
+  return sessions;
+}
+
 async function codexRecords(path: string, cwd?: string): Promise<string[]> {
   const rollout = (await readFile(path, "utf8")).split("\n");
   return toClaudeRecords(rollout, { cwd });
@@ -145,41 +177,14 @@ export const codexAgent: Agent = {
 
   transcriptRoot: codexSessionsDir,
 
-  async sessionsIn(cwd: string): Promise<SessionFile[]> {
-    const sessions: SessionFile[] = [];
-
-    for (const session of await codexAgent.allSessions()) {
-      if ((await sessionCwd(session.path)) === cwd) sessions.push(session);
-    }
-
-    return sessions;
+  // Filtered before the `stat`, never after: this runs on every post-commit and
+  // every pre-push, and the first line is what decides which rollouts are even
+  // this directory's.
+  sessionsIn(cwd: string): Promise<SessionFile[]> {
+    return scanRollouts(async (path) => (await sessionCwd(path)) === cwd);
   },
 
-  // Rollout names open with an ISO timestamp under a date tree, so the paths
-  // arrive newest first already — but mtime is what a sweep compares against,
-  // and a resumed session is appended to long after it was named. The cap is
-  // the same one `sessionsIn` had, moved to where the work now happens.
-  async allSessions(): Promise<SessionFile[]> {
-    const sessions: SessionFile[] = [];
-
-    for (const path of (await rolloutPaths()).slice(0, SCAN_LIMIT)) {
-      try {
-        const info = await stat(path);
-        if (!info.isFile()) continue;
-        sessions.push({
-          sessionId: sessionIdOf(path),
-          path,
-          sizeBytes: info.size,
-          modifiedAt: info.mtime,
-        });
-      } catch {
-        continue;
-      }
-    }
-
-    sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
-    return sessions;
-  },
+  allSessions: () => scanRollouts(),
 
   cwdOf: sessionCwd,
 

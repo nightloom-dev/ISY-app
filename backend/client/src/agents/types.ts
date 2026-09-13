@@ -1,6 +1,4 @@
-import type { ParsedSession, SessionFile } from "../types.js";
-
-export type { DiscoveredSession } from "../types.js";
+import type { DiscoveredSession, ParsedSession, SessionFile } from "../types.js";
 
 export type AgentId = "claude" | "kimi" | "codex";
 
@@ -54,11 +52,14 @@ export interface Agent {
    * Every session this CLI recorded on this machine, newest first, without
    * opening any of them. What a sweep starts from: a desktop app fires no hook
    * and names no working directory, so there is nothing to scope the scan to.
+   *
+   * `cwd` comes back set only where listing already had to read it (Kimi).
    */
-  allSessions(): Promise<SessionFile[]>;
+  allSessions(): Promise<DiscoveredSession[]>;
   /**
-   * Where one session ran. Separate from `allSessions` on purpose: it costs a
-   * read, and a sweep only needs it for the sessions that grew since last time.
+   * Where one session ran, for the adapters whose listing does not know. Separate
+   * from `allSessions` on purpose: it costs a read, and a sweep only needs it for
+   * the sessions that grew since last time.
    */
   cwdOf(path: string): Promise<string | undefined>;
   /** Parse one transcript without redacting it — for local inspection only. */

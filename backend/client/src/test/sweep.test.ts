@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
@@ -13,8 +13,9 @@ import { drainAlerts, parkAlert } from "../alert.js";
 import { writeConfig } from "../config.js";
 import { runUpload } from "../commands/upload.js";
 import { collectScan } from "../commands/scan.js";
-import { allClaudeSessions, firstCwd } from "../paths.js";
+import { allClaudeSessions, firstCwd, sessionStatePath } from "../paths.js";
 import { listPending } from "../queue.js";
+import { claimSweep, releaseSweep } from "../state.js";
 
 const run = promisify(execFile);
 
@@ -44,10 +45,13 @@ async function writeSession(
   folder: string,
   sessionId: string,
   cwd: string | undefined,
+  options: { withId?: boolean } = {},
 ): Promise<string> {
   const dir = join(claudeConfig, "projects", folder);
   await mkdir(dir, { recursive: true });
   const path = join(dir, `${sessionId}.jsonl`);
+  // A transcript that never names itself: the filename is the only id left.
+  const id = options.withId === false ? {} : { sessionId };
 
   await writeFile(
     path,
@@ -59,7 +63,7 @@ async function writeSession(
         type: "user",
         uuid: `u-${sessionId}`,
         parentUuid: null,
-        sessionId,
+        ...id,
         ...(cwd ? { cwd } : {}),
         version: "2.0.0",
         timestamp: "2026-09-12T09:00:00Z",
@@ -69,7 +73,7 @@ async function writeSession(
         type: "assistant",
         uuid: `a-${sessionId}`,
         parentUuid: `u-${sessionId}`,
-        sessionId,
+        ...id,
         timestamp: "2026-09-12T10:00:00Z",
         message: {
           role: "assistant",
@@ -164,6 +168,9 @@ after(async () => {
 beforeEach(async () => {
   uploads.length = 0;
   nextStatus = 200;
+  // What a sweep already sent is the whole subject here, so each test starts
+  // from a machine that has never swept rather than from whatever ran above it.
+  await rm(sessionStatePath(), { force: true });
   await writeConfig({ token: "test-token", apiBaseUrl: baseUrl });
 });
 
@@ -253,6 +260,49 @@ test("a rate-limited sweep keeps its sessions instead of spending their retries"
   // Still changed as far as the client is concerned, so the next run sends it.
   const next = await runUpload({ silent: true, sweep: true }, elsewhere);
   assert.equal(next.sent, 1);
+});
+
+test("a transcript nobody has touched in a fortnight is looked at and left alone", async () => {
+  const path = await writeSession("-ancient", "ancient", repo);
+  const old = new Date("2026-01-01T00:00:00Z");
+
+  try {
+    await utimes(path, old, old);
+
+    // Counted as scanned — it is a session on this machine — but never opened:
+    // a sweep has no baseline, so without the window the first one on any
+    // machine would upload every transcript the CLI ever wrote.
+    const report = await runUpload({ silent: true, sweep: true }, elsewhere);
+    assert.equal(report.scanned, 4);
+    assert.equal(uploads.some((upload) => upload.sessionId === "ancient"), false);
+  } finally {
+    await rm(path);
+  }
+});
+
+test("two sweeps do not run at once", async () => {
+  assert.equal(await claimSweep(), true);
+  assert.equal(await claimSweep(), false, "the second CLI to start finds the lock held");
+
+  await releaseSweep();
+  assert.equal(await claimSweep(), true, "and gets it once the first is done");
+  await releaseSweep();
+});
+
+test("sessions with no id of their own do not all upload as one", async () => {
+  const first = await writeSession("-anon-a", "anon-a", repo, { withId: false });
+  const second = await writeSession("-anon-b", "anon-b", repo, { withId: false });
+
+  try {
+    // The server keys a session by its id, so one fallback shared across a run
+    // would have each of these replace the last.
+    await runUpload({ silent: true, sweep: true }, elsewhere);
+    const sent = uploads.map((upload) => upload.sessionId).sort();
+    assert.deepEqual(sent, ["anon-a", "anon-b", "swept"]);
+  } finally {
+    await rm(first);
+    await rm(second);
+  }
 });
 
 test("a parked alert is taken once and only once", async () => {

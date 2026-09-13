@@ -206,7 +206,7 @@ test("installs a post-commit hook a fresh repository did not have", async () => 
   assert.equal(await installGitHook(fresh), "already-present");
 });
 
-test("appends to a hook the user already wrote instead of replacing it", async () => {
+test("joins a hook the user already wrote instead of replacing it", async () => {
   const fresh = await newRepo("isy-hook-existing-");
   const path = (await postCommitPath(fresh))!;
   await writeFile(path, "#!/bin/sh\nset -e\necho mine\n");
@@ -219,10 +219,50 @@ test("appends to a hook the user already wrote instead of replacing it", async (
   // `set -e` above would abort the hook on a non-zero isy; `|| true` stops that.
   assert.ok(body.includes("|| true"));
 
+  // Under the shebang and above their script, so a hook ending in `exec` or
+  // `exit` still runs ours, and ours is never the command git takes the exit
+  // code from.
+  assert.match(body, /^#!\/bin\/sh\n# isy:begin/);
+  assert.ok(body.indexOf(COMMIT_COMMAND) < body.indexOf("echo mine"));
+
   assert.equal(await removeGitHook(fresh), "removed");
   const afterRemoval = await readFile(path, "utf8");
   assert.ok(afterRemoval.includes("echo mine"));
   assert.ok(!afterRemoval.includes("isy"));
+});
+
+test("a pre-push that rejects still rejects with our block in the file", async () => {
+  const fresh = await newRepo("isy-hook-verdict-");
+  const path = (await prePushPath(fresh))!;
+  // Someone else's gate, ending the way most of them do: no explicit `exit`, so
+  // the hook's verdict is the exit code of its last command — which is exactly
+  // what a block appended below would take over, `&` always succeeding.
+  await writeFile(path, "#!/bin/sh\ngrep -q nothing-here /dev/null\n");
+
+  assert.equal(await installGitHook(fresh), "installed");
+  assert.ok((await readFile(path, "utf8")).includes(PUSH_COMMAND));
+
+  await assert.rejects(
+    () => run("sh", [path], { cwd: fresh }),
+    "the push the repository's own hook refused is still refused",
+  );
+});
+
+test("a hook that ends in exec still runs our block", async () => {
+  const fresh = await newRepo("isy-hook-exec-");
+  const path = (await postCommitPath(fresh))!;
+  const marker = join(fresh, "ours-ran");
+  await writeFile(path, `#!/bin/sh\nexec echo theirs\n`);
+
+  assert.equal(await installGitHook(fresh), "installed");
+
+  // Nothing below an `exec` is ever reached, so the proof is that our line runs
+  // at all: stand a touchable marker in for the upload.
+  const body = (await readFile(path, "utf8")).replace(COMMIT_COMMAND, `: > "${marker}"`);
+  await writeFile(path, body);
+  await run("sh", [path], { cwd: fresh });
+
+  await stat(marker);
 });
 
 test("replaces a block an older isy wrote rather than stacking a second one", async () => {

@@ -7,6 +7,7 @@ import type { Agent, AgentId } from "../agents/index.js";
 import { collectGitMetadata } from "../git.js";
 import { maskPath } from "../mask-paths.js";
 import { packageVersion } from "../paths.js";
+import type { DiscoveredSession } from "../types.js";
 
 /**
  * How many of the newest sessions are opened to read the directory they ran in.
@@ -159,25 +160,28 @@ function candidateRoots(): string[] {
 }
 
 /** The directories the sessions of one agent ran in, newest sessions first. */
-async function directoriesOf(agent: Agent, paths: readonly string[]): Promise<ScanDirectory[]> {
+async function directoriesOf(agent: Agent, sessions: readonly DiscoveredSession[]): Promise<ScanDirectory[]> {
   const counts = new Map<string, number>();
 
-  for (const path of paths) {
-    const cwd = await agent.cwdOf(path);
+  for (const session of sessions) {
+    const cwd = session.cwd ?? (await agent.cwdOf(session.path));
     if (!cwd) continue;
     counts.set(cwd, (counts.get(cwd) ?? 0) + 1);
   }
 
-  const directories: ScanDirectory[] = [];
-  for (const [cwd, sessions] of counts) {
-    const git = await collectGitMetadata(cwd);
-    directories.push({
-      cwd: short(cwd),
-      sessions,
-      repository: git.ok,
-      ...(git.ok ? {} : { reason: git.reason }),
-    });
-  }
+  // Concurrently: this is four `git` processes per directory, and the command
+  // exists to be run by someone whose install is already not working.
+  const directories = await Promise.all(
+    [...counts].map(async ([cwd, found]): Promise<ScanDirectory> => {
+      const git = await collectGitMetadata(cwd);
+      return {
+        cwd: short(cwd),
+        sessions: found,
+        repository: git.ok,
+        ...(git.ok ? {} : { reason: git.reason }),
+      };
+    }),
+  );
 
   return directories.sort((a, b) => b.sessions - a.sessions);
 }
@@ -193,7 +197,7 @@ export async function collectScan(): Promise<ScanReport> {
 
     const sessions = present ? await agent.allSessions() : [];
     const opened = sessions.slice(0, SCAN_SESSIONS);
-    const directories = await directoriesOf(agent, opened.map((session) => session.path));
+    const directories = await directoriesOf(agent, opened);
 
     agents.push({
       id: agent.id,
@@ -208,8 +212,8 @@ export async function collectScan(): Promise<ScanReport> {
     });
   }
 
-  const candidates: ScanRoot[] = [];
-  for (const path of candidateRoots()) candidates.push(await probe(path));
+  // Fourteen independent directory walks; there is no reason to queue them.
+  const candidates = await Promise.all(candidateRoots().map((path) => probe(path)));
 
   return {
     version: await packageVersion(),
