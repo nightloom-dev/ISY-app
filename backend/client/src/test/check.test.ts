@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
+import { promisify } from "node:util";
 import { collectCheck, formatCheck, relativeTime, runCheck } from "../commands/check.js";
 import type { CheckReport } from "../commands/check.js";
 import { HOOK_COMMAND, START_HOOK_COMMAND } from "../hook.js";
@@ -162,6 +164,35 @@ test("the session start hook stays silent rather than breaking the session", asy
 
   assert.deepEqual(printed, []);
   await assert.rejects(collectCheck(), /settings\.json/);
+});
+
+test("the session start hook sends what a killed session left, in a repository and only once set up", async () => {
+  await hooks({ SessionEnd: HOOK_COMMAND, SessionStart: START_HOOK_COMMAND });
+  const repo = await realpath(await mkdtemp(join(tmpdir(), "isy-check-repo-")));
+  await promisify(execFile)("git", ["init", "-q"], { cwd: repo });
+  const plain = await mkdtemp(join(tmpdir(), "isy-check-plain-"));
+
+  const started: string[] = [];
+  const catchUp = (cwd: string) => void started.push(cwd);
+  const original = process.cwd();
+  const log = console.log;
+  console.log = () => undefined;
+  try {
+    await configure({ token: "t" });
+    process.chdir(repo);
+    await runCheck({ hook: true, catchUp });
+    process.chdir(plain);
+    await runCheck({ hook: true, catchUp });
+
+    await configure({});
+    process.chdir(repo);
+    await runCheck({ hook: true, catchUp });
+  } finally {
+    console.log = log;
+    process.chdir(original);
+  }
+
+  assert.deepEqual(started, [repo]);
 });
 
 test("keeps the report readable when the login is unknown", () => {

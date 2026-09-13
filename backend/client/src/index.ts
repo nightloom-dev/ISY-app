@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { agentById } from "./agents/index.js";
 import { runAnalyze } from "./commands/analyze.js";
 import { runCheck } from "./commands/check.js";
-import { runCommitCommand } from "./commands/commit.js";
+import { runCommitCommand, spawnUpload } from "./commands/commit.js";
 import { runHealth } from "./commands/health.js";
 import { runInit } from "./commands/init.js";
 import { runLogout } from "./commands/logout.js";
@@ -92,7 +92,13 @@ async function run(
     case "status":
       return runStatus({ json: values.json }, process.cwd());
     case "check":
-      return runCheck({ json: values.json, hook: values.hook, ping: values.ping, agent: values.agent });
+      return runCheck({
+        json: values.json,
+        hook: values.hook,
+        ping: values.ping,
+        agent: values.agent,
+        catchUp: spawnUpload,
+      });
     case "notes": {
       const pr = values.pr === undefined ? undefined : Number(values.pr);
       if (pr !== undefined && !Number.isInteger(pr)) throw new Error("--pr takes a pull request number");

@@ -306,9 +306,10 @@ export const DOCS: Doc[] = [
             <P>
               With the key stored it installs hooks into every supported CLI actually present
               on the machine — <C>SessionEnd</C> runs <C>npx isy upload --hook</C>,{" "}
-              <C>SessionStart</C> runs <C>npx isy check --hook</C>. It also writes the git{" "}
-              <C>post-commit</C> hook (<C>npx isy commit --hook || true</C>) into the
-              repository you ran it in, honouring <C>core.hooksPath</C>.
+              <C>SessionStart</C> runs <C>npx isy check --hook</C>, which also sends, in the
+              background, whatever a session killed before its <C>SessionEnd</C> left unsent.
+              It also writes the git <C>post-commit</C> hook (<C>npx isy commit --hook || true</C>)
+              into the repository you ran it in, honouring <C>core.hooksPath</C>.
             </P>
             <P>
               Run it once. Every other repository a session later happens in gets the same

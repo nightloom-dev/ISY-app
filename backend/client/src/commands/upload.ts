@@ -77,10 +77,14 @@ export async function buildPayload(
   git: GitMetadata,
   options: { extraPatterns?: readonly string[]; cwd?: string; commits?: CommitMark[] },
   fallbackSessionId: string,
-): Promise<UploadPayload> {
+): Promise<UploadPayload | undefined> {
   // Whatever the CLI's native format, this comes back Claude-record shaped:
   // the server re-parses the upload with the same parseLines (cascade.ts).
   const lines = await agent.redactedLines(transcriptPath, options);
+  // Codex writes a rollout before the first turn, so a session opened and
+  // closed again is a file with no turn in it. Nothing to analyse, and no
+  // ledger mark either: once it grows a turn it is sent like any other.
+  if (lines.length === 0) return undefined;
   const session = parseLines(lines);
   const { contentHash, transcript } = await buildTranscriptFields(lines);
   const now = new Date().toISOString();
@@ -230,6 +234,7 @@ async function sendOne(
     },
     fallbackSessionId,
   );
+  if (!payload) return;
 
   if (await isAbandoned(payload.sessionId, payload.contentHash)) {
     report.skipped = `session ${payload.sessionId} was given up on after ${MAX_ATTEMPTS} attempts`;
@@ -329,8 +334,8 @@ export async function runUpload(
 
   // Only on a session's own hook: that is a repository the developer works in,
   // and `isy init` already asked them once whether isy may hook into it. The
-  // flag, not stdin, says so: Codex runs its SessionEnd hook with stdin on
-  // /dev/null, and finds the transcript from the cwd it inherits.
+  // flag, not stdin, says so: a Codex hook installed before the payload went
+  // over fd 3 still runs with stdin on /dev/null.
   if (options.hook) {
     try {
       const outcome = await autoInstallGitHook(workingDir);

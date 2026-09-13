@@ -45,14 +45,18 @@ function codexHooks(): AgentHook[] {
       event: "SessionEnd",
       // Detached on purpose. An upload has a 30s budget of its own, and Codex
       // is tearing the session down while this runs, so the hook shell returns
-      // at once and the upload outlives it. Its stdin is /dev/null, so it finds
-      // the transcript from the session cwd it inherits rather than from a
-      // payload — which transcriptFor already handles.
+      // at once and the upload outlives it. A background job's stdin is
+      // /dev/null, so the payload is handed over on fd 3 first: without it the
+      // upload took the newest rollout in the cwd, which is the wrong session
+      // whenever two share a directory.
       //
       // ponytail: POSIX `&`, so no Windows. Codex's own `commandWindows`
       // override is the way up if anyone runs ISY there.
-      command: "nohup npx isy upload --hook --agent codex >/dev/null 2>&1 </dev/null &",
-      superseded: ["npx isy upload --hook --agent codex"],
+      command: "exec 3<&0; nohup npx isy upload --hook --agent codex <&3 >/dev/null 2>&1 &",
+      superseded: [
+        "npx isy upload --hook --agent codex",
+        "nohup npx isy upload --hook --agent codex >/dev/null 2>&1 </dev/null &",
+      ],
     },
   ];
 }

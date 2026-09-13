@@ -20,6 +20,12 @@ const HARNESS_CALL = /tools\.(exec_command|apply_patch)\s*\(/g;
 const CMD_ARGUMENT = /^\s*\{[^}]*?(?:\bcmd|"cmd")\s*:\s*("(?:[^"\\]|\\.)*")\s*[,}]/s;
 /** `("*** Begin Patch…")` — one string literal and nothing glued onto it. */
 const PATCH_ARGUMENT = /^\s*("(?:[^"\\]|\\.)*")\s*[,)]/s;
+/** Any call into the harness, to tell a script that only looks from one that may write. */
+const ANY_HARNESS_CALL = /tools\.([A-Za-z0-9_]+)\s*\(/g;
+/** Harness tools that fetch or look and never touch the working tree. */
+const READ_ONLY_HARNESS = new Set(["web__run", "view_image", "image_gen__imagegen"]);
+/** An `exec` script that outran its yield; a later `wait` names this cell. */
+const RUNNING_CELL = /^Script running with cell ID (\S+)/;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -289,7 +295,16 @@ function toolUseBlocks(payload: Record<string, unknown>): Record<string, unknown
   if (!name || !callId) return [];
 
   if (name === "exec") {
-    const { calls, opaque } = harnessCalls(asString(payload.input) ?? "");
+    const script = asString(payload.input) ?? "";
+    // A script that only searches the web or looks at an image writes nothing,
+    // so it keeps the harness tool's own name, which parser.ts knows is no edit.
+    const used = [...script.matchAll(ANY_HARNESS_CALL)].map((match) => match[1]!);
+    if (used.length > 0 && used.every((tool) => READ_ONLY_HARNESS.has(tool))) {
+      const looks = used.map((tool, index) => ({ tool, input: index === 0 ? { script } : {} }));
+      return sharedIdBlocks(looks, callId, 0);
+    }
+
+    const { calls, opaque } = harnessCalls(script);
     // Nothing read, or not all of it: the harness stays in view under its own
     // name, which parser.ts counts as a tool that may have edited a file.
     if (calls.length === 0 || opaque) calls.push({ tool: "exec", input: { script: payload.input } });
@@ -354,6 +369,13 @@ export function toClaudeRecords(rollout: Iterable<string>, options: CodexOptions
   let sessionId = options.sessionId;
   let cwd = options.cwd;
   let version = options.version;
+
+  /** Call ids of `exec` scripts: only their output can name a running cell. */
+  const scripts = new Set<string>();
+  /** A script that outran its yield, by cell id, to the call id that started it. */
+  const cells = new Map<string, string>();
+  /** A `wait` on a known cell, to that script's call id. */
+  const waits = new Map<string, string>();
 
   const emit = (record: Record<string, unknown>): void => {
     const uuid = `codex-${index}`;
@@ -431,6 +453,19 @@ export function toClaudeRecords(rollout: Iterable<string>, options: CodexOptions
     }
 
     if (kind === "function_call" || kind === "custom_tool_call" || kind === "local_shell_call") {
+      const callId = asString(payload.call_id);
+      if (callId && payload.name === "exec") scripts.add(callId);
+      // `wait` polls a script that outran its yield. The script is the tool use
+      // and the wait only how its result arrived, so the result goes back to the
+      // script, where the failure detectors read its exit code. A wait on a cell
+      // this rollout never started stays a tool of its own.
+      if (callId && payload.name === "wait") {
+        const script = cells.get(String(toolArguments(payload).cell_id));
+        if (script) {
+          waits.set(callId, script);
+          continue;
+        }
+      }
       const blocks = toolUseBlocks(payload);
       if (blocks.length === 0) continue;
       emit({ type: "assistant", timestamp, message: { role: "assistant", content: blocks } });
@@ -438,10 +473,18 @@ export function toClaudeRecords(rollout: Iterable<string>, options: CodexOptions
     }
 
     if (kind === "function_call_output" || kind === "custom_tool_call_output") {
-      const id = asString(payload.call_id);
-      if (!id) continue;
+      const callId = asString(payload.call_id);
+      if (!callId) continue;
       const text = outputText(payload);
       const failed = execFailed(text);
+
+      const running = scripts.has(callId) ? RUNNING_CELL.exec(text) : null;
+      if (running) cells.set(running[1]!, callId);
+      // Each poll replaces the result before it — the parser keeps a tool's last
+      // one — so the script ends up carrying its final exit code.
+      // ponytail: earlier polls' output is replaced, not joined; join them when
+      // a detector needs the whole output of a long script.
+      const id = waits.get(callId) ?? callId;
 
       emit({
         type: "user",

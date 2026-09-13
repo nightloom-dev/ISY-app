@@ -434,11 +434,29 @@ than guessed:
   group and never inserts ahead of one, or it would untrust the user's own
   hooks. A newly written hook still needs the user's approval at next start.
 
-### Still unverified — needs one real Codex session
+### Checked against Codex 0.154, 2026-09-13
 
-1. Whether a detached `SessionEnd` hook (`nohup … &`) survives Codex's teardown
-   long enough to finish a 30 s upload budget on a slow network.
-2. Whether Codex's `session_id` satisfies the server's `^[A-Za-z0-9._-]{1,128}$`
-   — the uuids seen so far do.
-3. Whether `transcript_path` is ever null in practice, which is the case the
-   cwd fallback exists for.
+1. A detached `SessionEnd` hook outlives Codex's teardown: the upload finished
+   20 s after the CLI exited, carrying the hash of the final rollout.
+2. A background job's stdin is `/dev/null`, so the first detached hook never
+   saw its payload and took the newest rollout in the cwd — the wrong session
+   whenever two share a directory. The hook now hands stdin over on fd 3
+   (`exec 3<&0; nohup … <&3 &`), checked under `sh` and `bash`.
+3. Codex does not run `SessionEnd` when it is killed (HUP, INT, TERM). What
+   such a session left unsent goes with the next `SessionStart` in that
+   repository, which starts a detached `upload --all`.
+4. Codex writes the rollout before the first turn. A session opened and closed
+   again converts to no records and is not uploaded.
+5. `session_id` is a uuid and passes the server's `^[A-Za-z0-9._-]{1,128}$`.
+   `transcript_path` is nullable in the hook schema, so the cwd fallback stays.
+
+`exec` scripts that outlive their yield answer "Script running with cell ID N";
+a later `wait {cell_id}` brings the result. The adapter drops the `wait` and
+hands its output to the script, so the last poll's `exit_code` is the script's.
+A script calling only `tools.web__run`, `view_image` or `image_gen__imagegen`
+keeps those names, which the parser knows edit nothing. Before, any `wait` or
+web search made a read-only session look like one that edited.
+
+Stage 0 also drops a finding whose file stays absolute after masking — outside
+both the session's directory and the home (`/tmp/reset.py`). Neither corpus
+moved.

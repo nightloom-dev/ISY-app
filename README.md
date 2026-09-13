@@ -269,9 +269,14 @@ Production is a VPS: `.github/workflows/deploy.yml` builds `ghcr.io/nightloom-de
 and calls `/opt/isy/deploy.sh` over SSH, which brings `docker-compose.prod.yml` up with
 `--env-file /opt/isy/.env` — Postgres, backend, frontend and Caddy in front of them.
 
-The domain is **iseeyaai.com**; until its A record and the named site in `Caddyfile` are in
-place, the CLI points at the VPS address itself (`backend/client/src/api.ts`,
-`http://203.0.113.10`) and Caddy serves it over plain `:80`.
+The domain is **iseeyaai.com**, proxied by Cloudflare, and the CLI uploads there by default
+(`backend/client/src/api.ts`). Cloudflare reaches the origin over HTTPS, so its SSL mode is
+**Full (strict)**, and Caddy takes a Let's Encrypt certificate for the named site in `Caddyfile`
+by itself over HTTP-01 through the proxy; keep Cloudflare's "Always Use HTTPS" off until that first
+certificate exists, or the challenge is redirected to an origin with nothing to answer on 443.
+`www` redirects to the apex. The deploy ships images only: `/opt/isy/Caddyfile` is the server's
+own copy, so a change to it is copied over by hand and followed by a restart of the `caddy`
+container (`admin off` leaves no endpoint for `caddy reload`).
 
 The root `Dockerfile` builds `isy-server` only and runs on anything that speaks Docker. The
 container starts with `prisma migrate deploy && node dist/index.js`, so no separate release

@@ -300,7 +300,7 @@ function maskOne(value: string, roots: PreparedRoots): string {
 }
 
 /** Whether the string is a path outright, rather than text that may hold one. */
-function looksAbsolute(value: string): boolean {
+export function looksAbsolute(value: string): boolean {
   return /^(?:\\\\|[\\/]|[A-Za-z]:[\\/])/.test(value);
 }
 

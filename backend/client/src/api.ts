@@ -11,7 +11,7 @@ const gzipAsync = promisify(gzip);
 
 export const UPLOAD_TIMEOUT_MS = 10_000;
 export const MAX_BODY_BYTES = 50 * 1024 * 1024;
-export const DEFAULT_API_BASE_URL = "http://203.0.113.10";
+export const DEFAULT_API_BASE_URL = "https://iseeyaai.com";
 
 export interface UploadPayload {
   sessionId: string;

@@ -8,6 +8,7 @@ import {
   detectUnverifiedAssumption,
   detectUnverifiedFix,
 } from "./detectors.js";
+import { looksAbsolute, maskPath } from "./mask-paths.js";
 import type { Candidate, ParsedSession, SignalCategory } from "./types.js";
 
 export const MIN_ASSISTANT_RECORDS = 20;
@@ -33,6 +34,23 @@ function order(a: Candidate, b: Candidate): number {
   if (a.recordIndex !== b.recordIndex) return a.recordIndex - b.recordIndex;
   if (a.category !== b.category) return a.category < b.category ? -1 : 1;
   return (a.filePath ?? "").localeCompare(b.filePath ?? "");
+}
+
+/**
+ * A finding about a file no repository holds — `/tmp/reset.py`, a scratch
+ * script — has nothing to say to a pull request. Masking decides it the way the
+ * upload does: under the session's directory a path turns relative, under the
+ * home it turns `~/…`, and only what stays absolute lies outside both. The
+ * server reads transcripts already masked, `cwd` included (it reads `.`), so
+ * there the paths are judged as they are.
+ *
+ * ponytail: a repository outside the home, with the session started in one of
+ * its subdirectories, loses findings on sibling directories; the git root
+ * recorded at upload is the way up.
+ */
+function inTree(candidate: Candidate, cwd: string | undefined): boolean {
+  if (candidate.filePath === undefined || cwd === undefined) return true;
+  return !looksAbsolute(maskPath(candidate.filePath, looksAbsolute(cwd) ? { cwd } : {}));
 }
 
 export function runStage0(session: ParsedSession): Stage0Result {
@@ -65,7 +83,9 @@ export function runStage0(session: ParsedSession): Stage0Result {
     ...detectErrorSuppressed(session),
     ...detectStaleContext(session),
     ...detectDestructiveCommand(session).filter((c) => !alreadyReported.has(c.toolUseId)),
-  ].sort(order);
+  ]
+    .filter((candidate) => inTree(candidate, session.meta.cwd))
+    .sort(order);
 
   return {
     sessionId: session.sessionId,

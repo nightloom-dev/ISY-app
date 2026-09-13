@@ -34,7 +34,7 @@ const MAX_PER_CATEGORY = 2;
  * user — the transcript keeps its unsent hash, so the next commit sends it, and
  * the SessionEnd hook is still there as a backstop.
  */
-function spawnUpload(cwd: string): "spawned" | "not-attempted" {
+export function spawnUpload(cwd: string): "spawned" | "not-attempted" {
   const entry = process.argv[1];
   if (!entry) return "not-attempted";
 

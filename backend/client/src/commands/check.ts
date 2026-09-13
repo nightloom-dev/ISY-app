@@ -199,7 +199,14 @@ export function formatCheck(report: CheckReport, now: number): string {
 }
 
 export async function runCheck(
-  options: { json?: boolean; hook?: boolean; ping?: boolean; agent?: string },
+  options: {
+    json?: boolean;
+    hook?: boolean;
+    ping?: boolean;
+    agent?: string;
+    /** Starts a detached upload of what changed in a directory; the CLI passes one, tests a stub. */
+    catchUp?: (cwd: string) => unknown;
+  },
 ): Promise<void> {
   if (!options.hook) {
     const report = await collectCheck({ ping: options.ping, cwd: process.cwd() });
@@ -218,6 +225,15 @@ export async function runCheck(
     // Each CLI shows a line its own way: Claude and Codex render systemMessage
     // from stdout, Kimi discards it and needs the terminal written to directly.
     await detectAgent(undefined, options.agent).deliver(formatCheck(report, Date.now()), "SessionStart");
+
+    // A killed session never runs its SessionEnd hook — Codex skips it on any
+    // signal — so its tail sits unsent until a commit, if one comes. The next
+    // session's start is the first time anything runs here again: send what
+    // changed, detached, so the launch waits on nothing.
+    const cwd = process.cwd();
+    if (options.catchUp && report.configured && (await gitHooksDir(cwd)) !== undefined) {
+      options.catchUp(cwd);
+    }
   } catch {
     return;
   }

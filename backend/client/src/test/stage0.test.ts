@@ -486,6 +486,31 @@ test("a session that verified after its last edit is not flagged", () => {
   assert.deepEqual(detectUnverifiedFix(session), []);
 });
 
+test("a finding about a file outside both the repository and the home is dropped", () => {
+  // One edit after the last test run: an unverified_fix that names its file.
+  const files = (cwd: string | undefined, filePath: string): (string | undefined)[] => {
+    const run =
+      cwd === undefined
+        ? assistant("v", "pad19", [{ type: "tool_use", id: "bash-v", name: "Bash", input: { command: "npm test" } }])
+        : ran("v", "pad19", "npm test", cwd);
+    return runStage0(padded([run, edited("e1", "v", filePath)])).candidates.map((found) => found.filePath);
+  };
+
+  // On the machine, before masking.
+  assert.ok(!files("/home/alice/repo", "/tmp/reset.py").includes("/tmp/reset.py"));
+  assert.ok(files("/home/alice/repo", "/home/alice/repo/src/a.py").includes("/home/alice/repo/src/a.py"));
+  // A monorepo session started in a subdirectory still edits its siblings.
+  assert.ok(files("/home/alice/repo/client", "/home/alice/repo/server/a.py").includes("/home/alice/repo/server/a.py"));
+
+  // On the server the transcript arrives masked, its cwd along with it.
+  assert.ok(!files(".", "/tmp/reset.py").includes("/tmp/reset.py"));
+  assert.ok(files(".", "src/a.py").includes("src/a.py"));
+  assert.ok(files(".", "~/repo/server/a.py").includes("~/repo/server/a.py"));
+
+  // Nothing to judge against: kept.
+  assert.ok(files(undefined, "/tmp/reset.py").includes("/tmp/reset.py"));
+});
+
 test("a session that never ran anything says so, and ignores tests and prose", () => {
   const session = padded([
     edited("e1", "pad19", "/repo/src/a.ts"),

@@ -272,6 +272,32 @@ test("stays silent when no token is configured", async () => {
   assert.equal(requests.length, 0);
 });
 
+test("sends nothing for a session that holds no turn yet", async () => {
+  // Codex writes its rollout before the first turn: opened and closed again, it
+  // is a session_meta line and nothing else.
+  const codex = await mkdtemp(join(tmpdir(), "isy-up-codex-"));
+  const day = join(codex, "sessions", "2026", "08", "16");
+  await mkdir(day, { recursive: true });
+  const id = "01a09166-e4b3-75f1-8c17-9cabd6ebfd09";
+  await writeFile(
+    join(day, `rollout-2026-08-16T09-00-00-${id}.jsonl`),
+    `${JSON.stringify({ type: "session_meta", payload: { id, cwd: repo } })}\n`,
+  );
+
+  const saved = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = codex;
+  try {
+    const report = await runUpload({ silent: true, agent: "codex" }, repo);
+    assert.equal(report.sent, 0);
+    assert.equal(report.queued, 0);
+    assert.equal(requests.length, 0);
+    assert.equal(formatUploadAlert(report), undefined);
+  } finally {
+    if (saved === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = saved;
+  }
+});
+
 test("records the upload time in the config after a successful send", async () => {
   await runUpload({ silent: true }, repo);
   const config = JSON.parse(await readFile(join(home, "config.json"), "utf8")) as {

@@ -252,6 +252,65 @@ test("an exec script whose commands all pass is not an error", () => {
   assert.equal(session.toolUses[0]?.result?.isError, false);
 });
 
+test("a script that outran its yield takes its exit code from the wait that finished it", () => {
+  const running = (text: string) => [{ type: "input_text", text }];
+  const session = convert([
+    META,
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-1", input: 'text(await tools.exec_command({cmd:"npm test"}));' }),
+    item({ type: "custom_tool_call_output", call_id: "call-1", output: "Script running with cell ID 5\nWall time 31.0 seconds\nOutput:\n" }),
+    item({ type: "function_call", name: "wait", call_id: "call-2", arguments: json({ cell_id: "5", yield_time_ms: 1000 }) }),
+    item({ type: "function_call_output", call_id: "call-2", output: running("Script running with cell ID 5\nWall time 30.0 seconds\nOutput:\n") }),
+    item({ type: "function_call", name: "wait", call_id: "call-3", arguments: json({ cell_id: "5", yield_time_ms: 1000 }) }),
+    item({
+      type: "function_call_output",
+      call_id: "call-3",
+      output: [
+        { type: "input_text", text: "Script completed\nWall time 0.0 seconds\nOutput:\n" },
+        { type: "input_text", text: json({ exit_code: 1, output: "1 failed" }) },
+      ],
+    }),
+  ]);
+
+  // The waits are how the result arrived, not tools of their own.
+  assert.deepEqual(session.toolUses.map((use) => use.name), ["Bash"]);
+  assert.equal(session.toolUses[0]?.result?.isError, true);
+  assert.match(session.toolUses[0]?.result?.text ?? "", /1 failed/);
+});
+
+test("a wait on a cell the rollout never started stays a tool that edits nothing", () => {
+  const session = convert([
+    META,
+    item({ type: "function_call", name: "wait", call_id: "call-1", arguments: json({ cell_id: "9" }) }),
+    item({ type: "function_call_output", call_id: "call-1", output: "Script completed\nOutput:\n" }),
+  ]);
+
+  assert.deepEqual(session.toolUses.map((use) => use.name), ["wait"]);
+  assert.equal(session.meta.hasFileEdits, false);
+});
+
+test("a script that only searches the web or looks at an image edits nothing", () => {
+  const looking = convert([
+    META,
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-1", input: 'text(await tools.web__run({search_query:[{q:"heleket api"}]}));' }),
+    item({
+      type: "custom_tool_call",
+      name: "exec",
+      call_id: "call-2",
+      input: 'await tools.view_image({path:"shot.png"}); await tools.image_gen__imagegen({prompt:"logo"});',
+    }),
+  ]);
+  assert.deepEqual(looking.toolUses.map((use) => use.name), ["web__run", "view_image", "image_gen__imagegen"]);
+  assert.equal(looking.meta.hasFileEdits, false);
+
+  // Typing into a running shell can write anything, so that one still may have edited.
+  const typing = convert([
+    META,
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-1", input: 'await tools.write_stdin({session_id:1, chars:"y\\n"});' }),
+  ]);
+  assert.deepEqual(typing.toolUses.map((use) => use.name), ["exec"]);
+  assert.equal(typing.meta.hasFileEdits, true);
+});
+
 test("a local_shell_call carries its command under action.command", () => {
   const session = convert([
     META,
@@ -490,8 +549,12 @@ test("writes its hooks into hooks.json and takes them out again", async () => {
     hooks: Record<string, { hooks: { type: string; command: string }[] }[]>;
   };
   assert.equal(contents.hooks.SessionStart?.[0]?.hooks[0]?.command, "npx isy check --hook --agent codex");
-  // Detached: Codex is closing the session, so the hook shell must not wait.
-  assert.match(contents.hooks.SessionEnd?.[0]?.hooks[0]?.command ?? "", /^nohup npx isy upload --hook --agent codex .*&$/);
+  // Detached, because Codex is closing the session and the hook shell must not
+  // wait; the payload goes over fd 3, because a background job's stdin is /dev/null.
+  assert.match(
+    contents.hooks.SessionEnd?.[0]?.hooks[0]?.command ?? "",
+    /^exec 3<&0; nohup npx isy upload --hook --agent codex <&3 .*&$/,
+  );
 
   assert.deepEqual(await codexAgent.hooksInstalled(), ["SessionStart", "SessionEnd"]);
 
@@ -501,22 +564,24 @@ test("writes its hooks into hooks.json and takes them out again", async () => {
 });
 
 test("replaces an older isy command rather than stacking a second one", async () => {
-  await writeFile(
-    codexHooksPath(),
-    json({
-      hooks: {
-        SessionEnd: [{ hooks: [{ type: "command", command: "npx isy upload --hook --agent codex" }] }],
-      },
-    }),
-  );
+  for (const older of [
+    "npx isy upload --hook --agent codex",
+    // Detached, but blind to the payload: it guessed the newest rollout in the cwd.
+    "nohup npx isy upload --hook --agent codex >/dev/null 2>&1 </dev/null &",
+  ]) {
+    await writeFile(
+      codexHooksPath(),
+      json({ hooks: { SessionEnd: [{ hooks: [{ type: "command", command: older }] }] } }),
+    );
 
-  assert.equal(await codexAgent.installHooks(), "installed");
+    assert.equal(await codexAgent.installHooks(), "installed", older);
 
-  const contents = JSON.parse(await readFile(codexHooksPath(), "utf8")) as {
-    hooks: { SessionEnd: { hooks: { command: string }[] }[] };
-  };
-  assert.equal(contents.hooks.SessionEnd.length, 1);
-  assert.match(contents.hooks.SessionEnd[0]?.hooks[0]?.command ?? "", /^nohup /);
+    const contents = JSON.parse(await readFile(codexHooksPath(), "utf8")) as {
+      hooks: { SessionEnd: { hooks: { command: string }[] }[] };
+    };
+    assert.equal(contents.hooks.SessionEnd.length, 1, older);
+    assert.match(contents.hooks.SessionEnd[0]?.hooks[0]?.command ?? "", /<&3 /, older);
+  }
 });
 
 test("superseding keeps the user's later groups at their approved positions", async () => {
@@ -540,7 +605,7 @@ test("superseding keeps the user's later groups at their approved positions", as
     hooks: { SessionEnd: { hooks: { command: string }[] }[] };
   };
   assert.equal(contents.hooks.SessionEnd.length, 2);
-  assert.match(contents.hooks.SessionEnd[0]?.hooks[0]?.command ?? "", /^nohup /);
+  assert.match(contents.hooks.SessionEnd[0]?.hooks[0]?.command ?? "", /<&3 /);
   assert.equal(contents.hooks.SessionEnd[1]?.hooks[0]?.command, "their-hook");
 });
 
