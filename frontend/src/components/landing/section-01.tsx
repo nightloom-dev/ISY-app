@@ -1,4 +1,5 @@
 import {
+  ChevronDown,
   ChevronRight,
   ChevronUp,
   FilePen,
@@ -62,6 +63,20 @@ const FEED = [
 ] as const
 
 /**
+ * When each finding lands, counted off the same clock as the claim above it.
+ * The feed arrives with the frame — those rows were already on disk — and the
+ * findings are the only thing in the hero that was not: they are what came
+ * back, so they come back a beat later, in the order the session produced
+ * them.
+ */
+const NOTE_DELAY = Object.fromEntries(
+  FEED.flatMap((row) => ("finding" in row ? [row.t] : [])).map((t, n) => [
+    t,
+    780 + n * 140,
+  ])
+)
+
+/**
  * 01 · full · base · 72 · pinnacle · claim left · low density
  *
  * The peak of the page: one finished session, one line back. The claim sits
@@ -82,16 +97,42 @@ const FEED = [
  *
  * Below `md` the drawer drops away and the feed keeps the frame; the transcript
  * is the half a phone cannot render at 12px anyway.
+ *
+ * The screen plays once, on a fixed clock rather than on an observer: it is
+ * above the fold, so there is nothing to wait for. The order is the argument —
+ * claim, then its turn, then the lead, then the frame, then the record on the
+ * right, and last the findings, which are the only thing here the session did
+ * not already contain. Every step is `opacity` and `transform` under
+ * `animation-fill-mode: both`, so the first frame is the final layout with
+ * parts of it still transparent and nothing reflows. `reduce` gets the end
+ * state through the `reveal` class (`globals.css`), not a slower version of
+ * the same trip.
  */
 export function Section01() {
   return (
     <Section id="s01" surface="base" padding={72} width="full" still>
       <div className="mb-l-block md:mb-24">
         <Claim scale="pinnacle" className="mb-l-stack max-w-[16em] md:mb-8">
-          The diff shows what shipped. Not what happened.
+          {/* Two blocks rather than one balanced paragraph: the line break
+              belongs on the full stop, and the second sentence is the turn the
+              whole claim is built on — it arrives once the first has been
+              read, which is the shortest version of the argument the page
+              then spends nine sections making. */}
+          <span className="reveal block animate-hero-rise">
+            The diff shows what shipped.
+          </span>
+          <span
+            className="reveal block animate-hero-rise"
+            style={{ animationDelay: "140ms" }}
+          >
+            Not what happened.
+          </span>
         </Claim>
 
-        <p className="max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
+        <p
+          className="reveal max-w-l-prose animate-hero-rise text-l-lead-sm text-fg-muted md:text-l-lead"
+          style={{ animationDelay: "300ms" }}
+        >
           ISY reads the transcript the CLI already left on disk and returns one
           checkable sentence about what happened in the session — with the file
           and with the moment.
@@ -101,7 +142,10 @@ export function Section01() {
       {/* A window, not a crop. The rows fill roughly a screen on their own; the
           floor is what keeps the frame reading as one on a short viewport,
           where less content would leave it looking cut off at the bottom. */}
-      <div className="min-w-0 overflow-hidden rounded-landing border border-border-default bg-canvas md:min-h-[min(84vh,900px)]">
+      <div
+        className="reveal min-w-0 animate-hero-frame overflow-hidden rounded-landing border border-border-default bg-canvas md:min-h-[min(84vh,900px)]"
+        style={{ animationDelay: "220ms" }}
+      >
         <div className="grid md:min-h-[inherit] md:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
           <div className="flex min-w-0">
             <ReplicaRail />
@@ -117,6 +161,7 @@ export function Section01() {
                       t={row.t}
                       severity={row.severity}
                       body={row.finding}
+                      delay={NOTE_DELAY[row.t]}
                     />
                   ) : (
                     <ReplicaNode key={row.t} t={row.t} icon={row.icon} label={row.label} />
@@ -129,6 +174,13 @@ export function Section01() {
 
           <ReplicaDrawer />
         </div>
+      </div>
+
+      {/* The hero closes on a finished frame, and a finished frame is a reason
+          to stop. This is the one mark on the page that says otherwise, and it
+          only starts once the sequence above has settled. */}
+      <div aria-hidden className="mt-l-stack flex justify-center md:mt-10">
+        <ChevronDown className="reveal size-5 animate-hero-cue text-fg-faint motion-reduce:animate-none" />
       </div>
     </Section>
   )
@@ -259,10 +311,12 @@ function ReplicaFinding({
   t,
   severity,
   body,
+  delay,
 }: {
   t: string
   severity: keyof typeof SEVERITY
   body: string
+  delay: number
 }) {
   const { icon: Icon, fg, bg, border } = SEVERITY[severity]
 
@@ -275,14 +329,18 @@ function ReplicaFinding({
           aria-hidden
           className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-rail-line"
         />
-        <span className="relative flex size-4 items-center justify-center bg-canvas">
+        <span
+          className="reveal relative flex size-4 animate-hero-note items-center justify-center bg-canvas"
+          style={{ animationDelay: `${delay}ms` }}
+        >
           <Icon aria-hidden className={cn("size-3.5 shrink-0", fg)} />
         </span>
       </span>
 
       <span
+        style={{ animationDelay: `${delay}ms` }}
         className={cn(
-          "my-3 flex min-w-0 flex-1 flex-col gap-2 rounded-md border p-[7px]",
+          "reveal my-3 flex min-w-0 flex-1 animate-hero-note flex-col gap-2 rounded-md border p-[7px]",
           bg,
           border
         )}
@@ -393,7 +451,11 @@ function ReplicaDrawer() {
         <X aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
       </div>
 
-      <div className="p-3">
+      {/* The pane and its header stay put: the border between the two halves
+          of the frame is a seam, and a seam that travels reads as the frame
+          coming apart. What slid in from the right in the product is the
+          record, so the record is what moves here. */}
+      <div className="reveal animate-hero-drawer p-3" style={{ animationDelay: "500ms" }}>
         {/* Same words as the PR comment's trail (`report.ts:trail`). */}
         <div className="mb-3 flex w-fit items-center gap-1.5 rounded-sm bg-raised px-2 py-1">
           <ChevronUp aria-hidden className="size-2.75 shrink-0 text-fg-muted" />
