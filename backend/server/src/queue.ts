@@ -19,7 +19,7 @@ import { checkQuota, spendCredit } from "./billing.js";
 import { gatewayProvider, isPermanentLlmFailure, loggingProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
-import { renderNoSignals, renderReport, renderStarted } from "./report.js";
+import { renderFailed, renderNoSignals, renderReport, renderStarted } from "./report.js";
 import { candidateAllowed, combineUserSettings, narrow, parseUserSettings } from "./repo-config.js";
 import type { UserSettings } from "./repo-config.js";
 import type { Signal } from "./stage2.js";
@@ -679,7 +679,7 @@ async function analyzePr(
   // hadPriorFindings is read first: the started upsert sets emptied and would
   // erase whether the previous body still carried a report.
   // ponytail: intermediate retries keep "in progress" until the next tick;
-  // the final attempt overwrites it to a neutral no-signals body (see catch).
+  // the final attempt overwrites it with a failure body (see catch).
   const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
   const hadPriorFindings = await hadFindings(payload, existing);
   const stickyId = await upsertSticky(
@@ -739,8 +739,9 @@ async function analyzePr(
     }
   } catch (cause) {
     // Only the last attempt is worth a row: earlier ones are still going to run.
-    // ponytail: overwrite the in-progress body on the last attempt — leaving
-    // "Analysis in progress" stuck is worse than a neutral no-signals wording.
+    // The in-progress body is overwritten so it does not hang forever, and with
+    // a failure wording, not the clean one: this run found nothing because it
+    // read nothing.
     if (isFinalAttempt(cause, attempts)) {
       const stage = cause instanceof CascadeError ? cause.stage : "heuristics";
       const message = cause instanceof Error ? cause.message : String(cause);
@@ -756,7 +757,7 @@ async function analyzePr(
           payload.repoFullName,
           payload.prNumber,
           stickyId,
-          renderNoSignals({ sessionCount: sessions.length, stage, analysisId, hadSignals: hadPriorFindings }),
+          renderFailed({ sessionCount: sessions.length, stage, analysisId }),
           true,
         );
       } catch (err) {

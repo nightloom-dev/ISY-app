@@ -15,6 +15,9 @@ const nextConfig: NextConfig = {
       { source: "/api/:path*", destination: `${API_URL}/api/:path*` },
       { source: "/auth/:path*", destination: `${API_URL}/auth/:path*` },
       { source: "/healthz", destination: `${API_URL}/healthz` },
+      // Ссылка на отчёт из комментария в PR: бэкенд отвечает 302 на /pr/:id.
+      // Без этого правила её ловил Next и отдавал 404.
+      { source: "/r/:path*", destination: `${API_URL}/r/:path*` },
     ];
   },
 };

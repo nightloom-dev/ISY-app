@@ -11,7 +11,7 @@
 	}
 
 	# Вебхуки GitHub App идут на бэкенд напрямую, мимо фронта: rewrites в
-	# frontend/next.config.ts покрывают только /api, /auth и /healthz, поэтому
+	# frontend/next.config.ts покрывают только /api, /auth, /healthz и /r, поэтому
 	# через фронт этот путь отдавал 404. Заводить для него ещё один rewrite не
 	# стоит: подпись доставки проверяется по сырому телу запроса
 	# (backend/server/src/routes/webhooks.ts), а лишний хоп рискует его изменить.
@@ -19,7 +19,7 @@
 		reverse_proxy backend:3000
 	}
 
-	# Всё остальное — фронту, он сам проксирует /api, /auth и /healthz.
+	# Всё остальное — фронту, он сам проксирует /api, /auth, /healthz и /r.
 	handle {
 		reverse_proxy frontend:3001
 	}

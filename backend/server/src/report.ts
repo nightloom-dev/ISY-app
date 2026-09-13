@@ -18,6 +18,8 @@ const NO_SIGNALS = "No signals in the latest revision. Previous findings were re
 const CLEAN = "Analysed, nothing above the publication threshold.";
 const STAGE0 =
   "Sessions matched, but the stage-0 heuristics gate filtered them all out (too short or no file edits). Nothing to analyse.";
+const FAILED =
+  "Analysis could not finish on this revision, so this is not a clean result. It runs again on the next push or session upload.";
 
 /** Human-readable names, never the machine keys. */
 export const CATEGORY_LABELS: Record<SignalCategory, string> = {
@@ -323,6 +325,20 @@ function footer(lead?: string): string {
 export function renderStarted(sessionCount: number): string {
   const n = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
   return [HEADING, `Analysis in progress — ${n} matched.`, footer()].join("\n\n");
+}
+
+/**
+ * Sticky body after the last attempt failed. It must not read like a clean run:
+ * "nothing above the threshold" on a pull request nobody analysed is a pass a
+ * reviewer merges on.
+ */
+export function renderFailed({ sessionCount, stage, analysisId }: RunSummary): string {
+  const n = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
+  return [
+    HEADING,
+    FAILED,
+    footer(line(`${n} matched`, `stopped at ${STAGE_LABELS[stage]}`, reportLink(analysisId))),
+  ].join("\n\n");
 }
 
 /**

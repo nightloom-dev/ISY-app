@@ -10,7 +10,7 @@ import type { FastifyInstance } from "fastify";
 import { candidateDigest, prCandidateDigest } from "../cascade.js";
 import { prisma } from "../db.js";
 import { backfillDigests, reusableAnalysis, touchesSignalFiles } from "../queue.js";
-import { registerSessionRoutes, supersedes } from "../routes/sessions.js";
+import { gitMoved, registerSessionRoutes, supersedes } from "../routes/sessions.js";
 import { hashToken } from "../tokens.js";
 import type { Candidate } from "isy/types";
 
@@ -145,6 +145,61 @@ test("a byte-identical re-upload is answered without writing anything", {
   const again = await post(body);
   assert.equal(again.statusCode, 200);
   assert.equal(again.json().deduplicated, true);
+});
+
+test("a commit after the session ended is news even when the transcript is not", () => {
+  const stored = {
+    repoFullName: REPO,
+    branch: "main",
+    headSha: sha("a"),
+    recentShas: [sha("a")],
+    commits: [] as { sha: string; records: number }[],
+  };
+  assert.equal(gitMoved(stored, { ...stored }), false);
+  assert.equal(
+    gitMoved(stored, {
+      ...stored,
+      branch: "feat",
+      headSha: sha("b"),
+      recentShas: [sha("b"), sha("a")],
+      commits: [{ sha: sha("b"), records: 16 }],
+    }),
+    true,
+  );
+
+  // jsonb hands the marks back in its own key order, which is not a change.
+  const marked = { ...stored, commits: [{ sha: sha("b"), records: 16 }] };
+  const reordered = JSON.parse('[{"records":16,"sha":"' + sha("b") + '"}]');
+  assert.equal(gitMoved({ ...marked, commits: reordered }, marked), false);
+});
+
+test("a byte-identical re-upload after a commit moves the SHAs and wakes the pull request", {
+  skip: !database,
+}, async () => {
+  const stamp = Date.now() + 2;
+  const branch = `after-${stamp}`;
+  const prNumber = 920_000 + (stamp % 1000);
+  const sessionId = `after-${stamp}`;
+
+  // The session ended on main; the branch and its commit came afterwards.
+  await post(payload(sessionId, 12, "2026-08-20T10:00:00Z"));
+  await openPr(prNumber, branch);
+
+  const commits = [{ sha: sha("d"), records: 12 }];
+  const git = { remote: REPO, branch, headSha: sha("d"), recentShas: [sha("d"), sha("a")] };
+  const again = await post(payload(sessionId, 12, "2026-08-20T10:00:00Z", { git, commits }));
+  assert.equal(again.json().deduplicated, true);
+
+  const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: sessionId } });
+  assert.equal(row.branch, branch);
+  assert.equal(row.headSha, sha("d"));
+  assert.deepEqual(row.commits, commits);
+
+  const jobs = await prisma.job.findMany({ where: { kind: "analyze_pr", status: "pending" } });
+  const mine = jobs.filter(
+    (job) => (job.payload as { prNumber?: number } | null)?.prNumber === prNumber,
+  );
+  assert.equal(mine.length, 1);
 });
 
 test("a late retry cannot overwrite a newer version with an older prefix", {

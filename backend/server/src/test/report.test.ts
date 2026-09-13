@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { maskSignal } from "../mask.js";
-import { MARKER, agentPromptText, renderNoSignals, renderReport, renderStarted } from "../report.js";
+import {
+  MARKER,
+  agentPromptText,
+  renderFailed,
+  renderNoSignals,
+  renderReport,
+  renderStarted,
+} from "../report.js";
 import type { Signal } from "../stage2.js";
 
 const BASE_URL = process.env.PUBLIC_BASE_URL;
@@ -150,6 +157,20 @@ test("a run with no matching sessions has no stage to report", () => {
   const body = renderNone(0, "heuristics", true);
 
   assert.match(body, /\n---\nno matching sessions\n<!-- isy:report:v1 -->$/);
+});
+
+test("a run that failed says so instead of passing for a clean one", () => {
+  const body = withBaseUrl("https://isy.dev", () =>
+    renderFailed({ sessionCount: 1, stage: "flash", analysisId: "clxyz123" }),
+  );
+
+  assert.match(body, /Analysis could not finish on this revision/);
+  assert.ok(!body.includes("nothing above the publication threshold"));
+  assert.ok(!body.includes("analysed"));
+  assert.match(
+    body,
+    /\n---\n1 session matched · stopped at triage · \[full report\]\(https:\/\/isy\.dev\/r\/clxyz123\)\n<!-- isy:report:v1 -->$/,
+  );
 });
 
 test("the started body carries the sticky marker and session count", () => {

@@ -355,6 +355,23 @@ test("sends the commit marks along with the transcript", async () => {
   assert.equal(commits[0]!.records > 0, true);
 });
 
+test("a commit after the session ended sends it again, with the new mark", async () => {
+  const cwd = await newRepo("isy-commit-after-");
+  await writeSession(cwd, "sess-ended", "left-pad");
+
+  assert.equal((await runUpload({ silent: true, all: true }, cwd)).sent, 1);
+  uploads.length = 0;
+
+  // The agent is done and the transcript will not grow again, but the commit is
+  // what the pull request matches on — and it used to stay on this machine.
+  await runCommit({ noUpload: true }, cwd);
+  assert.equal((await runUpload({ silent: true, all: true }, cwd)).sent, 1);
+  assert.equal((uploads[0]!.commits as unknown[]).length, 1);
+
+  uploads.length = 0;
+  assert.equal((await runUpload({ silent: true, all: true }, cwd)).sent, 0);
+});
+
 test("a transcript is only skipped once the server has accepted it", () => {
   const file = { sizeBytes: 100, modifiedAt: new Date(1_000) };
 
@@ -373,6 +390,14 @@ test("a transcript is only skipped once the server has accepted it", () => {
     false,
     "a grown transcript is changed even at the same mtime",
   );
+  const marked = {
+    uploadedHash: "sha256:x",
+    sizeBytes: 100,
+    modifiedMs: 1_000,
+    commits: [{ sha: "b", records: 3 }],
+  };
+  assert.equal(looksUnchanged(marked, file), false, "a commit since the upload is news");
+  assert.equal(looksUnchanged({ ...marked, uploadedCommit: "b" }, file), true);
 });
 
 test("a candidate keeps its identity as the session grows", () => {

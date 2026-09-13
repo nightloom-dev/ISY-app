@@ -147,6 +147,69 @@ export function supersedes(
   return incoming.sizeBytes >= stored.sizeBytes;
 }
 
+/** The git metadata of an upload, in the shape the session row stores it. */
+interface GitFields {
+  repoFullName: string;
+  branch: string;
+  headSha: string;
+  recentShas: string[];
+  commits: { sha: string; records: number }[];
+}
+
+function gitFields(body: SessionBody): GitFields {
+  return {
+    repoFullName: body.git.remote,
+    branch: body.git.branch,
+    headSha: body.git.headSha,
+    recentShas: body.git.recentShas ?? [],
+    commits: body.commits ?? [],
+  };
+}
+
+/**
+ * Whether a byte-identical upload still brings news. A commit made after the
+ * session ended leaves the transcript alone but moves HEAD, and often the branch,
+ * which is exactly what a pull request is matched on. Marks are compared by
+ * value: jsonb hands objects back in its own key order.
+ */
+export function gitMoved(stored: GitFields, incoming: GitFields): boolean {
+  const key = (fields: GitFields) =>
+    JSON.stringify([
+      fields.repoFullName,
+      fields.branch,
+      fields.headSha,
+      fields.recentShas,
+      fields.commits.map((mark) => `${mark.sha}:${mark.records}`),
+    ]);
+  return key(stored) !== key(incoming);
+}
+
+/**
+ * The other end of the ordering race. A pull request opened before this session
+ * (or its commit) arrived matched nothing and stayed silent; now that the
+ * material exists, queue the run the webhook had none for.
+ *
+ * Guarded rather than thrown into the response: the session is already stored,
+ * and a queueing failure must not turn a successful upload into an error the
+ * client spends its retries on.
+ */
+async function queueFor(
+  log: FastifyRequest["log"],
+  session: { id: string; repoFullName: string; branch: string },
+): Promise<void> {
+  try {
+    const jobIds = await enqueueForSession(session);
+    if (jobIds.length > 0) {
+      log.info({ sessionId: session.id, jobIds }, "queued analyze_pr for this session");
+    }
+  } catch (error) {
+    log.error(
+      { err: error, sessionId: session.id },
+      "could not queue an analysis for the uploaded session",
+    );
+  }
+}
+
 function parseTimestamp(value: string): Date | undefined {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? undefined : date;
@@ -216,11 +279,33 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
       const identity = { userId: auth.userId, claudeSessionId: body.sessionId };
       const existing = await prisma.session.findUnique({
         where: { userId_claudeSessionId: identity },
-        select: { id: true, contentHash: true, endedAt: true, sizeBytes: true, rawPath: true },
+        select: {
+          id: true,
+          contentHash: true,
+          endedAt: true,
+          sizeBytes: true,
+          rawPath: true,
+          repoFullName: true,
+          branch: true,
+          headSha: true,
+          recentShas: true,
+          commits: true,
+        },
       });
 
-      // Byte-identical to what is stored: nothing to write, nothing to analyse.
+      // Byte-identical to what is stored: nothing to analyse, and nothing to write
+      // unless a commit since the last upload moved its git metadata.
       if (existing?.contentHash === body.contentHash) {
+        const git = gitFields(body);
+        const storedCommits = (existing.commits ?? []) as GitFields["commits"];
+        if (gitMoved({ ...existing, commits: storedCommits }, git)) {
+          const session = await prisma.session.update({ where: { id: existing.id }, data: git });
+          request.log.info(
+            { sessionId: session.id, headSha: session.headSha },
+            "moved session git metadata",
+          );
+          await queueFor(request.log, session);
+        }
         return reply.code(200).send({
           id: existing.id,
           deduplicated: true,
@@ -248,11 +333,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
 
       const record = {
         agent: body.agent ?? null,
-        repoFullName: body.git.remote,
-        branch: body.git.branch,
-        headSha: body.git.headSha,
-        recentShas: body.git.recentShas ?? [],
-        commits: body.commits ?? [],
+        ...gitFields(body),
         contentHash: body.contentHash,
         startedAt,
         endedAt,
@@ -282,24 +363,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
         existing ? "replaced session" : "stored session",
       );
 
-      // The other end of the ordering race. A pull request opened before
-      // this session arrived matched nothing and stayed silent; now that the
-      // session exists, queue the run the webhook had no material for.
-      //
-      // Guarded rather than awaited into the response: the session is already
-      // stored, and a queueing failure must not turn a successful upload into an
-      // error the client spends its retries on.
-      try {
-        const jobIds = await enqueueForSession(session);
-        if (jobIds.length > 0) {
-          request.log.info({ sessionId: session.id, jobIds }, "queued analyze_pr for this session");
-        }
-      } catch (error) {
-        request.log.error(
-          { err: error, sessionId: session.id },
-          "could not queue an analysis for the uploaded session",
-        );
-      }
+      await queueFor(request.log, session);
 
       return reply.code(existing ? 200 : 201).send({
         id: session.id,

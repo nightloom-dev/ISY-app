@@ -255,6 +255,7 @@ async function sendOne(
     await updateSession(target.path, (current) => ({
       ...current,
       uploadedHash: payload.contentHash,
+      uploadedCommit: payload.commits?.at(-1)?.sha,
       ...seen,
     }));
     await updateConfig({ lastUploadAt: new Date().toISOString() });
