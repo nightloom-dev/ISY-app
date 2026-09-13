@@ -167,21 +167,20 @@ function gitFields(body: SessionBody): GitFields {
 }
 
 /**
- * Whether a byte-identical upload still brings news. A commit made after the
- * session ended leaves the transcript alone but moves HEAD, and often the branch,
- * which is exactly what a pull request is matched on. Marks are compared by
- * value: jsonb hands objects back in its own key order.
+ * Whether a byte-identical upload still brings news: a commit mark the stored
+ * row does not have. A commit made after the session ended leaves the transcript
+ * alone, yet its SHA is what a pull request is matched on.
+ *
+ * HEAD and the branch alone are not news. The client reads them from the
+ * repository at upload time, so an old session re-sent from a checkout that has
+ * moved on would be stamped with commits it never made and matched to their
+ * pull request. The mark is the only thing tying a commit to this session.
+ * Marks are compared by value: jsonb hands objects back in its own key order.
  */
 export function gitMoved(stored: GitFields, incoming: GitFields): boolean {
-  const key = (fields: GitFields) =>
-    JSON.stringify([
-      fields.repoFullName,
-      fields.branch,
-      fields.headSha,
-      fields.recentShas,
-      fields.commits.map((mark) => `${mark.sha}:${mark.records}`),
-    ]);
-  return key(stored) !== key(incoming);
+  const marks = (fields: GitFields) =>
+    fields.commits.map((mark) => `${mark.sha}:${mark.records}`).join(",");
+  return marks(stored) !== marks(incoming);
 }
 
 /**

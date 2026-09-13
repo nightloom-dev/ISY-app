@@ -167,6 +167,13 @@ test("a commit after the session ended is news even when the transcript is not",
     true,
   );
 
+  // HEAD is read at upload time. An old session re-sent from a checkout that has
+  // moved on would otherwise be stamped with commits it never made.
+  assert.equal(
+    gitMoved(stored, { ...stored, branch: "feat", headSha: sha("b"), recentShas: [sha("b"), sha("a")] }),
+    false,
+  );
+
   // jsonb hands the marks back in its own key order, which is not a change.
   const marked = { ...stored, commits: [{ sha: sha("b"), records: 16 }] };
   const reordered = JSON.parse('[{"records":16,"sha":"' + sha("b") + '"}]');
