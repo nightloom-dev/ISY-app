@@ -10,7 +10,27 @@ import type { CommitMark } from "./state.js";
 const gzipAsync = promisify(gzip);
 
 export const UPLOAD_TIMEOUT_MS = 10_000;
+/**
+ * The slowest uplink an upload is sized for. One fixed timeout cannot fit both
+ * ends: 10 s is plenty for a short session and hopeless for a long one, whose
+ * body is megabytes. On an ordinary home uplink such a session was aborted on
+ * every attempt and given up on without ever reaching the server.
+ */
+export const MIN_UPLOAD_BYTES_PER_SECOND = 64 * 1024;
 export const MAX_BODY_BYTES = 50 * 1024 * 1024;
+
+/**
+ * How long one upload may take: the base for the round trip plus what the body
+ * needs at the slowest expected uplink. A run someone waits on passes its
+ * deadline — a CLI holding its exit for a SessionEnd hook must not be kept for
+ * minutes by one transcript — and a body that does not fit is queued, to go out
+ * with its whole allowance from a run nobody waits on (a sweep, a push).
+ */
+export function uploadTimeoutMs(bodyBytes: number, deadline?: number, now = Date.now()): number {
+  const needed = UPLOAD_TIMEOUT_MS + Math.ceil((bodyBytes / MIN_UPLOAD_BYTES_PER_SECOND) * 1000);
+  if (deadline === undefined) return needed;
+  return Math.max(UPLOAD_TIMEOUT_MS, Math.min(needed, deadline - now));
+}
 export const DEFAULT_API_BASE_URL = "https://iseeyaai.com";
 
 export interface UploadPayload {
@@ -55,6 +75,8 @@ export interface ApiOptions {
   baseUrl: string;
   token: string;
   timeoutMs?: number;
+  /** Epoch ms an upload has to finish by. Unset, it gets the whole time its size needs. */
+  deadline?: number;
 }
 
 export async function buildTranscriptFields(
@@ -135,7 +157,9 @@ export async function uploadSession(
         Authorization: `Bearer ${options.token}`,
       },
       body,
-      signal: AbortSignal.timeout(options.timeoutMs ?? UPLOAD_TIMEOUT_MS),
+      signal: AbortSignal.timeout(
+        options.timeoutMs ?? uploadTimeoutMs(body.byteLength, options.deadline),
+      ),
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

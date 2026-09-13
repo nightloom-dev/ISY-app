@@ -8,7 +8,13 @@ import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
-import { buildTranscriptFields, uploadSession } from "../api.js";
+import {
+  MIN_UPLOAD_BYTES_PER_SECOND,
+  UPLOAD_TIMEOUT_MS,
+  buildTranscriptFields,
+  uploadSession,
+  uploadTimeoutMs,
+} from "../api.js";
 import type { UploadPayload } from "../api.js";
 import { readConfig, writeConfig } from "../config.js";
 import { formatUploadAlert, runUpload } from "../commands/upload.js";
@@ -192,6 +198,18 @@ test("treats server and network failures as retryable", async () => {
     token: "test-token",
   });
   assert.equal(unreachable.status, "retry");
+});
+
+test("gives a long session the time its size needs, but not past a waiting hook's deadline", () => {
+  const minute = MIN_UPLOAD_BYTES_PER_SECOND * 60;
+  assert.equal(uploadTimeoutMs(0), UPLOAD_TIMEOUT_MS);
+  assert.equal(uploadTimeoutMs(minute), UPLOAD_TIMEOUT_MS + 60_000);
+
+  const now = 1_000_000;
+  assert.equal(uploadTimeoutMs(minute, now + 30_000, now), 30_000);
+  assert.equal(uploadTimeoutMs(0, now + 30_000, now), UPLOAD_TIMEOUT_MS);
+  // A run already out of budget still gets the base, not an instant abort.
+  assert.equal(uploadTimeoutMs(minute, now - 1, now), UPLOAD_TIMEOUT_MS);
 });
 
 test("gives up on a queued session after three attempts", async () => {

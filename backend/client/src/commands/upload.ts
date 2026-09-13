@@ -383,6 +383,9 @@ export async function runUpload(
   const api: ApiOptions = {
     baseUrl: config.apiBaseUrl ?? DEFAULT_API_BASE_URL,
     token: config.token,
+    // A hook is the run a CLI may be waiting on: Claude Code and Kimi hold
+    // their exit for it, Codex detaches it, and the hook cannot tell which.
+    ...(options.hook ? { deadline } : {}),
   };
 
   const hook = await readHookInput();
