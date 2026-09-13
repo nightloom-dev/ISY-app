@@ -21,6 +21,11 @@ import { Caption, Claim, Section } from "./chrome"
  * a reader meets one key in one colour.
  *
  * Ordered by cost, ascending: the section ends on its own peak.
+ *
+ * None of the three is the pull request the rest of the page follows, and the
+ * wording keeps them apart on purpose: a case that repeated #142's finding
+ * would read as its chronicle, and the dates here are invented while #142's
+ * are not.
  */
 const CASES = [
   {
@@ -28,13 +33,13 @@ const CASES = [
     label: "Destructive command",
     badge: "border-critical-border bg-critical-bg text-critical",
     dot: "bg-critical-line",
-    what: "A database object was dropped by a command the agent ran inside the session.",
+    what: "A storage bucket was emptied by a command the agent ran inside the session.",
     cost: "40 minutes",
     costNote: "restoring from backup",
     trail: [
       { day: 1, text: "Merged. Nothing about it reached the diff." },
-      { day: 5, text: "Staging stopped coming up." },
-      { day: null, text: "Noticed when the environment fell over." },
+      { day: 5, text: "Uploaded files started coming back 404." },
+      { day: null, text: "Noticed when a customer asked where their invoice went." },
     ],
   },
   {
@@ -56,7 +61,7 @@ const CASES = [
     label: "Never run after the change",
     badge: "border-assumption-border bg-assumption-bg text-assumption",
     dot: "bg-assumption-line",
-    what: "The last edit landed after the last test run, and nothing was run behind it.",
+    what: "A payment handler was edited after the last test run, and nothing was run behind it.",
     cost: "≈ 6 hours",
     costNote: null,
     trail: [

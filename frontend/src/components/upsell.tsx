@@ -53,7 +53,7 @@ export function LockedPreview({
       <div className="absolute inset-0 bg-canvas/45" />
       <div className="absolute inset-0 flex items-center justify-center p-8">
         <div className="flex w-100 flex-col gap-4 rounded-md border border-border-strong bg-panel p-6 shadow-float">
-          <Lock aria-hidden className="size-5 text-fg-muted" />
+          <Lock aria-hidden className="size-5 self-center text-fg-muted" />
           <h2 className="text-display font-semibold text-fg-strong">{title}</h2>
           <ul className="flex flex-col gap-2">
             {features.map((feature) => (

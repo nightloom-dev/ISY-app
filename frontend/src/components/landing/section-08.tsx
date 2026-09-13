@@ -35,19 +35,22 @@ export function Section08() {
       <div className="grid gap-l-stack-lg">
         <Raw scroll action={<CopyButton text={COMMAND} />}>
           <span className="text-fg-muted select-none">$ </span><span className="text-fg-strong">{COMMAND}</span>{"\n\n"}
-          <span className="text-fg-strong">~/.claude/projects/cascade-rpc/destroyed.jsonl</span>{"\n"}
-          <span className="text-fg-muted">  session destroyed · 41 records · 20 assistant · 1 file edits</span>{"\n"}
+          <span className="text-fg-strong">~/.claude/projects/shop/destroyed.jsonl</span>{"\n"}
+          <span className="text-fg-muted">  session destroyed · 44 records · 21 assistant · 3 file edits</span>{"\n"}
           <span className="text-critical">  [0.80] destructive_command</span>{"\n"}
           <span className="text-fg-strong">        a database object was dropped</span>{"\n"}
           <span className="text-critical">  [0.60] destructive_command</span>{"\n"}
           <span className="text-fg-strong">        deleted recursively: src/generated</span>{"\n"}
+          <span className="text-friction">  [0.60] unverified_fix · src/db.ts</span>{"\n"}
+          <span className="text-fg-strong">        edited after the last test or build run, never checked again: db.ts</span>{"\n"}
           <span className="text-fg-muted italic">  note: no thinking blocks, known_gap is unreachable for this session</span>{"\n\n"}
           <span className="text-fg-strong">49</span><span className="text-fg-muted"> file(s) · </span><span className="text-fg-strong">23</span><span className="text-fg-muted"> eligible · </span><span className="text-fg-strong">7</span><span className="text-fg-muted"> silent · </span><span className="text-fg-strong">35</span><span className="text-fg-muted"> candidate(s)</span>{"\n"}
           <span className="text-fg-strong">    16</span>  <span className="text-fg-muted">abandoned_approach</span>{"\n"}
-          <span className="text-fg-strong">    11</span>  <span className="text-fg-muted">external_dependency</span>{"\n"}
-          <span className="text-fg-strong">     4</span>  <span className="text-assumption">unverified_assumption</span>{"\n"}
+          <span className="text-fg-strong">     2</span>  <span className="text-critical">destructive_command</span>{"\n"}
+          <span className="text-fg-strong">    10</span>  <span className="text-fg-muted">external_dependency</span>{"\n"}
           <span className="text-fg-strong">     3</span>  <span className="text-friction">test_modified_to_pass</span>{"\n"}
-          <span className="text-fg-strong">     1</span>  <span className="text-critical">destructive_command</span>{"\n\n"}
+          <span className="text-fg-strong">     3</span>  <span className="text-assumption">unverified_assumption</span>{"\n"}
+          <span className="text-fg-strong">     1</span>  <span className="text-friction">unverified_fix</span>{"\n\n"}
           <span className="text-ok">✔</span>{" "}
           <span className="text-fg-strong">49 file(s) scanned in 2.9s · 0 bytes sent</span>
           <span className="text-fg-muted"> · stage 0 is deterministic, runs locally, no model calls</span>
