@@ -49,11 +49,11 @@ function Stamp({ children }: { children: ReactNode }) {
 }
 
 const KEY = "sk-proj-0000EXAMPLE0000"
-const DB = "postgres://app:s3cr3t@db/shop"
+const DB = "postgres://app:s3cr3t@db/shop_dev"
 const ROOT = "/home/alice/shop"
 
 /** What stage 2 is handed in place of a `Read`: the file, never its contents. */
-const READ = `{"tool":"Read","file":"src/a.ts","lines":420}`
+const READ = `{"tool":"Read","file":"src/db.ts","lines":8}`
 
 /**
  * The redaction summary the CLI builds while it rewrites — one counter per rule
@@ -75,7 +75,9 @@ const SUMMARY = `RedactionSummary { counts: { openai_key: 1, dotenv: 2, path: 7 
  * time, which is the one thing a side-by-side cannot survive.
  *
  * The secrets are synthetic: a real one has no business in a fixture, let
- * alone on a marketing page.
+ * alone on a marketing page. The three records are from the session 01 shows,
+ * so the file being read is the one the page has been following since the
+ * hero — the redaction is done to the reader's own story, not to a sample.
  */
 export function Section07() {
   return (
@@ -95,7 +97,7 @@ export function Section07() {
             {`{\n  "tool": "Bash",\n  "command": "OPENAI_API_KEY=`}
             <Exposed>{KEY}</Exposed>
             {` npm run seed"\n}\n{\n  "tool": "Read",\n  "file": "`}
-            <Exposed>{`${ROOT}/src/a.ts`}</Exposed>
+            <Exposed>{`${ROOT}/src/db.ts`}</Exposed>
             {`"\n}\n{\n  "tool": "Read",\n  "file": "`}
             <Exposed>{`${ROOT}/.env`}</Exposed>
             {`",\n  "content": "DATABASE_URL=`}
@@ -109,7 +111,7 @@ export function Section07() {
             {`{\n  "tool": "Bash",\n  "command": "OPENAI_API_KEY=`}
             <Stamp>[ISY_REDACTED:openai_key]</Stamp>
             {` npm run seed"\n}\n{\n  "tool": "Read",\n  "file": "`}
-            <span className="text-fg-strong">src/a.ts</span>
+            <span className="text-fg-strong">src/db.ts</span>
             {`"\n}\n{\n  "tool": "Read",\n  "file": "`}
             <span className="text-fg-strong">.env</span>
             {`",\n  "content": "`}

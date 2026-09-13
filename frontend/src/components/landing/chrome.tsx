@@ -69,10 +69,11 @@ export function Section({
   padding: Padding
   width: Width
   /**
-   * Opt out of the entrance (`motion.md §1.2`). Two sections take it: 01,
-   * which is the first screen and is drawn in its end state on the first
-   * frame, and 03, whose scene is pinned — a transform on an ancestor of a
-   * `sticky` element is a fight not worth having for 200ms of fade.
+   * Opt out of the shared entrance. Two sections take it: 01, which is above
+   * the fold and so has nothing to wait for — it plays its own sequence off
+   * the first frame instead of off an observer — and 03, whose scene is
+   * pinned, where a transform on an ancestor of a `sticky` element is a fight
+   * not worth having for 200ms of fade.
    */
   still?: boolean
   className?: string

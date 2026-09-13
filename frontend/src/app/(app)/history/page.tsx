@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation"
 
 import { HistoryView } from "@/components/history-view"
-import { UpsellScreen } from "@/components/upsell"
+import { LockedPreview } from "@/components/upsell"
 import { WaitlistScreen } from "@/components/waitlist-screen"
 import type { Filters } from "@/components/history-filters"
 import { PlanRequired, Unauthorized, Waitlisted, api } from "@/lib/api"
+import { DEMO_HISTORY } from "@/lib/demo-history"
 import { DEFAULT_HISTORY_WEEKS, HISTORY_WINDOWS } from "@/lib/isy"
 import type {
   HistoryMode,
@@ -89,9 +90,21 @@ export default async function HistoryPage({
     if (error instanceof Unauthorized) redirect(signInHref(`/history?${here}`))
     if (error instanceof Waitlisted) return <WaitlistScreen />
     // The three history routes are guarded on the server (`requirePaid`), so
-    // this is the whole lock: there is no version of the page to render.
+    // there is no version of this page to render from the account's own data.
+    // What is behind the card is the demo fixture, not a thinner history.
     if (error instanceof PlanRequired) {
-      return <UpsellScreen what="History is a paid feature." />
+      return (
+        <LockedPreview
+          title="Unlock Session History"
+          features={[
+            "Every run and session, open and closed — not just the last 24 hours",
+            "Run chains with the signal delta between pushes",
+            "Trend, categories and agent comparison over up to 52 weeks",
+          ]}
+        >
+          <HistoryView {...DEMO_HISTORY} />
+        </LockedPreview>
+      )
     }
     throw error
   }

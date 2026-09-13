@@ -5,6 +5,14 @@ import { cn } from "@/lib/utils"
 import { Claim, Frame, Raw, Section } from "./chrome"
 
 /**
+ * The session is the second one on the pull request 01 and 03 already showed:
+ * the same branch, pushed again the next day, where the seed left over from the
+ * database reset is picked up after a long break. The page therefore never
+ * leaves #142 — the sticky comment in 04 carries this note as its second, and
+ * this column is that note opened.
+ */
+
+/**
  * One signal as stage 2 returns it, minus `body` — the sentence it carries is
  * printed in stage 03, where the reader meets it as the comment, and repeating
  * it here would set the same line twice across three columns.
@@ -20,11 +28,11 @@ const SIGNAL_HEAD = `{
   "category": "stale_context",
   "severity": "medium",
   "confidence": 0.75,
-  "title": "src/dispatch.ts edited after a 1h37 pause",
-  "files": ["src/dispatch.ts"],
-  "diffLine": 118,
+  "title": "prisma/seed.ts edited after a 1h37 pause",
+  "files": ["prisma/seed.ts"],
+  "diffLine": 46,
   "anchor": {
-    "sessionId": "a41f…",
+    "sessionId": "c1d8…",
     `
 
 const SIGNAL_TAIL = `,
@@ -100,13 +108,13 @@ const TONE = {
  * columns: `"i": 24` on the left is this row on the right.
  */
 const TRAIL_HEAD = `      ⋮ 11 earlier steps
-09:52 │ Read  src/queue.ts
-09:58 │ Read  src/dispatch.ts
-10:01 │ Grep  "retry"
+09:52 │ Read  prisma/seed.ts
+09:58 │ Read  src/db.ts
+10:01 │ Grep  "datasourceUrl"
 10:04 │ Bash  npm test  ✗ failed
       ⋮ 1h37`
 
-const TRAIL_ANCHOR = `11:41 └ Edit  src/dispatch.ts`
+const TRAIL_ANCHOR = `11:41 └ Edit  prisma/seed.ts`
 
 /**
  * 06 · full · sunken · 72 · normal · high density · mobile: collapse
@@ -187,12 +195,12 @@ export function Section06() {
                 <span className="font-semibold text-gh-fg">Resumed on stale context</span>
                 {" · medium · 75% · "}
                 <span className="rounded bg-gh-inline-code px-1.5 py-0.5 text-gh-accent">
-                  src/dispatch.ts
+                  prisma/seed.ts
                 </span>
               </p>
               <p className="text-l-caption leading-snug text-gh-fg">
                 The session paused for 1h37 after a failing test run and resumed
-                straight into an edit of src/dispatch.ts, last read before the
+                straight into an edit of prisma/seed.ts, last read before the
                 pause.
               </p>
 
@@ -213,7 +221,7 @@ export function Section06() {
                   >
                     ▸
                   </span>{" "}
-                  Session trail · 5 of 16 steps · 18 Aug 2026 09:52–11:41 UTC
+                  Session trail · 5 of 42 steps · 27 Aug 2026 09:52–11:41 UTC
                 </summary>
                 <pre className="mt-1.5 rounded-md border border-gh-border-muted bg-gh-subtle px-3 py-2 font-mono text-l-code-sm whitespace-pre text-gh-fg tabular">
                   {TRAIL_HEAD}

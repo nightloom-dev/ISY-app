@@ -143,6 +143,28 @@
      ему неоткуда. */
   --animate-price-flip: isy-price-flip var(--duration-base) var(--ease-isy);
 
+  /* First screen. A long-tailed ease: the object brakes almost at once and
+     covers the last few pixels imperceptibly, which is what reads as arriving
+     rather than as sliding past. `--ease-isy` is symmetric and too eager for a
+     travel this long, so the entrance gets its own curve and hover keeps that
+     one. */
+  --ease-hero: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* The hero plays as one sequence: claim, its turn, lead, then the frame the
+     claim is answered in. Inside the frame nothing is timed — the replica is
+     live, and a note that fades in is a note the first click races. Every step
+     is `both`, so nothing occupies layout it does not already hold — the first
+     frame is the final layout with some of it still transparent, and CLS stays
+     at zero. Delays are written at
+     the call site: the order is the argument, and it belongs next to the
+     elements being ordered rather than in a token name. */
+  --animate-hero-rise: isy-hero-rise 620ms var(--ease-hero) both;
+  --animate-hero-frame: isy-hero-frame 820ms var(--ease-hero) both;
+  /* The one thing on the page that moves on its own, and the only one that has
+     a job: the hero ends on a closed frame, and nothing in a closed frame says
+     the page continues. It starts after the sequence above has finished. */
+  --animate-hero-cue: isy-hero-cue 2.6s var(--ease-isy) 2.2s infinite;
+
   /* ---------------------------------------------------------------------
      LAYOUT
      --------------------------------------------------------------------- */
@@ -283,6 +305,35 @@
     /* В `em`, а не в пикселях: одна и та же доля кегля на `l-stat-sm` и на
        `l-stat`, поэтому мобильное число не пролетает лишнего. */
     transform: translateY(0.35em);
+  }
+}
+
+@keyframes isy-hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* The frame carries a scale the text does not: at this size a pure rise reads
+   as a panel being pushed up, and the extra 1% is what makes it read as one
+   object settling into the page instead. */
+@keyframes isy-hero-frame {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.99);
+  }
+}
+
+@keyframes isy-hero-cue {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(4px);
   }
 }
 
