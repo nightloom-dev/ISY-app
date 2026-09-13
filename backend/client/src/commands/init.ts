@@ -130,6 +130,16 @@ export async function runInit(options: { token?: string }, cwd: string): Promise
     throw new Error(`no token provided. Visit ${authUrl}, then run: isy init --token <token>`);
   }
 
+  // The keys screen lists every key by its preview, `isy_abcd…wxyz`, and that is
+  // what gets copied off it. Sent as it is, the ellipsis cannot go into an HTTP
+  // header, and the failure read as though the server could not be reached.
+  if (token.includes("…") || token.includes("...")) {
+    throw new Error(
+      "that is a key's preview, not the key: the whole key is shown once, when it is created. " +
+        `Run isy init again and create a key on the page it opens, or at ${new URL("/settings/api_keys", baseUrl)}`,
+    );
+  }
+
   const verified = await verifyToken({ baseUrl, token });
   if (!verified.ok) throw new Error(verified.error);
 
