@@ -6,6 +6,7 @@ import type { JournalEntry } from "../log.js";
 import { configPath, isyHome, logPath, packageVersion, queueDir, sessionStatePath } from "../paths.js";
 import { listFailed } from "../queue.js";
 import { collectCheck, formatCheck } from "./check.js";
+import { collectScan, formatScan } from "./scan.js";
 import type { CheckReport } from "./check.js";
 
 /** Journal lines carried into the work order: the ones before a failure tell the story. */
@@ -93,14 +94,14 @@ function checkProblems(check: CheckReport, verified: string[]): HealthProblem[] 
   if (check.gitHook === "missing") {
     problems.push({
       id: "git-hook-missing",
-      summary: "this repository has no isy post-commit hook, so commits do not trigger an upload",
-      attempted: "look for the isy block in the repository's post-commit hook",
+      summary: "this repository is missing an isy git hook, so commits or pushes do not trigger an upload",
+      attempted: "look for the isy block in the repository's post-commit and pre-push hooks",
       evidence: "the managed block between '# isy:begin' and '# isy:end' is absent",
       unknown: "whether another tool rewrote the hook file",
       files: [],
     });
   } else if (check.gitHook === "installed") {
-    verified.push("the repository's post-commit hook carries the isy block");
+    verified.push("the repository's post-commit and pre-push hooks carry the isy block");
   }
 
   if (check.api !== undefined && check.api !== "ok") {
@@ -413,9 +414,18 @@ export const FIX_REMINDER = [
 ].join("\n");
 
 export async function runHealth(
-  options: { json?: boolean; fix?: boolean },
+  options: { json?: boolean; fix?: boolean; scan?: boolean },
   cwd: string,
 ): Promise<void> {
+  // A scan is a different question from a health check: not "is this install
+  // working" but "where does this machine keep its sessions at all". It reports
+  // rather than judges, so it never sets an exit code.
+  if (options.scan) {
+    const scan = await collectScan();
+    console.log(options.json ? JSON.stringify(scan, null, 2) : formatScan(scan));
+    return;
+  }
+
   const report = await collectHealth(cwd);
 
   // A work order for a healthy install would be a prompt to fix nothing.

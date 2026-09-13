@@ -1,11 +1,12 @@
 import type { Dirent } from "node:fs";
-import { access, appendFile, mkdir, readFile, readdir, rename, stat, unlink } from "node:fs/promises";
+import { access, readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { parkAlert, withParkedAlerts } from "../alert.js";
 import { installHookIn, installedHooksIn, removeHookIn } from "../hook.js";
 import type { HookFile } from "../hook.js";
 import { parseLines } from "../parser.js";
-import { firstLine, isyHome, pendingAlertPath } from "../paths.js";
+import { firstLine } from "../paths.js";
 import { redactLines } from "../redact.js";
 import type { ParsedSession, SessionFile } from "../types.js";
 import { toClaudeRecords } from "./codex-records.js";
@@ -27,7 +28,7 @@ export function codexSessionsDir(): string {
  * Codex files sessions by date (`sessions/2026/08/20/rollout-<time>-<id>.jsonl`)
  * with no index by working directory, so finding a project's sessions means
  * opening rollouts and reading the `cwd` off their first line. Newest first,
- * and only this many are opened.
+ * and only this many are looked at.
  *
  * ponytail: linear scan capped at the newest rollouts; build an index if a
  * machine ever has enough sessions for this to show up.
@@ -142,11 +143,26 @@ export const codexAgent: Agent = {
     return codexSessionsDir();
   },
 
+  transcriptRoot: codexSessionsDir,
+
   async sessionsIn(cwd: string): Promise<SessionFile[]> {
     const sessions: SessionFile[] = [];
 
+    for (const session of await codexAgent.allSessions()) {
+      if ((await sessionCwd(session.path)) === cwd) sessions.push(session);
+    }
+
+    return sessions;
+  },
+
+  // Rollout names open with an ISO timestamp under a date tree, so the paths
+  // arrive newest first already — but mtime is what a sweep compares against,
+  // and a resumed session is appended to long after it was named. The cap is
+  // the same one `sessionsIn` had, moved to where the work now happens.
+  async allSessions(): Promise<SessionFile[]> {
+    const sessions: SessionFile[] = [];
+
     for (const path of (await rolloutPaths()).slice(0, SCAN_LIMIT)) {
-      if ((await sessionCwd(path)) !== cwd) continue;
       try {
         const info = await stat(path);
         if (!info.isFile()) continue;
@@ -164,6 +180,8 @@ export const codexAgent: Agent = {
     sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
     return sessions;
   },
+
+  cwdOf: sessionCwd,
 
   async parsedSession(path: string, cwd?: string): Promise<ParsedSession> {
     const session = parseLines(await codexRecords(path, cwd));
@@ -196,37 +214,15 @@ export const codexAgent: Agent = {
    * Codex renders a SessionStart hook's stdout as `systemMessage`, but has no
    * output schema for SessionEnd at all — whatever an upload has to say is
    * dropped there. So a SessionEnd line is parked and shown at the next
-   * SessionStart. The park file is shared with Kimi on purpose: both write the
-   * same wording for the same human, and whichever CLI starts first shows it.
+   * SessionStart. The park file is shared with Kimi and with the sweep on
+   * purpose: they write the same wording for the same human, and whichever CLI
+   * starts first shows it.
+   *
+   * ponytail: if Codex itself discards the systemMessage the alert is still
+   * lost — no client-side signal says whether it was shown.
    */
   async deliver(message: string, event?: string): Promise<void> {
-    if (event === "SessionEnd") {
-      try {
-        await mkdir(isyHome(), { recursive: true, mode: 0o700 });
-        await appendFile(pendingAlertPath(), `${message}\n`);
-      } catch {
-        // An alert is never worth breaking a session over.
-      }
-      return;
-    }
-
-    let parked = "";
-    // Take the file over with a rename rather than read-then-truncate: a
-    // SessionEnd hook parking a line between the read and the truncate would
-    // otherwise lose it. After the rename a park creates a fresh file.
-    //
-    // ponytail: if Codex itself discards the systemMessage the alert is still
-    // lost — no client-side signal says whether it was shown.
-    try {
-      const claimed = `${pendingAlertPath()}.claimed-${process.pid}`;
-      await rename(pendingAlertPath(), claimed);
-      parked = await readFile(claimed, "utf8");
-      await unlink(claimed);
-    } catch {
-      parked = "";
-    }
-
-    const text = [parked.trim(), message].filter((part) => part.length > 0).join("\n");
-    console.log(JSON.stringify({ systemMessage: text }));
+    if (event === "SessionEnd") return parkAlert(message);
+    console.log(JSON.stringify({ systemMessage: await withParkedAlerts(message) }));
   },
 };

@@ -3,7 +3,7 @@ import { createInterface } from "node:readline/promises";
 import { DEFAULT_API_BASE_URL, verifyToken } from "../api.js";
 import { readConfig, writeConfig } from "../config.js";
 import { presentAgents } from "../agents/index.js";
-import { installGitHook, postCommitPath } from "../githook.js";
+import { GIT_HOOKS, gitHooksDir, installGitHook } from "../githook.js";
 import { logLine } from "../log.js";
 import { awaitPairedKey, openPairing } from "../pairing.js";
 import type { Pairing } from "../pairing.js";
@@ -160,17 +160,20 @@ export async function runInit(options: { token?: string }, cwd: string): Promise
   }
 
   // The commit is what starts the loop: it is the first moment the transcript
-  // and the SHA it belongs to both exist. Per repository, so this only touches
-  // the one the user ran init in.
+  // and the SHA it belongs to both exist. The push is when the analysis is
+  // waiting for it. Per repository, so this only touches the one the user ran
+  // init in.
   const gitHook = await installGitHook(cwd);
-  logLine(`init: post-commit hook ${gitHook}`);
+  logLine(`init: git hooks ${gitHook}`);
   if (gitHook === "not-a-repository") {
-    console.log(`${cwd} is not a git repository, so no post-commit hook was added.`);
+    console.log(`${cwd} is not a git repository, so no git hooks were added.`);
   } else {
+    const names = GIT_HOOKS.map((hook) => hook.name).join(" and ");
+    const where = await gitHooksDir(cwd);
     console.log(
       gitHook === "installed"
-        ? `Added the post-commit hook in ${await postCommitPath(cwd)}`
-        : `The post-commit hook is already present in ${await postCommitPath(cwd)}`,
+        ? `Added the ${names} hooks in ${where}`
+        : `The ${names} hooks are already present in ${where}`,
     );
   }
 

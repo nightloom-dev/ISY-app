@@ -1,11 +1,10 @@
-import { spawn } from "node:child_process";
 import { relative } from "node:path";
 import { newestSession } from "../agents/index.js";
 import type { AgentId } from "../agents/index.js";
 import { readConfig } from "../config.js";
 import { headSha } from "../git.js";
-import { logError } from "../log.js";
 import { parseLines } from "../parser.js";
+import { spawnIsy } from "../spawn.js";
 import { runStage0 } from "../stage0.js";
 import { candidateKey, readState, unseen, updateSession, withCommit } from "../state.js";
 import type { Candidate } from "../types.js";
@@ -27,30 +26,6 @@ const COLUMN_GAP = 2;
 const MAX_LINES = 6;
 /** Past this, a category is one counted line rather than one line per file. */
 const MAX_PER_CATEGORY = 2;
-
-/**
- * The upload runs detached: a commit must never wait on the network, and the
- * upload budget is 30 seconds. Failing to spawn is not worth reporting to the
- * user — the transcript keeps its unsent hash, so the next commit sends it, and
- * the SessionEnd hook is still there as a backstop.
- */
-export function spawnUpload(cwd: string): "spawned" | "not-attempted" {
-  const entry = process.argv[1];
-  if (!entry) return "not-attempted";
-
-  try {
-    const child = spawn(process.execPath, [entry, "upload", "--silent", "--all"], {
-      cwd,
-      detached: true,
-      stdio: "ignore",
-    });
-    child.unref();
-    return "spawned";
-  } catch (cause) {
-    logError(`commit: could not spawn the upload: ${String(cause)}`);
-    return "not-attempted";
-  }
-}
 
 export async function runCommit(
   options: { json?: boolean; noUpload?: boolean },
@@ -94,7 +69,10 @@ export async function runCommit(
     ),
   }));
 
-  if (!options.noUpload) report.uploaded = spawnUpload(cwd);
+  // Detached: a commit must never wait on the network, and an upload has a 30
+  // second budget of its own. The SessionEnd hook and the sweep are both still
+  // there as backstops if this one never lands.
+  if (!options.noUpload) report.uploaded = spawnIsy(["upload", "--silent", "--all"], cwd);
   return report;
 }
 

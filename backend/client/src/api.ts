@@ -45,7 +45,11 @@ export type UploadOutcome =
   | { status: "permanent"; error: string }
   // Signed in, not let in yet. Nothing is wrong with the session: it is kept
   // for the first upload after access opens.
-  | { status: "waitlisted" };
+  | { status: "waitlisted" }
+  // Too many uploads this hour. Like a waitlist and unlike a failure: the
+  // session is kept as it is, and the run stops rather than spending the
+  // retries of every session behind it on an answer that will not change.
+  | { status: "throttled" };
 
 export interface ApiOptions {
   baseUrl: string;
@@ -99,6 +103,9 @@ function classify(status: number, body: string): UploadOutcome {
     return { status: "permanent", error: `authentication rejected (${status}), run: isy init` };
   }
   if (status === 413) return { status: "permanent", error: "transcript rejected as too large (413)" };
+  // A backlog is drained over hours rather than given up on: a sweep can find
+  // more sessions than an hour's allowance, and they are not at fault for it.
+  if (status === 429) return { status: "throttled" };
   if (status === 400 || status === 422) {
     return { status: "permanent", error: `server rejected the payload (${status}) ${body}`.trim() };
   }

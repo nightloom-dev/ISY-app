@@ -166,14 +166,16 @@ test("the session start hook stays silent rather than breaking the session", asy
   await assert.rejects(collectCheck(), /settings\.json/);
 });
 
-test("the session start hook sends what a killed session left, in a repository and only once set up", async () => {
+test("the session start hook sweeps once set up, whatever directory it ran in", async () => {
   await hooks({ SessionEnd: HOOK_COMMAND, SessionStart: START_HOOK_COMMAND });
   const repo = await realpath(await mkdtemp(join(tmpdir(), "isy-check-repo-")));
   await promisify(execFile)("git", ["init", "-q"], { cwd: repo });
   const plain = await mkdtemp(join(tmpdir(), "isy-check-plain-"));
 
-  const started: string[] = [];
-  const catchUp = (cwd: string) => void started.push(cwd);
+  // The sweep reads each transcript's own cwd, so a session launched outside a
+  // repository still has repository sessions to send. Only the token gates it.
+  let started = 0;
+  const catchUp = () => void (started += 1);
   const original = process.cwd();
   const log = console.log;
   console.log = () => undefined;
@@ -192,7 +194,7 @@ test("the session start hook sends what a killed session left, in a repository a
     process.chdir(original);
   }
 
-  assert.deepEqual(started, [repo]);
+  assert.equal(started, 2);
 });
 
 test("keeps the report readable when the login is unknown", () => {

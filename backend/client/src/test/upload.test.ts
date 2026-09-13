@@ -172,8 +172,16 @@ test("treats authentication and size failures as permanent", async () => {
   }
 });
 
+test("treats an exhausted hourly allowance as a pause, not a failure", async () => {
+  // 429 is the one refusal that says nothing about the session: it is kept as
+  // it is, out of the retry queue, and sent again by the next run.
+  nextStatus = 429;
+  const outcome = await uploadSession(samplePayload(), { baseUrl, token: "test-token" });
+  assert.equal(outcome.status, "throttled");
+});
+
 test("treats server and network failures as retryable", async () => {
-  for (const status of [429, 500, 502, 503]) {
+  for (const status of [500, 502, 503]) {
     nextStatus = status;
     const outcome = await uploadSession(samplePayload(), { baseUrl, token: "test-token" });
     assert.equal(outcome.status, "retry", `status ${status}`);

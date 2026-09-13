@@ -134,6 +134,16 @@ export interface SessionFile {
   modifiedAt: Date;
 }
 
+/**
+ * A session found by a scan that had no working directory to start from, so the
+ * directory it ran in is an answer rather than a question. Read from the
+ * transcript, never derived from its path: `projectSlug` is lossy, and Kimi and
+ * Codex file sessions by workspace hash and by date respectively.
+ */
+export interface DiscoveredSession extends SessionFile {
+  cwd?: string;
+}
+
 export interface IsyConfig {
   token?: string;
   githubLogin?: string;

@@ -101,6 +101,93 @@ export async function latestSession(cwd: string): Promise<SessionFile | undefine
   return sessions[0];
 }
 
+/**
+ * Every Claude session on this machine, newest first, without opening a single
+ * transcript: a scan that runs on a timer must cost `readdir` and `stat`, not a
+ * read per session. Which directory each one ran in is `firstCwd`'s job, asked
+ * only about the sessions that turned out to have changed.
+ */
+export async function allClaudeSessions(): Promise<SessionFile[]> {
+  const root = claudeProjectsDir();
+
+  let projects: string[];
+  try {
+    projects = await readdir(root);
+  } catch {
+    return [];
+  }
+
+  const sessions: SessionFile[] = [];
+  for (const project of projects) {
+    const dir = join(root, project);
+    let entries: string[];
+    try {
+      entries = await readdir(dir);
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (!entry.endsWith(".jsonl")) continue;
+      const path = join(dir, entry);
+      try {
+        const info = await stat(path);
+        if (!info.isFile()) continue;
+        sessions.push({
+          sessionId: basename(entry, ".jsonl"),
+          path,
+          sizeBytes: info.size,
+          modifiedAt: info.mtime,
+        });
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
+  return sessions;
+}
+
+/**
+ * How far into a transcript to look for the working directory. Claude opens a
+ * session with records that carry none — a resumed session starts with a
+ * `summary` — so the first line alone is not enough, and reading the whole file
+ * to answer one question is too much.
+ */
+const CWD_SCAN_LINES = 40;
+
+/**
+ * Where a Claude session ran, read from the transcript rather than derived from
+ * the folder it sits in: `projectSlug` replaces every non-alphanumeric character
+ * with a dash, so the directory cannot be recovered from the name. This is the
+ * same field `mask-paths` roots its rewriting on.
+ */
+export async function firstCwd(path: string, limit = CWD_SCAN_LINES): Promise<string | undefined> {
+  const input = createReadStream(path, { encoding: "utf8" });
+  const reader = createInterface({ input, crlfDelay: Infinity });
+
+  try {
+    let seen = 0;
+    for await (const line of reader) {
+      if (seen++ >= limit) return undefined;
+      if (line.length === 0) continue;
+      try {
+        const parsed: unknown = JSON.parse(line);
+        if (typeof parsed !== "object" || parsed === null) continue;
+        const cwd = (parsed as { cwd?: unknown }).cwd;
+        if (typeof cwd === "string" && cwd.length > 0) return cwd;
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
+  } finally {
+    reader.close();
+    input.destroy();
+  }
+}
+
 /** The first line of a file, without reading the rest: transcripts get large. */
 export async function firstLine(path: string): Promise<string> {
   const input = createReadStream(path, { encoding: "utf8" });

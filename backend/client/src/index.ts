@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { agentById } from "./agents/index.js";
+import { parkAlert } from "./alert.js";
 import { runAnalyze } from "./commands/analyze.js";
 import { runCheck } from "./commands/check.js";
-import { runCommitCommand, spawnUpload } from "./commands/commit.js";
+import { runCommitCommand } from "./commands/commit.js";
 import { runHealth } from "./commands/health.js";
 import { runInit } from "./commands/init.js";
 import { runLogout } from "./commands/logout.js";
@@ -12,6 +13,7 @@ import { runSettings } from "./commands/settings.js";
 import { runStatus } from "./commands/status.js";
 import { formatUploadAlert, formatUploadReport, runUpload } from "./commands/upload.js";
 import { errorMessage, logError } from "./log.js";
+import { spawnIsy } from "./spawn.js";
 
 const COMMANDS = new Set([
   "init",
@@ -19,6 +21,7 @@ const COMMANDS = new Set([
   "check",
   "health",
   "upload",
+  "sweep",
   "commit",
   "logout",
   "analyze",
@@ -28,9 +31,10 @@ const COMMANDS = new Set([
 const USAGE =
   "Usage: isy <init|status|logout> [--silent] [--json] [--token <token>]\n" +
   "       isy upload [--silent] [--hook] [--all] [--agent <claude|kimi|codex>]\n" +
+  "       isy sweep [--silent] [--json]\n" +
   "       isy commit [--hook] [--json]\n" +
   "       isy check [--ping] [--json] [--hook] [--agent <claude|kimi|codex>]\n" +
-  "       isy health [--json] [--fix]\n" +
+  "       isy health [--json] [--fix] [--scan]\n" +
   "       isy notes [--pr <number>] [--json]\n" +
   "       isy settings [set|unset <key> [value]] [--json]\n" +
   "       isy analyze <file.jsonl|directory>... [--stage 0] [--json]\n" +
@@ -61,6 +65,7 @@ function parse() {
         all: { type: "boolean", default: false },
         agent: { type: "string" },
         fix: { type: "boolean", default: false },
+        scan: { type: "boolean", default: false },
         pr: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -84,6 +89,7 @@ async function run(
     all: boolean;
     agent?: string;
     fix: boolean;
+    scan: boolean;
     pr?: string;
   },
   positionals: string[],
@@ -97,7 +103,7 @@ async function run(
         hook: values.hook,
         ping: values.ping,
         agent: values.agent,
-        catchUp: spawnUpload,
+        catchUp: () => spawnIsy(["sweep", "--silent"]),
       });
     case "notes": {
       const pr = values.pr === undefined ? undefined : Number(values.pr);
@@ -112,7 +118,7 @@ async function run(
         value: positionals[3],
       });
     case "health":
-      return runHealth({ json: values.json, fix: values.fix }, process.cwd());
+      return runHealth({ json: values.json, fix: values.fix, scan: values.scan }, process.cwd());
     case "init":
       return runInit({ token: values.token }, process.cwd());
     case "logout":
@@ -153,6 +159,24 @@ async function run(
         process.cwd(),
       );
       if (!values.silent) console.log(formatUploadReport(report));
+      return;
+    }
+    // What stands in for SessionEnd where a CLI has none: every session on the
+    // machine, whatever directory it ran in. Run detached from any CLI — by a
+    // SessionStart hook, later by a timer — so a line worth showing is parked
+    // for the next session start rather than written to a stdout nobody reads.
+    case "sweep": {
+      const report = await runUpload({ silent: values.silent, sweep: true }, process.cwd());
+      if (values.json) {
+        console.log(JSON.stringify(report, null, 2));
+        return;
+      }
+      if (values.silent) {
+        const alert = formatUploadAlert(report);
+        if (alert) await parkAlert(alert);
+        return;
+      }
+      console.log(formatUploadReport(report));
       return;
     }
     case "analyze":

@@ -54,7 +54,7 @@ export interface StatusReport {
     slug: string;
     /** Across every CLI installed here. */
     sessions: number;
-    /** The per-repository post-commit hook that starts the fast loop. */
+    /** The per-repository git hooks that start the fast loop. */
     gitHook: "installed" | "missing" | "not-a-repository";
   };
   agents: AgentSessions[];
@@ -180,10 +180,10 @@ export function formatStatus(report: StatusReport): string {
   if (report.project.gitHook !== "not-a-repository") {
     lines.push(
       row(
-        "post-commit",
+        "git hooks",
         report.project.gitHook === "installed"
           ? "installed"
-          : "missing — run isy init here to analyse on every commit",
+          : "missing — run isy init here to analyse on every commit and push",
       ),
     );
   }

@@ -26,7 +26,7 @@ Repository map for AI assistants: [`AGENTS.md`](AGENTS.md).
 ## How it works
 
 ```
-  hook (SessionEnd / post-commit)                GitHub webhook (pull_request)
+  hook (SessionEnd / commit / push / sweep)      GitHub webhook (pull_request)
   isy upload -> POST /api/v1/sessions            opened, synchronize, reopened
        |                                                |
        +----------------> analysis queued <-------------+
@@ -116,12 +116,41 @@ Two notes on Codex. Its hook payload matches the Claude Code payload field for f
 Codex hooks pass `--agent codex` explicitly. Codex also asks you to approve a new hook on the
 next run, and does not execute it before you do.
 
-Alongside the session hooks, `isy init` installs a git `post-commit` hook
-(`npx isy commit --hook || true`) that respects `core.hooksPath`. `isy init` is once per
-machine: every repository a session later happens in gets the same hook from the SessionEnd
-hook. The exception is a hooks directory outside `.git` (husky, a committed `githooks/`):
-writing there would hand the hook to every teammate, so the session alert asks you to run
-`isy init` in that repository instead.
+Alongside the session hooks, `isy init` installs two git hooks that respect `core.hooksPath`:
+`post-commit` (`npx isy commit --hook`), the first moment a transcript and the SHA it belongs
+to both exist, and `pre-push`, the moment the analysis is actually waiting for — a pull request
+opens seconds later and sessions are matched by SHA. The push hook is backgrounded, so git
+never waits on the network. `isy init` is once per machine: every repository a session later
+happens in gets the same hooks from the SessionEnd hook. The exception is a hooks directory
+outside `.git` (husky, a committed `githooks/`): writing there would hand the hook to every
+teammate, so the session alert asks you to run `isy init` in that repository instead.
+
+## Desktop builds, and sessions that never end
+
+A CLI says when a session is over. A desktop app does not: there is no `/exit`, the window is
+just closed, and no SessionEnd hook fires. ISY does not depend on that moment. A session is
+stored under one row keyed by its id, a later upload of the same session replaces the earlier
+one, and an unchanged stage 0 digest settles a re-run without a single model call — so
+uploading a session that is still growing is normal rather than a special case.
+
+What replaces the missing hook is `isy sweep`: every session on the machine, across every CLI,
+whatever directory it ran in. It never reads a transcript it does not have to — size and mtime
+tell it which ones grew — and the directory each one ran in is read out of the transcript
+itself, because the folder name cannot be turned back into a path. It runs detached at every
+SessionStart, and a line it has to report is parked and shown at the next one.
+
+```bash
+isy sweep                # upload everything that changed, from anywhere
+isy health --scan        # where this machine keeps sessions, and what isy can read
+```
+
+A backlog larger than the server's hourly allowance is drained over several runs rather than
+given up on: `429` means "later", so the sessions behind it keep their place and their retries.
+
+`isy health --scan` is the one to run on a desktop build that ISY seems to be ignoring: it
+prints the roots it knows, the directories the sessions ran in, and the application-data
+directories it probed, with home folded to `~`. If transcripts are sitting in a root no
+adapter reads, that output says where they are and what shape they are in.
 
 ## Repository layout
 
@@ -191,11 +220,12 @@ Otherwise one person's silence would mute a finding for someone who never asked 
 
 | Command | What it does |
 |---|---|
-| `isy init` | Key from the browser's keys page, hooks into every CLI found, git `post-commit` hook |
+| `isy init` | Key from the browser's keys page, hooks into every CLI found, git `post-commit` and `pre-push` hooks |
 | `isy status` | Token, account, pending queue |
 | `isy check` | Status plus hook health and unresolved errors, `--ping` also calls the API |
-| `isy health` | What is broken, as evidence rather than a diagnosis, `--fix` writes a work order for a coding agent |
-| `isy upload` | Send the newest session now, `--all` sends the whole queue |
+| `isy health` | What is broken, as evidence rather than a diagnosis, `--fix` writes a work order for a coding agent, `--scan` reports where sessions live |
+| `isy upload` | Send the newest session now, `--all` sends every changed session in this directory |
+| `isy sweep` | Send every changed session on the machine, whatever directory it ran in |
 | `isy commit` | What the `post-commit` hook runs, prints only findings this commit adds |
 | `isy notes` | Findings for the current branch as ready prompts, `--pr <n>` when the branch is gone |
 | `isy settings` | Read and write the account layer |

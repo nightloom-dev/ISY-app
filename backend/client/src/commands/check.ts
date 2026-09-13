@@ -164,9 +164,9 @@ function missingDescription(report: CheckReport): string | undefined {
     return labelled ? `${agent.label} ${events} ${noun} missing` : `${events} ${noun} missing`;
   });
 
-  // Reported separately from the CLI hooks: it lives in the repository, not in
-  // any one agent's config, and it is the piece that starts the whole loop.
-  if (report.gitHook === "missing") parts.push("post-commit hook missing");
+  // Reported separately from the CLI hooks: they live in the repository, not in
+  // any one agent's config, and they are the piece that starts the whole loop.
+  if (report.gitHook === "missing") parts.push("git hooks missing");
 
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -204,8 +204,8 @@ export async function runCheck(
     hook?: boolean;
     ping?: boolean;
     agent?: string;
-    /** Starts a detached upload of what changed in a directory; the CLI passes one, tests a stub. */
-    catchUp?: (cwd: string) => unknown;
+    /** Starts a detached sweep of what changed on this machine; the CLI passes one, tests a stub. */
+    catchUp?: () => unknown;
   },
 ): Promise<void> {
   if (!options.hook) {
@@ -224,16 +224,21 @@ export async function runCheck(
     const report = await collectCheck();
     // Each CLI shows a line its own way: Claude and Codex render systemMessage
     // from stdout, Kimi discards it and needs the terminal written to directly.
+    // Delivered before the sweep is started, so the backlog it drains is the one
+    // that was already there rather than a line raised a moment ago.
     await detectAgent(undefined, options.agent).deliver(formatCheck(report, Date.now()), "SessionStart");
 
-    // A killed session never runs its SessionEnd hook — Codex skips it on any
-    // signal — so its tail sits unsent until a commit, if one comes. The next
-    // session's start is the first time anything runs here again: send what
-    // changed, detached, so the launch waits on nothing.
-    const cwd = process.cwd();
-    if (options.catchUp && report.configured && (await gitHooksDir(cwd)) !== undefined) {
-      options.catchUp(cwd);
-    }
+    // The start of a session is the end of the last one — the only such moment
+    // a desktop app gives us, where a CLI would have fired SessionEnd. A killed
+    // session never runs SessionEnd either (Codex skips it on any signal), so
+    // its tail sits unsent until a commit, if one comes. Detached and
+    // stat-cheap: a machine whose transcripts have not changed costs one `stat`
+    // per session and no network at all.
+    //
+    // Not gated on the directory the way the per-repository catch-up was: the
+    // sweep reads each transcript's own cwd, so where this session was launched
+    // from says nothing about what there is to send.
+    if (options.catchUp && report.configured) options.catchUp();
   } catch {
     return;
   }

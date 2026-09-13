@@ -23,10 +23,10 @@ export async function runLogout(cwd: string): Promise<void> {
   }
 
   const gitHook = await removeGitHook(cwd);
-  logLine(`logout: post-commit hook ${gitHook}`);
+  logLine(`logout: git hooks ${gitHook}`);
   if (gitHook === "removed") {
     removed += 1;
-    console.log("post-commit hook removed from this repository");
+    console.log("git hooks removed from this repository");
   }
 
   if (removed === 0) console.log("No ISY hooks were installed");

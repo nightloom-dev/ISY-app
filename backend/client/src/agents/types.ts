@@ -1,5 +1,7 @@
 import type { ParsedSession, SessionFile } from "../types.js";
 
+export type { DiscoveredSession } from "../types.js";
+
 export type AgentId = "claude" | "kimi" | "codex";
 
 /**
@@ -40,8 +42,25 @@ export interface Agent {
 
   /** Where this agent keeps transcripts for a working directory. */
   transcriptDir(cwd: string): string;
+  /**
+   * The directory every session of this agent lives under, whatever directory
+   * it ran in. For Claude that is the parent of the per-project folders; for
+   * the other two it is the same thing `transcriptDir` already returns.
+   */
+  transcriptRoot(): string;
   /** Every session recorded for a working directory, newest first. */
   sessionsIn(cwd: string): Promise<SessionFile[]>;
+  /**
+   * Every session this CLI recorded on this machine, newest first, without
+   * opening any of them. What a sweep starts from: a desktop app fires no hook
+   * and names no working directory, so there is nothing to scope the scan to.
+   */
+  allSessions(): Promise<SessionFile[]>;
+  /**
+   * Where one session ran. Separate from `allSessions` on purpose: it costs a
+   * read, and a sweep only needs it for the sessions that grew since last time.
+   */
+  cwdOf(path: string): Promise<string | undefined>;
   /** Parse one transcript without redacting it — for local inspection only. */
   parsedSession(path: string, cwd?: string): Promise<ParsedSession>;
   /** Resolve the transcript this hook invocation is about. */

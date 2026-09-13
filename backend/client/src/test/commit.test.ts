@@ -13,10 +13,12 @@ import { formatCommit, runCommit } from "../commands/commit.js";
 import { runUpload } from "../commands/upload.js";
 import {
   COMMIT_COMMAND,
+  PUSH_COMMAND,
   autoInstallGitHook,
   gitHookInstalled,
   installGitHook,
   postCommitPath,
+  prePushPath,
   removeGitHook,
 } from "../githook.js";
 import { projectSlug, sessionStatePath } from "../paths.js";
@@ -259,6 +261,50 @@ test("deletes a hook file that held nothing but our own block", async () => {
   assert.equal(await gitHookInstalled(fresh), false);
   // Uninstalling leaves the repository as it was, not holding an empty script.
   await assert.rejects(() => stat(path));
+  assert.equal(await removeGitHook(fresh), "absent");
+});
+
+test("installs the pre-push hook alongside the commit one", async () => {
+  const fresh = await newRepo("isy-hook-push-");
+
+  assert.equal(await installGitHook(fresh), "installed");
+
+  const path = (await prePushPath(fresh))!;
+  const body = await readFile(path, "utf8");
+  assert.match(body, /^#!\/bin\/sh/);
+  assert.ok(body.includes(PUSH_COMMAND));
+  assert.equal(((await stat(path)).mode & 0o111) !== 0, true);
+
+  // git waits for pre-push and writes the refs being pushed to its stdin: the
+  // upload has to outlive the hook and must not sit reading those refs.
+  assert.ok(PUSH_COMMAND.endsWith("&"), "the upload is backgrounded");
+  assert.ok(PUSH_COMMAND.includes("</dev/null"), "the upload does not read the refs");
+});
+
+test("a repository wired before pre-push existed is completed, not left half-wired", async () => {
+  const fresh = await newRepo("isy-hook-partial-");
+  await installGitHook(fresh);
+  // What an older isy left behind: the commit hook and nothing else.
+  await rm((await prePushPath(fresh))!);
+
+  assert.equal(await gitHookInstalled(fresh), false);
+  assert.equal(await installGitHook(fresh), "installed");
+  assert.equal(await gitHookInstalled(fresh), true);
+
+  // The hook that was already correct is not rewritten into a second block.
+  const body = await readFile((await postCommitPath(fresh))!, "utf8");
+  assert.equal(body.match(/isy:begin/g)?.length, 1);
+});
+
+test("uninstalling takes both hooks, and an older half-install with them", async () => {
+  const fresh = await newRepo("isy-hook-both-");
+  await installGitHook(fresh);
+  const commit = (await postCommitPath(fresh))!;
+  const push = (await prePushPath(fresh))!;
+
+  assert.equal(await removeGitHook(fresh), "removed");
+  await assert.rejects(() => stat(commit));
+  await assert.rejects(() => stat(push));
   assert.equal(await removeGitHook(fresh), "absent");
 });
 

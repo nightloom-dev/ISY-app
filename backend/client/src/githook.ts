@@ -17,6 +17,29 @@ const END = "# isy:end";
  */
 export const COMMIT_COMMAND = "npx isy commit --hook || true";
 
+/**
+ * The push is the moment the analysis is actually waiting for: a pull request
+ * is opened or updated seconds later, and matching is by commit SHA (§6.3). The
+ * commit hook alone leaves a gap — a session that kept working after the last
+ * commit, or a commit made before isy was installed in this repository.
+ *
+ * Backgrounded rather than run: git waits for pre-push, and a push must not
+ * stop for the network. Its exit code is therefore never ours, which is also
+ * why nothing here can reject a push. stdin is closed explicitly — git writes
+ * the refs being pushed to it, and the upload has no use for them.
+ */
+export const PUSH_COMMAND = "npx isy upload --silent --all >/dev/null 2>&1 </dev/null &";
+
+/**
+ * The repository-side hooks, both written into the same managed block format.
+ * One list, because every operation here — install, inspect, remove — has to
+ * cover all of them or leave the repository half-wired.
+ */
+export const GIT_HOOKS: { name: string; command: string }[] = [
+  { name: "post-commit", command: COMMIT_COMMAND },
+  { name: "pre-push", command: PUSH_COMMAND },
+];
+
 export type GitHookOutcome =
   | "installed"
   | "already-present"
@@ -24,8 +47,8 @@ export type GitHookOutcome =
   | "absent"
   | "not-a-repository";
 
-function block(): string {
-  return `${BEGIN}\n${COMMIT_COMMAND}\n${END}`;
+function block(command: string): string {
+  return `${BEGIN}\n${command}\n${END}`;
 }
 
 /**
@@ -49,9 +72,18 @@ export async function gitHooksDir(cwd: string): Promise<string | undefined> {
   }
 }
 
-export async function postCommitPath(cwd: string): Promise<string | undefined> {
+/** Where git would look for one of our hooks in this repository. */
+export async function hookPath(cwd: string, name: string): Promise<string | undefined> {
   const dir = await gitHooksDir(cwd);
-  return dir === undefined ? undefined : resolve(dir, "post-commit");
+  return dir === undefined ? undefined : resolve(dir, name);
+}
+
+export function postCommitPath(cwd: string): Promise<string | undefined> {
+  return hookPath(cwd, "post-commit");
+}
+
+export function prePushPath(cwd: string): Promise<string | undefined> {
+  return hookPath(cwd, "pre-push");
 }
 
 async function readHook(path: string): Promise<string | undefined> {
@@ -70,24 +102,28 @@ function existingBlock(contents: string): string | undefined {
   return stop < 0 ? undefined : contents.slice(start, stop + END.length);
 }
 
-export async function gitHookInstalled(cwd: string): Promise<boolean> {
-  const path = await postCommitPath(cwd);
+async function oneInstalled(cwd: string, hook: { name: string; command: string }): Promise<boolean> {
+  const path = await hookPath(cwd, hook.name);
   if (!path) return false;
   const contents = await readHook(path);
-  return contents !== undefined && existingBlock(contents) === block();
+  return contents !== undefined && existingBlock(contents) === block(hook.command);
 }
 
-/**
- * Adds the block to this repository's post-commit hook, creating the file when
- * there is none and appending to the user's own script when there is. An older
- * block is replaced in place rather than stacked.
- */
-export async function installGitHook(cwd: string): Promise<GitHookOutcome> {
-  const path = await postCommitPath(cwd);
+/** True only with every hook in place: half-wired is not installed. */
+export async function gitHookInstalled(cwd: string): Promise<boolean> {
+  for (const hook of GIT_HOOKS) if (!(await oneInstalled(cwd, hook))) return false;
+  return true;
+}
+
+async function installOne(
+  cwd: string,
+  hook: { name: string; command: string },
+): Promise<GitHookOutcome> {
+  const path = await hookPath(cwd, hook.name);
   if (!path) return "not-a-repository";
 
   const contents = await readHook(path);
-  const desired = block();
+  const desired = block(hook.command);
 
   if (contents === undefined) {
     await writeFile(path, `${SHEBANG}\n${desired}\n`, "utf8");
@@ -110,6 +146,25 @@ export async function installGitHook(cwd: string): Promise<GitHookOutcome> {
   await writeFile(path, next, "utf8");
   await chmod(path, 0o755);
   return "installed";
+}
+
+/**
+ * Adds the block to each of this repository's hooks, creating the file where
+ * there is none and appending to the user's own script where there is. An older
+ * block is replaced in place rather than stacked — which is also how a
+ * repository wired by an isy that only knew about post-commit picks up
+ * pre-push: it reports "installed" until every hook is there.
+ */
+export async function installGitHook(cwd: string): Promise<GitHookOutcome> {
+  let outcome: GitHookOutcome = "already-present";
+
+  for (const hook of GIT_HOOKS) {
+    const result = await installOne(cwd, hook);
+    if (result === "not-a-repository") return result;
+    if (result === "installed") outcome = "installed";
+  }
+
+  return outcome;
 }
 
 /**
@@ -151,12 +206,8 @@ export async function autoInstallGitHook(cwd: string): Promise<GitHookOutcome | 
   return installGitHook(cwd);
 }
 
-/**
- * Strips the block. A file that held nothing but our block is deleted rather
- * than left as an empty script, so uninstalling puts the repo back as it was.
- */
-export async function removeGitHook(cwd: string): Promise<GitHookOutcome> {
-  const path = await postCommitPath(cwd);
+async function removeOne(cwd: string, name: string): Promise<GitHookOutcome> {
+  const path = await hookPath(cwd, name);
   if (!path) return "not-a-repository";
 
   const contents = await readHook(path);
@@ -174,4 +225,23 @@ export async function removeGitHook(cwd: string): Promise<GitHookOutcome> {
 
   await writeFile(path, stripped.endsWith("\n") ? stripped : `${stripped}\n`, "utf8");
   return "removed";
+}
+
+/**
+ * Strips the block from every hook it is in. A file that held nothing but our
+ * block is deleted rather than left as an empty script, so uninstalling puts
+ * the repo back as it was. "removed" when anything was there to remove: a
+ * repository wired by an older isy has only the post-commit block, and that is
+ * still an uninstall.
+ */
+export async function removeGitHook(cwd: string): Promise<GitHookOutcome> {
+  let outcome: GitHookOutcome = "absent";
+
+  for (const hook of GIT_HOOKS) {
+    const result = await removeOne(cwd, hook.name);
+    if (result === "not-a-repository") return result;
+    if (result === "removed") outcome = "removed";
+  }
+
+  return outcome;
 }

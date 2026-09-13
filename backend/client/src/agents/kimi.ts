@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
-import { access, appendFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { parkAlert } from "../alert.js";
 import { parseLines } from "../parser.js";
-import { isyHome, pendingAlertPath } from "../paths.js";
+import { pendingAlertPath } from "../paths.js";
 import { redactLines } from "../redact.js";
-import type { ParsedSession, SessionFile } from "../types.js";
+import type { DiscoveredSession, ParsedSession, SessionFile } from "../types.js";
 import { toClaudeRecords } from "./kimi-records.js";
 import { isKimiWireTranscript, wireToClaudeRecords } from "./kimi-wire.js";
 import type { Agent, AgentHook, HookInput } from "./types.js";
@@ -117,6 +118,33 @@ async function readSession(dir: string): Promise<KimiSession | undefined> {
   if (!transcript) return undefined;
 
   return { sessionId: sessionIdOf(state, dir), transcript, cwd: recordedCwd(state) };
+}
+
+/**
+ * Every session on this machine as the rest of isy sees one: newest first, with
+ * the working directory `state.json` recorded already attached, because reading
+ * it is what listing a Kimi session costs anyway.
+ */
+async function recordedSessions(): Promise<DiscoveredSession[]> {
+  const sessions: DiscoveredSession[] = [];
+
+  for (const session of await allSessions()) {
+    try {
+      const info = await stat(session.transcript);
+      sessions.push({
+        sessionId: session.sessionId,
+        path: session.transcript,
+        sizeBytes: info.size,
+        modifiedAt: info.mtime,
+        cwd: session.cwd,
+      });
+    } catch {
+      continue;
+    }
+  }
+
+  sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
+  return sessions;
 }
 
 /** Every session on this machine, in no particular order. */
@@ -243,6 +271,8 @@ export const kimiAgent: Agent = {
     return kimiSessionsRoot();
   },
 
+  transcriptRoot: kimiSessionsRoot,
+
   async parsedSession(path: string, cwd?: string): Promise<ParsedSession> {
     const session = parseLines(await kimiRecords(path, cwd));
     session.filePath = path;
@@ -250,25 +280,15 @@ export const kimiAgent: Agent = {
   },
 
   async sessionsIn(cwd: string): Promise<SessionFile[]> {
-    const sessions: SessionFile[] = [];
+    return (await recordedSessions()).filter((session) => session.cwd === cwd);
+  },
 
-    for (const session of await allSessions()) {
-      if (session.cwd !== cwd) continue;
-      try {
-        const info = await stat(session.transcript);
-        sessions.push({
-          sessionId: session.sessionId,
-          path: session.transcript,
-          sizeBytes: info.size,
-          modifiedAt: info.mtime,
-        });
-      } catch {
-        continue;
-      }
-    }
+  // Kimi reads `state.json` to list anything at all, so unlike the other two
+  // adapters the working directory comes for free with the listing.
+  allSessions: recordedSessions,
 
-    sessions.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
-    return sessions;
+  async cwdOf(path: string): Promise<string | undefined> {
+    return recordedCwd(await readState(sessionDirFor(path)));
   },
 
   // Kimi's hook payload carries no transcript path, so compose it from the
@@ -346,12 +366,7 @@ export const kimiAgent: Agent = {
       // No controlling terminal.
     }
 
-    try {
-      await mkdir(isyHome(), { recursive: true, mode: 0o700 });
-      await appendFile(pendingAlertPath(), `${message}\n`);
-    } catch {
-      // An alert is never worth breaking a session over.
-    }
+    await parkAlert(message);
   },
 };
 

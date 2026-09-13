@@ -6,7 +6,7 @@ import type { ApiOptions, UploadPayload } from "../api.js";
 import { readConfig, updateConfig } from "../config.js";
 import { collectGitMetadata } from "../git.js";
 import { autoInstallGitHook } from "../githook.js";
-import type { GitMetadata } from "../git.js";
+import type { GitMetadata, GitResult } from "../git.js";
 import type { IsyConfig, SessionFile } from "../types.js";
 import { logError, logLine } from "../log.js";
 import { parseLines } from "../parser.js";
@@ -34,7 +34,7 @@ export interface UploadReport {
   skipped?: string;
   /** Set when the server expects a newer client than the one that ran. */
   updateNotice?: string;
-  /** What a SessionEnd run did about this repository's post-commit hook, when it did anything. */
+  /** What a SessionEnd run did about this repository's git hooks, when it did anything. */
   gitHook?: "installed" | "shared-hooks";
   /** The server answered "waitlisted": nothing sent, nothing given up on. */
   waitlisted?: boolean;
@@ -42,6 +42,10 @@ export interface UploadReport {
   planNotice?: string;
   /** The first accepted upload since the account was waitlisted: access just opened. */
   admitted?: boolean;
+  /** Sessions a sweep looked at, across every CLI and every directory. */
+  scanned?: number;
+  /** The server's hourly upload allowance ran out; nothing was lost by it. */
+  throttled?: boolean;
 }
 
 export async function readHookInput(
@@ -161,6 +165,12 @@ async function drainQueue(api: ApiOptions, deadline: number, report: UploadRepor
       return;
     }
 
+    if (outcome.status === "throttled") {
+      report.throttled = true;
+      logLine("upload: rate limited, the queue keeps its place for the next run");
+      return;
+    }
+
     if (outcome.status === "permanent") {
       await abandon(item, outcome.error);
       report.abandoned += 1;
@@ -181,6 +191,11 @@ interface Target {
   path: string;
   /** Set when the target came from a scan, which already knows size and mtime. */
   file?: SessionFile;
+  /**
+   * Where this session ran. Only a sweep sets it: every other path knows the
+   * directory before it knows the session, because a hook named it.
+   */
+  cwd?: string;
 }
 
 /**
@@ -200,6 +215,50 @@ async function changedSessions(cwd: string, state: ClientState): Promise<Target[
       targets.push({ agent, path: file.path, file });
     }
   }
+
+  return targets;
+}
+
+/**
+ * Every changed session on this machine, whatever directory it ran in.
+ *
+ * What a sweep starts from, and the answer to a CLI with no clear end to a
+ * session: a desktop app fires no SessionEnd hook, so there is no moment that
+ * names a working directory and no transcript path handed to us. The directory
+ * is read back out of the transcript instead (`Agent.cwdOf`), and only for the
+ * sessions that actually grew — size and mtime settle that with a `stat`, so a
+ * machine with hundreds of sessions costs a `stat` each and nothing more.
+ *
+ * `scanned` counts what was looked at rather than what was sent: it is the one
+ * number that tells a quiet sweep apart from a sweep that found no sessions.
+ */
+async function sweptSessions(state: ClientState, report: UploadReport): Promise<Target[]> {
+  const targets: Target[] = [];
+  let rootless = 0;
+  report.scanned = 0;
+
+  for (const agent of await presentAgents()) {
+    for (const file of await agent.allSessions()) {
+      report.scanned += 1;
+      if (looksUnchanged(state[file.path] ?? {}, file)) continue;
+
+      // A session whose directory cannot be read is one nothing can be said
+      // about: without it there is no repository, no branch and no root to make
+      // the transcript's paths relative to (§8).
+      const cwd = await agent.cwdOf(file.path);
+      if (!cwd) {
+        rootless += 1;
+        continue;
+      }
+
+      targets.push({ agent, path: file.path, file, cwd });
+    }
+  }
+
+  // Counted, not listed. A sweep runs at every session start and the same
+  // sessions are skipped every time; one line each would push everything worth
+  // reading out of the journal `isy health` shows.
+  if (rootless > 0) logLine(`upload: ${rootless} swept session(s) record no working directory`);
 
   return targets;
 }
@@ -229,7 +288,9 @@ async function sendOne(
     git,
     {
       extraPatterns: config.extraRedactPatterns,
-      cwd: workingDir,
+      // A swept session ran where the transcript says it ran, not where this
+      // process happens to stand: masking is rooted on it (§8).
+      cwd: target.cwd ?? workingDir,
       commits: state[target.path]?.commits,
     },
     fallbackSessionId,
@@ -259,6 +320,12 @@ async function sendOne(
       ...seen,
     }));
     await updateConfig({ lastUploadAt: new Date().toISOString() });
+  } else if (outcome.status === "throttled") {
+    // Neither queued nor failed, for the same reason a waitlisted session is
+    // neither: the transcript still reads as changed, so the next sweep or hook
+    // picks it up once the hour turns over.
+    report.throttled = true;
+    logLine(`upload: ${payload.sessionId} not sent, this hour's uploads are spent`);
   } else if (outcome.status === "waitlisted") {
     // Neither queued nor given up on: the state still reads it as changed, so
     // it is not lost, and a queue of sessions that cannot go anywhere yet
@@ -276,7 +343,7 @@ async function sendOne(
 }
 
 export async function runUpload(
-  options: { silent: boolean; agent?: string; all?: boolean; hook?: boolean },
+  options: { silent: boolean; agent?: string; all?: boolean; hook?: boolean; sweep?: boolean },
   cwd: string,
 ): Promise<UploadReport> {
   const report: UploadReport = {
@@ -309,28 +376,48 @@ export async function runUpload(
   const workingDir = hook?.cwd ?? cwd;
   const state = await readState();
 
-  const targets = options.all
-    ? await changedSessions(workingDir, state)
-    : await (async (): Promise<Target[]> => {
-        const path = await agent.transcriptFor(hook, workingDir);
-        return path ? [{ agent, path }] : [];
-      })();
+  const targets = options.sweep
+    ? await sweptSessions(state, report)
+    : options.all
+      ? await changedSessions(workingDir, state)
+      : await (async (): Promise<Target[]> => {
+          const path = await agent.transcriptFor(hook, workingDir);
+          return path ? [{ agent, path }] : [];
+        })();
 
   if (targets.length === 0) {
-    report.skipped = options.all
-      ? `nothing new to upload for ${workingDir}`
-      : `no ${agent.label} transcript found for ${workingDir}`;
+    report.skipped = options.sweep
+      ? `nothing new to upload from ${report.scanned ?? 0} session(s) on this machine`
+      : options.all
+        ? `nothing new to upload for ${workingDir}`
+        : `no ${agent.label} transcript found for ${workingDir}`;
     logLine(`upload: ${report.skipped}`);
     await drainQueue(api, deadline, report);
     return report;
   }
 
-  const git = await collectGitMetadata(workingDir);
-  if (!git.ok) {
-    report.skipped = `${workingDir} is not usable: ${git.reason}`;
-    logLine(`upload: ${report.skipped}`);
-    await drainQueue(api, deadline, report);
-    return report;
+  // One git call per directory, however many sessions ran in it.
+  const repositories = new Map<string, GitResult>();
+  const gitFor = async (directory: string): Promise<GitResult> => {
+    const known = repositories.get(directory);
+    if (known) return known;
+    const result = await collectGitMetadata(directory);
+    repositories.set(directory, result);
+    return result;
+  };
+
+  // A sweep finds sessions from directories that were never repositories, and
+  // that is not a fault worth reporting: it skips them one by one below. Every
+  // other caller was pointed at one directory and deserves to hear why nothing
+  // came of it.
+  if (!options.sweep) {
+    const git = await gitFor(workingDir);
+    if (!git.ok) {
+      report.skipped = `${workingDir} is not usable: ${git.reason}`;
+      logLine(`upload: ${report.skipped}`);
+      await drainQueue(api, deadline, report);
+      return report;
+    }
   }
 
   // Only on a session's own hook: that is a repository the developer works in,
@@ -342,12 +429,18 @@ export async function runUpload(
       const outcome = await autoInstallGitHook(workingDir);
       if (outcome === "installed" || outcome === "shared-hooks") {
         report.gitHook = outcome;
-        logLine(`upload: post-commit hook ${outcome} in ${workingDir}`);
+        logLine(`upload: git hooks ${outcome} in ${workingDir}`);
       }
     } catch (error) {
-      logError(`upload: post-commit hook not installed in ${workingDir}: ${String(error)}`);
+      logError(`upload: git hooks not installed in ${workingDir}: ${String(error)}`);
     }
   }
+
+  // Sessions whose directory is no repository. Counted for one line at the end
+  // rather than one line each, for the same reason as the rootless ones above:
+  // a directory that is not a repository today is skipped at every sweep, and
+  // could be `git init`ed tomorrow.
+  let outside = 0;
 
   for (const target of targets) {
     // The budget covers the whole run, queue included: a directory holding a
@@ -356,8 +449,15 @@ export async function runUpload(
       logLine(`upload: out of budget with ${targets.length - report.sent} session(s) left`);
       break;
     }
-    // One "waitlisted" answers for every session in the run.
-    if (report.waitlisted) break;
+    // One "waitlisted" or one "throttled" answers for every session in the run.
+    if (report.waitlisted || report.throttled) break;
+
+    const git = await gitFor(target.cwd ?? workingDir);
+    if (!git.ok) {
+      outside += 1;
+      continue;
+    }
+
     await sendOne(
       target,
       git.metadata,
@@ -369,6 +469,8 @@ export async function runUpload(
       report,
     );
   }
+
+  if (outside > 0) logLine(`upload: ${outside} changed session(s) ran outside a repository`);
 
   // "Nothing new to analyse" only when every session sent was already known.
   report.deduplicated = report.sent > 0 && report.fresh === 0;
@@ -387,6 +489,7 @@ export function formatUploadReport(report: UploadReport): string {
   if (report.admitted) parts.push("access is open");
   if (report.sent > 0) parts.push("session uploaded");
   if (report.waitlisted) parts.push("not sent, the account is on the waitlist");
+  if (report.throttled) parts.push("rate limited, the rest go out on the next run");
   if (report.queued > 0) parts.push("session queued for retry");
   if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
   if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
@@ -418,10 +521,11 @@ export function formatUploadAlert(report: UploadReport): string | undefined {
   if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
   if (report.queued > 0) parts.push("upload failed, queued for retry");
   if (report.waitlisted) parts.push("on the waitlist, sessions upload once access opens");
+  if (report.throttled) parts.push("rate limited, the rest upload on the next run");
   if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
-  if (report.gitHook === "installed") parts.push("post-commit hook added to this repository");
+  if (report.gitHook === "installed") parts.push("commit and push hooks added to this repository");
   if (report.gitHook === "shared-hooks") {
-    parts.push("no post-commit hook here: hooks live in a shared directory, run isy init to add it");
+    parts.push("no git hooks here: they live in a shared directory, run isy init to add them");
   }
   if (report.planNotice) parts.push(report.planNotice);
   if (report.updateNotice) parts.push(report.updateNotice);
