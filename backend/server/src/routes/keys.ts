@@ -1,18 +1,25 @@
 import type { FastifyInstance } from "fastify";
 import { PLANS } from "../account.js";
-import { authenticate, clearSessionCookie, userTier } from "../auth.js";
+import { authenticateAny, clearSessionCookie, userTier } from "../auth.js";
+import type { AuthContext } from "../auth.js";
 import { prisma } from "../db.js";
 import { createRateLimiter, generateToken, hashToken, tokenPreview } from "../tokens.js";
 
 /**
- * The keys an account signs with. A key is what `isy init --token` binds a
- * machine with, and it is the same `ApiToken` the dashboard's cookie carries —
- * one grant, one thing to revoke (`auth.ts`). So the list shows the browser's
- * own session too, marked as such: a screen that offers to revoke every active
- * key has to name the one that would sign the reader out.
+ * The keys an account signs with. A key is what `isy init` binds a machine
+ * with, and it is the same `ApiToken` the dashboard's cookie carries — one
+ * grant, one thing to revoke (`auth.ts`). So the list shows the browser's own
+ * session too, marked as such: a screen that offers to revoke every active key
+ * has to name the one that would sign the reader out.
  *
  * The token itself leaves the server once, in the response that created it.
  * Everything after that is the name, the ends of the string, and the two dates.
+ *
+ * `authenticateAny`, not `authenticate`: an account still on the waitlist may
+ * hold a key already — the CLI flow of `/auth/github` issues one and tells it
+ * to finish the setup anyway — so refusing it this screen would hide a grant it
+ * has rather than withhold one it does not. What the waitlist holds back is the
+ * upload (`routes/sessions.ts`), and that gate is untouched.
  */
 
 /**
@@ -85,8 +92,62 @@ export function cleanKeyName(value: unknown): string | null {
   return name.length > 0 ? name : null;
 }
 
+export type IssuedKey =
+  | { ok: true; token: string; key: ApiKey }
+  | { ok: false; status: number; error: string; retryAfter?: string };
+
+/**
+ * Mint one `cli` key, plan and rate limit included.
+ *
+ * Two doors reach it: this screen's form, and the pairing a waiting `isy init`
+ * opened (`routes/pairing.ts`). One function rather than two, because both
+ * spend the same allowance — a second copy would be a second budget, and the
+ * plan's one key would quietly become two.
+ */
+export async function issueCliKey(auth: AuthContext, name: unknown): Promise<IssuedKey> {
+  // Per account, not per token: a script that lost its key and keeps asking
+  // for another would otherwise get a fresh budget with every one it made.
+  if (!createLimiter(auth.userId)) {
+    return {
+      ok: false,
+      status: 429,
+      error: `rate limit is ${CREATE_LIMIT_PER_HOUR} new keys per hour`,
+      retryAfter: "3600",
+    };
+  }
+
+  const max = PLANS[await userTier(auth.userId)].keys;
+  const active = await prisma.apiToken.count({
+    where: { userId: auth.userId, kind: "cli", revokedAt: null },
+  });
+  if (active >= max) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        max === 1
+          ? "this plan has one key, revoke it to issue another"
+          : `${max} keys are active already, revoke one first`,
+    };
+  }
+
+  const token = generateToken();
+  const row = await prisma.apiToken.create({
+    data: {
+      userId: auth.userId,
+      name: cleanKeyName(name),
+      kind: "cli",
+      preview: tokenPreview(token),
+      tokenHash: hashToken(token),
+    },
+    select: KEY_FIELDS,
+  });
+
+  return { ok: true, token, key: serializeKey(row, auth.tokenId) };
+}
+
 export async function registerKeyRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/api/v1/keys", { onRequest: authenticate }, async (request) => {
+  app.get("/api/v1/keys", { onRequest: authenticateAny }, async (request) => {
     const auth = request.auth!;
     const rows = await prisma.apiToken.findMany({
       where: { userId: auth.userId, revokedAt: null },
@@ -94,7 +155,14 @@ export async function registerKeyRoutes(app: FastifyInstance): Promise<void> {
       select: KEY_FIELDS,
     });
     const max = PLANS[await userTier(auth.userId)].keys;
-    return { keys: rows.map((row) => serializeKey(row, auth.tokenId)), max };
+    // The screen is reachable while the account waits (see above), so it has to
+    // be able to say so: a key that works and uploads that do not is the one
+    // thing about this page a waitlisted reader would otherwise get wrong.
+    return {
+      keys: rows.map((row) => serializeKey(row, auth.tokenId)),
+      max,
+      waitlisted: !auth.admitted,
+    };
   });
 
   /**
@@ -105,59 +173,29 @@ export async function registerKeyRoutes(app: FastifyInstance): Promise<void> {
    */
   app.post<{ Body: { name?: unknown } | undefined }>(
     "/api/v1/keys",
-    { onRequest: authenticate },
+    { onRequest: authenticateAny },
     async (request, reply) => {
       const auth = request.auth!;
-
-      // Per account, not per token: a script that lost its key and keeps asking
-      // for another would otherwise get a fresh budget with every one it made.
-      if (!createLimiter(auth.userId)) {
-        return reply
-          .code(429)
-          .header("retry-after", "3600")
-          .send({ error: `rate limit is ${CREATE_LIMIT_PER_HOUR} new keys per hour` });
+      const issued = await issueCliKey(auth, request.body?.name);
+      if (!issued.ok) {
+        const answer = reply.code(issued.status);
+        if (issued.retryAfter) answer.header("retry-after", issued.retryAfter);
+        return answer.send({ error: issued.error });
       }
 
-      const max = PLANS[await userTier(auth.userId)].keys;
-      const active = await prisma.apiToken.count({
-        where: { userId: auth.userId, kind: "cli", revokedAt: null },
-      });
-      if (active >= max) {
-        return reply
-          .code(409)
-          .send({
-            error:
-              max === 1
-                ? "this plan has one key, revoke it to issue another"
-                : `${max} keys are active already, revoke one first`,
-          });
-      }
-
-      const token = generateToken();
-      const row = await prisma.apiToken.create({
-        data: {
-          userId: auth.userId,
-          name: cleanKeyName(request.body?.name),
-          kind: "cli",
-          preview: tokenPreview(token),
-          tokenHash: hashToken(token),
-        },
-        select: KEY_FIELDS,
-      });
-
-      request.log.info({ userId: auth.userId, keyId: row.id }, "created an api key");
+      request.log.info({ userId: auth.userId, keyId: issued.key.id }, "created an api key");
       // The one response that carries the token. It is not stored, so this is
       // also the only chance the caller has to keep it.
       return reply
         .code(201)
         .header("cache-control", "no-store")
-        .send({ token, key: serializeKey(row, auth.tokenId) });
+        .send({ token: issued.token, key: issued.key });
     },
   );
 
   app.delete<{ Params: { id: string } }>(
     "/api/v1/keys/:id",
-    { onRequest: authenticate },
+    { onRequest: authenticateAny },
     async (request, reply) => {
       const auth = request.auth!;
       // Scoped by owner inside the write rather than read first and checked:

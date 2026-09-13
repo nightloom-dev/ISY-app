@@ -23,7 +23,7 @@ const STATE_TTL_MS = 10 * 60 * 1000;
  */
 const WEB_STATE_PREFIX = "web:";
 /** Where the dashboard keeps this account's keys (`frontend/src/app/(app)/settings/api_keys`). */
-const KEYS_PATH = "/settings/api_keys";
+export const KEYS_PATH = "/settings/api_keys";
 
 /**
  * `state` and the path the sign-in was headed for. The pair has to be stored,

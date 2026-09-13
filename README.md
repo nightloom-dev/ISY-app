@@ -80,9 +80,14 @@ npm install && npm run build -w isy
 npm link -w isy          # puts `isy` on PATH
 
 cd /path/to/your/project
-isy init                 # log in through GitHub, install hooks into every CLI found
+isy init                 # open the keys page in a browser, install hooks into every CLI found
 isy check                # token, hooks, queue, all in one place
 ```
+
+`isy init` opens `/settings/api_keys` and holds the line, printing a code the page shows
+back. Create a key there — sign-in comes with it, the page is behind the session — and it
+goes straight to the waiting terminal: nothing to copy, no second command. A browser signed
+in on another machine works too, since the prompt to paste a key stays open the whole time.
 
 From then on every finished session is uploaded on its own. When a pull request opens,
 the analysis arrives as a comment.
@@ -186,7 +191,7 @@ Otherwise one person's silence would mute a finding for someone who never asked 
 
 | Command | What it does |
 |---|---|
-| `isy init` | GitHub login, hooks into every CLI found, git `post-commit` hook |
+| `isy init` | Key from the browser's keys page, hooks into every CLI found, git `post-commit` hook |
 | `isy status` | Token, account, pending queue |
 | `isy check` | Status plus hook health and unresolved errors, `--ping` also calls the API |
 | `isy health` | What is broken, as evidence rather than a diagnosis, `--fix` writes a work order for a coding agent |
@@ -265,9 +270,8 @@ and calls `/opt/isy/deploy.sh` over SSH, which brings `docker-compose.prod.yml` 
 `--env-file /opt/isy/.env` — Postgres, backend, frontend and Caddy in front of them.
 
 The domain is **iseeyaai.com**; until its A record and the named site in `Caddyfile` are in
-place, Caddy answers on the address itself with `tls internal`, and `backend/client/src/api.ts`
-still points the CLI at the retired Railway stand (a self-signed certificate is not something
-Node will upload through).
+place, the CLI points at the VPS address itself (`backend/client/src/api.ts`,
+`http://203.0.113.10`) and Caddy serves it over plain `:80`.
 
 The root `Dockerfile` builds `isy-server` only and runs on anything that speaks Docker. The
 container starts with `prisma migrate deploy && node dist/index.js`, so no separate release

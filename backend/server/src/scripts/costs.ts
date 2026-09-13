@@ -8,7 +8,7 @@
  * Cost is recomputed from `tokensIn`/`tokensOut`, never read off `Analysis.costUsd`:
  * that column is 0 for every model missing from `llm.ts:PRICE_PER_MTOK`, and the
  * point of the measurement is to price a model the table does not know yet.
- * Read-only. In production: `railway ssh --service ISY -- npm run costs -w isy-server`.
+ * Read-only. In production: `docker compose -f /opt/isy/docker-compose.prod.yml exec backend npm run costs -w isy-server`.
  */
 import "dotenv/config";
 import { prisma } from "../db.js";

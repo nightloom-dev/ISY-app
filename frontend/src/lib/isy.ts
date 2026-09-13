@@ -696,4 +696,23 @@ export type ApiKeysResponse = {
   keys: ApiKey[]
   /** How many may be active at once. The form stops asking at this number. */
   max: number
+  /**
+   * The account is signed in but not yet let in. The screen stays open to it —
+   * a key it makes here works, and the sessions it signs wait on disk until
+   * access opens (`routes/keys.ts`).
+   */
+  waitlisted: boolean
+}
+
+/**
+ * The code a waiting `isy init` put in the URL, or nothing.
+ *
+ * Shape only: the server is what decides whether a code is live
+ * (`backend/server/src/pairing.ts`). This is here so a query string cannot put
+ * arbitrary text on the screen or into the `returnTo` a sign-in carries.
+ */
+export function parseConnectCode(value: string | string[] | undefined): string | null {
+  if (typeof value !== "string") return null
+  const raw = value.trim().toUpperCase().replace(/-/g, "")
+  return /^[A-Z0-9]{8}$/.test(raw) ? `${raw.slice(0, 4)}-${raw.slice(4)}` : null
 }

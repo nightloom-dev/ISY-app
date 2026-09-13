@@ -1,6 +1,6 @@
 "use client"
 
-import { Check, Copy, KeyRound, TriangleAlert } from "lucide-react"
+import { Check, Copy, KeyRound, Terminal, TriangleAlert } from "lucide-react"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 
@@ -14,6 +14,13 @@ export interface ApiKeysViewProps {
   keys: ApiKey[]
   /** How many may be active at once; the form stops asking at this number. */
   max: number
+  /** Signed in, not let in yet. The key works; the uploads it signs wait. */
+  waitlisted: boolean
+  /**
+   * The code of a terminal waiting for a key, or null when nobody is. Set by
+   * `isy init`, which opened this page (`backend/server/src/pairing.ts`).
+   */
+  connect: string | null
   /** Resolved on the server so the ages hydrate to the same strings. */
   now: number
 }
@@ -24,6 +31,13 @@ const initCommand = (token: string) => `npx isy init --token ${token}`
 type Status = "idle" | "working" | "error"
 
 /**
+ * The terminal `isy init` left waiting: still waiting, given its key, or out of
+ * the picture — never there, or the pairing had gone by the time the key was
+ * made.
+ */
+type Handoff = "waiting" | "sent" | "off"
+
+/**
  * The keys this account signs with.
  *
  * A key is what `isy init` binds a machine with, and it is the same grant the
@@ -32,7 +46,13 @@ type Status = "idle" | "working" | "error"
  * token is shown once, by the response that creates it, because only its hash
  * is kept. Everything else here is a name and two dates.
  */
-export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
+export function ApiKeysView({
+  keys: initial,
+  max,
+  waitlisted,
+  connect,
+  now,
+}: ApiKeysViewProps) {
   const router = useRouter()
   const [keys, setKeys] = useState(initial)
   const [name, setName] = useState("")
@@ -40,6 +60,17 @@ export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
   const [error, setError] = useState<string | null>(null)
   /** The token just minted. Null once the reader dismisses it — it does not come back. */
   const [fresh, setFresh] = useState<{ token: string; key: ApiKey } | null>(null)
+  /** Where the terminal that opened this page stands. `off` once it is out of it. */
+  const [handoff, setHandoff] = useState<Handoff>(connect ? "waiting" : "off")
+
+  /**
+   * Whether the next key goes to the terminal or only to the screen.
+   *
+   * Only the first one does. A second key made on the same visit is a key for
+   * somewhere else — the terminal already has what it was waiting for, and it
+   * stopped asking the moment it got it.
+   */
+  const handingOver = connect !== null && handoff === "waiting"
 
   // What the plan limits is keys a machine signs with. This browser's own
   // session is a row in the same list (marked, because the screen offers to
@@ -54,19 +85,33 @@ export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
     setStatus("working")
     setError(null)
     try {
-      const response = await fetch("/api/v1/keys", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name }),
-      })
+      // Two doors to the same key (`routes/keys.ts:issueCliKey`). The pairing
+      // one also hands it to the terminal, and refuses before minting anything
+      // if that terminal is no longer there — so a dead code costs a click
+      // rather than the one key the plan allows.
+      const response = await fetch(
+        handingOver
+          ? `/api/v1/cli/pairings/${encodeURIComponent(connect)}/key`
+          : "/api/v1/keys",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name }),
+        }
+      )
       const body = (await response.json()) as {
         token?: string
         key?: ApiKey
+        delivered?: boolean
         error?: string
       }
       if (!response.ok || !body.token || !body.key) {
+        // The pairing is the only part that can be stale. Drop it and the form
+        // below goes back to making keys to copy, which still works.
+        if (handingOver) setHandoff("off")
         throw new Error(body.error ?? `the server answered ${response.status}`)
       }
+      if (handingOver) setHandoff(body.delivered === true ? "sent" : "off")
       setFresh({ token: body.token, key: body.key })
       setKeys((current) => [body.key!, ...current])
       setName("")
@@ -140,25 +185,51 @@ export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
             />
 
             <div className="flex min-w-0 max-w-160 flex-1 flex-col gap-4">
+              {connect && (
+                <ConnectPanel
+                  code={connect}
+                  state={handoff}
+                  full={full}
+                  max={max}
+                />
+              )}
+
+              {waitlisted && (
+                <div className="flex items-start gap-2.5 rounded-md border border-friction-border bg-friction-bg px-4 py-3">
+                  <TriangleAlert
+                    aria-hidden
+                    className="mt-0.5 size-3.5 shrink-0 text-friction"
+                  />
+                  <p className="text-meta text-fg">
+                    This account is on the waitlist. Set the machine up anyway —
+                    the key works, and the sessions it signs wait on disk until
+                    access opens.
+                  </p>
+                </div>
+              )}
+
               <div className="flex items-start gap-2.5 rounded-md border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.02)] px-4 py-3">
                 <KeyRound
                   aria-hidden
                   className="mt-0.5 size-3.5 shrink-0 text-[#8A9AB0]"
                 />
                 <p className="text-[12px] leading-[1.55] text-[rgba(255,255,255,0.6)]">
-                  A key is what a machine signs with. Make one here, run{" "}
+                  A key is what a machine signs with.{" "}
                   <code className="font-mono text-[12px] text-white">
-                    npx isy init --token &lt;key&gt;
+                    npx isy init
                   </code>{" "}
-                  there, and that machine&apos;s sessions upload under this
-                  account. The key is shown once, when it is made — only its hash
-                  is stored, so a lost one is replaced rather than recovered.
+                  on that machine opens this page and takes the key it makes
+                  here straight back to the terminal that is waiting; nothing
+                  needs to be typed there. The key is shown once, when it is
+                  made — only its hash is stored, so a lost one is replaced
+                  rather than recovered.
                 </p>
               </div>
 
               {fresh && (
                 <FreshKey
                   token={fresh.token}
+                  delivered={handoff === "sent"}
                   onDismiss={() => setFresh(null)}
                 />
               )}
@@ -197,13 +268,15 @@ export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
                       "disabled:cursor-not-allowed disabled:opacity-40"
                     )}
                   >
-                    Create key
+                    {handingOver ? "Create key and connect" : "Create key"}
                   </button>
                 </form>
                 <p className="px-1 pb-2 text-meta text-fg-muted">
                   {full
                     ? `${max} keys are active already — revoke one to make room.`
-                    : "The name is for you. It is never sent anywhere but here."}
+                    : handingOver
+                      ? "The name is for you. The key goes to the waiting terminal."
+                      : "The name is for you. It is never sent anywhere but here."}
                 </p>
               </section>
 
@@ -237,9 +310,15 @@ export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
         <section className="flex flex-col gap-2">
           <h2 className="eyebrow text-fg-muted">Connecting a machine</h2>
           <ol className="flex flex-col gap-2 text-meta text-fg-muted">
-            <Step n={1}>Create a key here and copy the command it prints.</Step>
+            <Step n={1}>
+              Run{" "}
+              <code className="font-mono text-code text-fg">npx isy init</code>{" "}
+              in any repository on that machine. It opens this page with a code
+              and holds the line.
+            </Step>
             <Step n={2}>
-              Run it in any repository on that machine. It stores the key in{" "}
+              Create a key here. It goes back to that terminal, which stores it
+              in{" "}
               <code className="font-mono text-code text-fg">
                 ~/.isy/config.json
               </code>{" "}
@@ -250,6 +329,10 @@ export function ApiKeysView({ keys: initial, max, now }: ApiKeysViewProps) {
               on. One key per machine keeps the list worth reading.
             </Step>
           </ol>
+          <p className="text-meta text-fg-muted">
+            A browser signed in somewhere else works too: the terminal keeps
+            asking for the key to be pasted the whole time it waits.
+          </p>
         </section>
 
         <Separator />
@@ -283,18 +366,117 @@ function Step({ n, children }: { n: number; children: React.ReactNode }) {
 }
 
 /**
+ * The terminal that opened this page, and where it stands.
+ *
+ * It is above everything else for the reason it exists: a reader who arrived
+ * here from `isy init` came to do one thing, and the rest of the screen — the
+ * list, the plan, the revoking — is the answer to a different visit.
+ *
+ * The code is printed rather than hidden. It is not a secret and it is not the
+ * connection: this page is reached by a link, and a link can be sent by
+ * someone else, so the only thing that says this page belongs to that terminal
+ * is the two of them showing the same eight characters.
+ */
+function ConnectPanel({
+  code,
+  state,
+  full,
+  max,
+}: {
+  code: string
+  state: Handoff
+  full: boolean
+  max: number
+}) {
+  const tone =
+    state === "sent"
+      ? "border-ok-border bg-[rgba(255,255,255,0.02)]"
+      : "border-border-default bg-raised"
+
+  return (
+    <section
+      aria-live="polite"
+      className={cn("flex flex-col gap-3 rounded-md border px-4 py-3.5", tone)}
+    >
+      <div className="flex items-start gap-2.5">
+        {state === "sent" ? (
+          <Check aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ok" />
+        ) : (
+          <Terminal aria-hidden className="mt-0.5 size-3.5 shrink-0 text-fg-muted" />
+        )}
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 className="text-body text-fg-strong">
+            {state === "sent" ? "The machine is connected" : "Connect this machine"}
+          </h2>
+          <p className="text-meta text-fg-muted">
+            {state === "sent" ? (
+              <>
+                The key is on its way to that terminal, which stores it and
+                installs the hooks by itself. Nothing is left to type there —
+                this page can be closed.
+              </>
+            ) : state === "off" ? (
+              <>
+                That terminal is no longer waiting — the code was used, or the
+                ten minutes ran out. Make a key here and paste it into the
+                terminal, or run{" "}
+                <code className="font-mono text-code text-fg">npx isy init</code>{" "}
+                again for a fresh code.
+              </>
+            ) : full ? (
+              <>
+                A terminal is waiting for a key, and this plan&apos;s{" "}
+                {max === 1 ? "one key is" : `${max} keys are`} already out.
+                Revoke one below and the next one made here goes straight to it.
+              </>
+            ) : (
+              <>
+                A terminal is waiting for a key. Create one below and it goes
+                back there by itself — nothing to copy, nothing to type.
+              </>
+            )}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 pl-6">
+        <span className="eyebrow text-fg-muted">Code</span>
+        <code className="tabular font-mono text-code text-fg-strong">{code}</code>
+        <span className="min-w-0 text-meta text-fg-faint">
+          {state === "waiting"
+            ? "must match the one that terminal printed"
+            : "the code that terminal printed"}
+        </span>
+      </div>
+    </section>
+  )
+}
+
+/**
  * The one time the token is on screen. It carries the command rather than only
  * the string, because the command is what the reader is about to go and run —
  * and a token pasted into the wrong half of it is a key spent for nothing.
+ *
+ * Shown even when the terminal already has it: the reader may want it for a
+ * second machine, and this is the only moment it can be had.
  */
-function FreshKey({ token, onDismiss }: { token: string; onDismiss: () => void }) {
+function FreshKey({
+  token,
+  delivered,
+  onDismiss,
+}: {
+  token: string
+  delivered: boolean
+  onDismiss: () => void
+}) {
   return (
     <section className="flex flex-col gap-3 rounded-md border border-friction-border bg-friction-bg px-4 py-3.5">
       <div className="flex items-start gap-2.5">
         <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-friction" />
         <p className="text-meta text-fg">
-          Copy it now. This is the only time it is shown — the server keeps its
-          hash and nothing else.
+          {delivered
+            ? "The terminal has it. Copy it too if you want it anywhere else — this is the only time it is shown, the server keeps its hash and nothing else."
+            : "Copy it now. This is the only time it is shown — the server keeps its hash and nothing else."}
         </p>
       </div>
 

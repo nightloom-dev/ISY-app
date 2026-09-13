@@ -6,7 +6,7 @@
  *   npm run waitlist -w isy-server -- revoke <login…>
  *
  * `--dry-run` prints what would change and changes nothing. In production the
- * same command runs inside the container: `railway ssh --service ISY -- …`.
+ * same command runs inside the container: `docker compose -f /opt/isy/docker-compose.prod.yml exec backend npm run waitlist -w isy-server -- …`.
  */
 import "dotenv/config";
 import { prisma } from "../db.js";

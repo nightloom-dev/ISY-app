@@ -506,7 +506,7 @@
 - `GITHUB_APP_PRIVATE_KEY` — многострочный PEM; хранится в base64 и декодируется при чтении, потому что дашборды PaaS ломают переводы строк — источник: `README.md:279-280`, `backend/server/src/github.ts:16-24`
 - Права GitHub App, которыми пользуется код: чтение коммитов и файлов PR, чтение содержимого репозитория (`.isy.yml`), создание и правка комментариев issue, code search — источник: `backend/server/src/github.ts:47-82`, `backend/server/src/github.ts:157-189`, `backend/server/src/publish.ts:81-129`, `backend/server/src/github.ts:221-231`
 - Healthcheck: `GET /healthz` → `{"ok":true}` — источник: `backend/server/src/index.ts:50`
-- Прод-адрес по умолчанию в клиенте: `https://isy-production.up.railway.app` — источник: `backend/client/src/api.ts:12`, `README.md:250`
+- Прод-адрес по умолчанию в клиенте: `http://203.0.113.10` — источник: `backend/client/src/api.ts:12`, `README.md:250`
 - Конфиг клиента: `~/.isy/config.json` (или `$ISY_HOME`), лог `~/.isy/isy.log`, очередь `~/.isy/queue` — источник: `backend/client/src/paths.ts:22-35`
 
 ---

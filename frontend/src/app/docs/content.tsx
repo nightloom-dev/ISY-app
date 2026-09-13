@@ -81,7 +81,7 @@ npm link -w isy`
 const COMMANDS = [
   {
     term: "isy init",
-    what: "Sign in through GitHub, install hooks into every supported CLI found on this machine, and add the git post-commit hook here.",
+    what: "Take a key from the keys page in your browser, install hooks into every supported CLI found on this machine, and add the git post-commit hook here.",
     note: "--token <token>",
   },
   {
@@ -297,12 +297,18 @@ export const DOCS: Doc[] = [
         body: (
           <>
             <P>
-              It opens GitHub, stores the token it comes back with, and installs hooks into
-              every supported CLI actually present on the machine — <C>SessionEnd</C> runs{" "}
-              <C>npx isy upload --hook</C>, <C>SessionStart</C> runs{" "}
-              <C>npx isy check --hook</C>. It also writes the git <C>post-commit</C> hook (
-              <C>npx isy commit --hook || true</C>) into the repository you ran it in,
-              honouring <C>core.hooksPath</C>.
+              It opens the keys page in your browser and waits, printing a code that page
+              shows back to you. Create a key there — signing in comes with it — and the key
+              travels back to the terminal by itself: nothing to copy, and no second command
+              to run. If the browser you are signed in on is somewhere else, the terminal
+              also accepts the key pasted in.
+            </P>
+            <P>
+              With the key stored it installs hooks into every supported CLI actually present
+              on the machine — <C>SessionEnd</C> runs <C>npx isy upload --hook</C>,{" "}
+              <C>SessionStart</C> runs <C>npx isy check --hook</C>. It also writes the git{" "}
+              <C>post-commit</C> hook (<C>npx isy commit --hook || true</C>) into the
+              repository you ran it in, honouring <C>core.hooksPath</C>.
             </P>
             <P>
               Run it once. Every other repository a session later happens in gets the same
