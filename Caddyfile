@@ -41,3 +41,12 @@ iseeyaai.com {
 www.iseeyaai.com {
 	redir https://iseeyaai.com{uri} permanent
 }
+
+# Проверка здоровья в /opt/isy/deploy.sh ходит на http://127.0.0.1/healthz сквозь
+# caddy -> frontend -> backend. Без этого сайта Caddy отвечает ей редиректом 308 на
+# https, `curl -f` считает редирект успехом, и выкат с упавшим бэкендом не откатится.
+# Проверено в одноразовом контейнере: с ним 127.0.0.1 доходит до приложения, а домен
+# и www по :80 по-прежнему уходят редиректом на https.
+http://127.0.0.1 {
+	import common
+}

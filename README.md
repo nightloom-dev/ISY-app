@@ -274,9 +274,12 @@ The domain is **iseeyaai.com**, proxied by Cloudflare, and the CLI uploads there
 **Full (strict)**, and Caddy takes a Let's Encrypt certificate for the named site in `Caddyfile`
 by itself over HTTP-01 through the proxy; keep Cloudflare's "Always Use HTTPS" off until that first
 certificate exists, or the challenge is redirected to an origin with nothing to answer on 443.
-`www` redirects to the apex. The deploy ships images only: `/opt/isy/Caddyfile` is the server's
-own copy, so a change to it is copied over by hand and followed by a restart of the `caddy`
-container (`admin off` leaves no endpoint for `caddy reload`).
+`www` redirects to the apex. Nothing is copied by hand: `deploy.sh` checks the deployed commit
+out into `/opt/isy/repo`, Caddy mounts `Caddyfile` from there, and the script restarts the `caddy`
+container itself when that file changed (`admin off` leaves no endpoint for `caddy reload`). Its
+health check goes through Caddy to `http://127.0.0.1/healthz`, which is why `Caddyfile` keeps a
+plain-HTTP site for that one address: every other host on port 80 is redirected to HTTPS, and
+`curl -f` reads a redirect as healthy.
 
 The root `Dockerfile` builds `isy-server` only and runs on anything that speaks Docker. The
 container starts with `prisma migrate deploy && node dist/index.js`, so no separate release
