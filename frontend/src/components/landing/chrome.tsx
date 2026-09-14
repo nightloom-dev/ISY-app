@@ -2,6 +2,7 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
+import { PRIVACY_PATH, TERMS_PATH } from "@/lib/routes"
 import { IsyMark } from "@/components/isy-mark"
 
 import { Reveal } from "./reveal"
@@ -285,6 +286,21 @@ const NAV = [
   { label: "Contact", href: "/contact" },
 ] as const
 
+/**
+ * The footer's own list, not the nav's.
+ *
+ * It used to be `NAV` itself, which was right while the two wanted the same
+ * three links. They no longer do: the legal documents have to be reachable from
+ * every page, and the top bar is three links and a CTA — a reader at the top of
+ * the page is deciding whether to try the product, not reading a privacy policy.
+ * The bottom of the page is where a document like that is looked for.
+ */
+const FOOTER_NAV = [
+  ...NAV,
+  { label: "Privacy", href: PRIVACY_PATH },
+  { label: "Terms", href: TERMS_PATH },
+] as const
+
 export function TopBar({
   /**
    * Where the skip link jumps. The landing's first content is its own hero;
@@ -348,8 +364,10 @@ export function TopBar({
 
 /**
  * The landing is drawn without one on purpose, so this is not on it: a page
- * that is only three sections long needs somewhere to end, and the links are
- * the nav's own array rather than a second copy that can drift from it.
+ * that is only three sections long needs somewhere to end.
+ *
+ * The row wraps rather than scrolls. Five links at 13px clear a 375 viewport by
+ * a few pixels, which is not a margin worth trusting to one more entry.
  */
 export function Footer() {
   return (
@@ -362,8 +380,8 @@ export function Footer() {
           ISY
         </Link>
 
-        <ul className="flex items-center gap-6">
-          {NAV.map(({ label, href }) => (
+        <ul className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          {FOOTER_NAV.map(({ label, href }) => (
             <li key={label}>
               <Link
                 href={href}

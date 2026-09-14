@@ -1,8 +1,10 @@
 import type { Metadata } from "next"
 
+import Link from "next/link"
+
 import { IsyMark } from "@/components/isy-mark"
 import { SignInButton } from "@/components/sign-in-button"
-import { GITHUB_AUTH_PATH } from "@/lib/routes"
+import { GITHUB_AUTH_PATH, PRIVACY_PATH, TERMS_PATH } from "@/lib/routes"
 
 export const metadata: Metadata = {
   title: "Sign in — ISY",
@@ -119,6 +121,28 @@ export default async function SignInPage({
             </li>
           ))}
         </ul>
+
+        {/* The button is where the account is created, so this is the last
+            moment both documents can be read before agreeing to them. Inside
+            the card rather than under it: the card is the whole screen here,
+            and a consent line outside its border reads as chrome. */}
+        <p className="w-full border-t border-border-subtle pt-4 text-meta text-fg-muted">
+          By continuing you agree to the{" "}
+          <Link
+            href={TERMS_PATH}
+            className="text-fg underline underline-offset-4 hover:text-fg-strong"
+          >
+            Terms of Service
+          </Link>{" "}
+          and the{" "}
+          <Link
+            href={PRIVACY_PATH}
+            className="text-fg underline underline-offset-4 hover:text-fg-strong"
+          >
+            Privacy Policy
+          </Link>
+          .
+        </p>
       </div>
     </main>
   )

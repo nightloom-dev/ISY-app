@@ -1,4 +1,6 @@
-import { SIGN_IN_PATH } from "@/lib/routes"
+import Link from "next/link"
+
+import { PRIVACY_PATH, SIGN_IN_PATH, TERMS_PATH } from "@/lib/routes"
 
 import { Caption, Claim, Frame, Section, Split } from "./chrome"
 import { CopyCommand } from "./copy-command"
@@ -88,6 +90,20 @@ export function Section09() {
             >
               Join beta with GitHub
             </a>
+            {/* The button leads to the sign-in, and the sign-in creates the
+                account: both documents belong where the reader is deciding,
+                not only in the footer they may never scroll to. */}
+            <p className="text-l-meta text-fg-muted">
+              By joining you agree to the{" "}
+              <Link href={TERMS_PATH} className="text-fg underline underline-offset-4 hover:text-fg-strong">
+                Terms
+              </Link>{" "}
+              and the{" "}
+              <Link href={PRIVACY_PATH} className="text-fg underline underline-offset-4 hover:text-fg-strong">
+                Privacy Policy
+              </Link>
+              .
+            </p>
           </div>
         </Frame>
       </div>
