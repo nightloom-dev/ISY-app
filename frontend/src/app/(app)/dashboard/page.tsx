@@ -2,8 +2,7 @@ import { redirect } from "next/navigation"
 
 import { AutoRefresh } from "@/components/auto-refresh"
 import { TriageView } from "@/components/triage-view"
-import { WaitlistScreen } from "@/components/waitlist-screen"
-import { Unauthorized, Waitlisted, api } from "@/lib/api"
+import { Unauthorized, api } from "@/lib/api"
 import { age } from "@/lib/format"
 import { parseView } from "@/lib/isy"
 import type {
@@ -52,7 +51,6 @@ export default async function TriagePage({
     // the repository they were looking at, not to the default view.
     if (error instanceof Unauthorized)
       redirect(signInHref(dashboardHref({ view, repo })))
-    if (error instanceof Waitlisted) return <WaitlistScreen />
     throw error
   }
 

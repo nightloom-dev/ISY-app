@@ -335,10 +335,10 @@ export function TopBar({
               brightest object on the page, and fading it dims the one thing
               that should get brighter under the cursor. */}
           <Link
-            href="/#waitlist"
+            href="/#beta"
             className="inline-flex h-9 items-center rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas transition-[background-color,scale] duration-[var(--duration-base)] ease-out hover:bg-white hover:duration-[var(--duration-fast)] active:scale-[0.99] active:duration-[80ms]"
           >
-            Join waitlist
+            Join beta
           </Link>
         </nav>
       </div>

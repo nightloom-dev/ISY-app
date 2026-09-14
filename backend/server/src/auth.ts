@@ -16,8 +16,6 @@ export interface AuthContext {
   tokenId: string;
   githubId: number;
   githubLogin: string;
-  /** False while the account is on the waitlist and the waitlist is on. */
-  admitted: boolean;
 }
 
 declare module "fastify" {
@@ -72,19 +70,11 @@ export function clearSessionCookie(reply: FastifyReply): void {
   reply.header("set-cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
 }
 
-/** `ISY_WAITLIST=off` lets every signed-in account through, as before the waitlist. */
-export function waitlistOn(): boolean {
-  return process.env.ISY_WAITLIST !== "off";
-}
-
 /**
  * Runs on `onRequest`, before the body is read, so an unauthenticated client
  * cannot make us buffer 50 MB.
- *
- * Says who is asking, not whether they are let in: `/api/v1/me` and sign-out
- * have to work for an account that is still on the waitlist.
  */
-export async function authenticateAny(
+export async function authenticate(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
@@ -111,28 +101,12 @@ export async function authenticateAny(
     tokenId: record.id,
     githubId: record.user.githubId,
     githubLogin: record.user.githubLogin,
-    admitted: record.user.admittedAt !== null || !waitlistOn(),
   };
 
   await prisma.apiToken.update({
     where: { id: record.id },
     data: { lastUsedAt: new Date() },
   });
-}
-
-/**
- * The guard for everything else: a known token of an account that is let in.
- * 403 rather than 401 for the waitlist: the token is fine, and a client that
- * reads 401 as "sign in again" would loop through GitHub forever.
- */
-export async function authenticate(
-  request: FastifyRequest,
-  reply: FastifyReply,
-): Promise<void> {
-  await authenticateAny(request, reply);
-  if (request.auth && !request.auth.admitted) {
-    await reply.code(403).send({ error: "waitlisted" });
-  }
 }
 
 /**
@@ -145,7 +119,7 @@ export async function authenticate(
  */
 /**
  * Guards a screen a free plan does not include. Runs after `authenticate` and
- * therefore only ever sees a known, admitted account.
+ * therefore only ever sees a known account.
  *
  * 402 rather than 403: the request is understood and the caller is who they say
  * they are — what is missing is a plan, and the frontend tells the two apart to

@@ -2,8 +2,7 @@ import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 
 import { ApiKeysView } from "@/components/api-keys-view"
-import { WaitlistScreen } from "@/components/waitlist-screen"
-import { Unauthorized, Waitlisted, api } from "@/lib/api"
+import { Unauthorized, api } from "@/lib/api"
 import { parseConnectCode } from "@/lib/isy"
 import type { ApiKeysResponse } from "@/lib/isy"
 import { requestNow } from "@/lib/now"
@@ -43,10 +42,6 @@ export default async function ApiKeysPage({
     data = await api<ApiKeysResponse>("/api/v1/keys")
   } catch (error) {
     if (error instanceof Unauthorized) redirect(signInHref(here))
-    // Kept for a server that still gates this endpoint on the waitlist. The
-    // one it runs against does not (`routes/keys.ts`): an account that cannot
-    // reach this screen cannot finish `isy init` either.
-    if (error instanceof Waitlisted) return <WaitlistScreen />
     throw error
   }
 
@@ -54,7 +49,6 @@ export default async function ApiKeysPage({
     <ApiKeysView
       keys={data.keys}
       max={data.max}
-      waitlisted={data.waitlisted ?? false}
       connect={connect}
       now={requestNow()}
     />

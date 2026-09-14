@@ -36,12 +36,8 @@ export interface UploadReport {
   updateNotice?: string;
   /** What a SessionEnd run did about this repository's git hooks, when it did anything. */
   gitHook?: "installed" | "shared-hooks";
-  /** The server answered "waitlisted": nothing sent, nothing given up on. */
-  waitlisted?: boolean;
   /** Set when the plan has nothing left: the next pull request will not be analysed. */
   planNotice?: string;
-  /** The first accepted upload since the account was waitlisted: access just opened. */
-  admitted?: boolean;
   /** Sessions a sweep looked at, across every CLI and every directory. */
   scanned?: number;
   /** The server's hourly upload allowance ran out; nothing was lost by it. */
@@ -130,21 +126,6 @@ async function notePlan(plan: PlanStatus | undefined, report: UploadReport): Pro
   await updateConfig({ plan });
 }
 
-/**
- * Where the account stands on the waitlist, as the last answer said. Kept in
- * the config so the SessionStart line can say it without a call.
- */
-async function noteWaitlist(report: UploadReport, waitlisted: boolean): Promise<void> {
-  if (waitlisted) {
-    report.waitlisted = true;
-    await updateConfig({ waitlisted: true });
-    return;
-  }
-  if (report.admitted || !(await readConfig()).waitlisted) return;
-  report.admitted = true;
-  await updateConfig({ waitlisted: undefined });
-}
-
 async function drainQueue(api: ApiOptions, deadline: number, report: UploadReport): Promise<void> {
   for (const item of await listPending()) {
     if (Date.now() >= deadline) return;
@@ -152,7 +133,6 @@ async function drainQueue(api: ApiOptions, deadline: number, report: UploadRepor
     const outcome = await uploadSession(item.entry.payload, api);
     if (outcome.status === "ok") {
       await noteClientVersion(outcome.clientVersion, item.entry.payload.isyVersion, report);
-      await noteWaitlist(report, false);
       await notePlan(outcome.plan, report);
       await drop(item);
       report.drained += 1;
@@ -160,11 +140,6 @@ async function drainQueue(api: ApiOptions, deadline: number, report: UploadRepor
     }
 
     // The rest would get the same answer. They wait in the queue, attempts untouched.
-    if (outcome.status === "waitlisted") {
-      await noteWaitlist(report, true);
-      return;
-    }
-
     if (outcome.status === "throttled") {
       report.throttled = true;
       logLine("upload: rate limited, the queue keeps its place for the next run");
@@ -323,7 +298,6 @@ async function sendOne(
   if (outcome.status === "ok") {
     report.sent += 1;
     await noteClientVersion(outcome.clientVersion, payload.isyVersion, report);
-    await noteWaitlist(report, false);
     await notePlan(outcome.plan, report);
     if (outcome.deduplicated !== true) report.fresh += 1;
     // Recorded only once the server has it: a failed send must stay "changed"
@@ -337,17 +311,11 @@ async function sendOne(
     }));
     await updateConfig({ lastUploadAt: new Date().toISOString() });
   } else if (outcome.status === "throttled") {
-    // Neither queued nor failed, for the same reason a waitlisted session is
-    // neither: the transcript still reads as changed, so the next sweep or hook
-    // picks it up once the hour turns over.
+    // Neither queued nor failed: the transcript still reads as changed, so the
+    // next sweep or hook picks it up once the hour turns over, and a queue would
+    // only burn its attempts.
     report.throttled = true;
     logLine(`upload: ${payload.sessionId} not sent, this hour's uploads are spent`);
-  } else if (outcome.status === "waitlisted") {
-    // Neither queued nor given up on: the state still reads it as changed, so
-    // it is not lost, and a queue of sessions that cannot go anywhere yet
-    // would only burn its attempts.
-    await noteWaitlist(report, true);
-    logLine(`upload: ${payload.sessionId} not sent, the account is on the waitlist`);
   } else if (outcome.status === "retry") {
     await enqueue(payload, outcome.error);
     report.queued += 1;
@@ -468,8 +436,8 @@ export async function runUpload(
       logLine(`upload: out of budget with ${targets.length - report.sent} session(s) left`);
       break;
     }
-    // One "waitlisted" or one "throttled" answers for every session in the run.
-    if (report.waitlisted || report.throttled) break;
+    // One "throttled" answers for every session in the run.
+    if (report.throttled) break;
 
     const git = await gitFor(target.cwd ?? workingDir);
     if (!git.ok) {
@@ -508,9 +476,7 @@ export function formatUploadReport(report: UploadReport): string {
   }
 
   const parts: string[] = [];
-  if (report.admitted) parts.push("access is open");
   if (report.sent > 0) parts.push("session uploaded");
-  if (report.waitlisted) parts.push("not sent, the account is on the waitlist");
   if (report.throttled) parts.push("rate limited, the rest go out on the next run");
   if (report.queued > 0) parts.push("session queued for retry");
   if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
@@ -532,7 +498,6 @@ export function formatUploadAlert(report: UploadReport): string | undefined {
   if (report.skipped) return report.updateNotice ? `ISY: ${report.updateNotice}` : undefined;
 
   const parts: string[] = [];
-  if (report.admitted) parts.push("access is open");
   if (report.sent > 0) {
     parts.push(
       report.deduplicated
@@ -542,7 +507,6 @@ export function formatUploadAlert(report: UploadReport): string | undefined {
   }
   if (report.drained > 0) parts.push(`${report.drained} queued session(s) sent`);
   if (report.queued > 0) parts.push("upload failed, queued for retry");
-  if (report.waitlisted) parts.push("on the waitlist, sessions upload once access opens");
   if (report.throttled) parts.push("rate limited, the rest upload on the next run");
   if (report.abandoned > 0) parts.push(`${report.abandoned} session(s) given up on`);
   if (report.gitHook === "installed") parts.push("commit and push hooks added to this repository");

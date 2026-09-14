@@ -322,17 +322,6 @@ export const DOCS: Doc[] = [
         ),
       },
       {
-        id: "waitlist",
-        heading: "The waitlist",
-        body: (
-          <P>
-            A new account joins a waitlist. The hooks are already in place while it waits:
-            uploads answer <C>403 waitlisted</C>, sessions stay queued on disk, and the first
-            accepted upload prints <C>access is open</C>.
-          </P>
-        ),
-      },
-      {
         id: "verify",
         heading: "Verify",
         body: (

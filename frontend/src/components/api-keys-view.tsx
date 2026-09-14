@@ -14,8 +14,6 @@ export interface ApiKeysViewProps {
   keys: ApiKey[]
   /** How many may be active at once; the form stops asking at this number. */
   max: number
-  /** Signed in, not let in yet. The key works; the uploads it signs wait. */
-  waitlisted: boolean
   /**
    * The code of a terminal waiting for a key, or null when nobody is. Set by
    * `isy init`, which opened this page (`backend/server/src/pairing.ts`).
@@ -49,7 +47,6 @@ type Handoff = "waiting" | "sent" | "off"
 export function ApiKeysView({
   keys: initial,
   max,
-  waitlisted,
   connect,
   now,
 }: ApiKeysViewProps) {
@@ -192,20 +189,6 @@ export function ApiKeysView({
                   full={full}
                   max={max}
                 />
-              )}
-
-              {waitlisted && (
-                <div className="flex items-start gap-2.5 rounded-md border border-friction-border bg-friction-bg px-4 py-3">
-                  <TriangleAlert
-                    aria-hidden
-                    className="mt-0.5 size-3.5 shrink-0 text-friction"
-                  />
-                  <p className="text-meta text-fg">
-                    This account is on the waitlist. Set the machine up anyway —
-                    the key works, and the sessions it signs wait on disk until
-                    access opens.
-                  </p>
-                </div>
               )}
 
               <div className="flex items-start gap-2.5 rounded-md border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.02)] px-4 py-3">

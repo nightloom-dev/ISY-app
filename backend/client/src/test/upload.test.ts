@@ -16,7 +16,7 @@ import {
   uploadTimeoutMs,
 } from "../api.js";
 import type { UploadPayload } from "../api.js";
-import { readConfig, writeConfig } from "../config.js";
+import { writeConfig } from "../config.js";
 import { formatUploadAlert, runUpload } from "../commands/upload.js";
 import { MAX_ATTEMPTS, enqueue, listPending, recordFailure } from "../queue.js";
 import { projectSlug, queueDir } from "../paths.js";
@@ -405,27 +405,4 @@ test("reports a retry and a drained backlog in the same alert", () => {
     formatUploadAlert({ agent: "claude", sent: 0, fresh: 0, queued: 1, abandoned: 0, drained: 2, deduplicated: false }),
     "ISY: 2 queued session(s) sent · upload failed, queued for retry",
   );
-});
-
-test("a waitlisted account keeps its session for later and hears when access opens", async () => {
-  nextStatus = 403;
-  nextBody = JSON.stringify({ error: "waitlisted" });
-  const waiting = await runUpload({ silent: true }, repo);
-  assert.equal(waiting.waitlisted, true);
-  assert.equal(waiting.sent, 0);
-  // Neither queued nor given up on: a session that cannot go anywhere yet
-  // must not burn its attempts.
-  assert.equal(waiting.queued, 0);
-  assert.equal(waiting.abandoned, 0);
-  assert.deepEqual(await listPending(), []);
-  assert.equal((await readConfig()).waitlisted, true);
-  assert.match(formatUploadAlert(waiting) ?? "", /on the waitlist/);
-
-  nextStatus = 200;
-  nextBody = undefined;
-  const open = await runUpload({ silent: true }, repo);
-  assert.equal(open.sent, 1);
-  assert.equal(open.admitted, true);
-  assert.equal((await readConfig()).waitlisted, undefined);
-  assert.match(formatUploadAlert(open) ?? "", /^ISY: access is open · session uploaded/);
 });

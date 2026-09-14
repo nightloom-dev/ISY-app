@@ -14,7 +14,6 @@
     "prune-transcripts": "tsx src/scripts/prune-transcripts.ts",
     "inspect-transcript": "tsx src/scripts/inspect-transcript.ts",
     "backfill-pr-state": "tsx src/scripts/backfill-pr-state.ts",
-    "waitlist": "tsx src/scripts/waitlist.ts",
     "credits": "tsx src/scripts/credits.ts",
     "team": "tsx src/scripts/team.ts",
     "costs": "tsx src/scripts/costs.ts",

@@ -12,11 +12,9 @@ const database = await prisma.$queryRaw`select 1`.then(
 );
 
 const TOKEN = "pairing-db-test-token";
-const WAITING_TOKEN = "pairing-db-test-waitlisted-token";
 
 let app: FastifyInstance;
 let userId: string;
-let waitlistedId: string;
 const savedWebUrl = process.env.PUBLIC_WEB_URL;
 
 interface Opened {
@@ -33,11 +31,11 @@ function poll(deviceCode: string) {
   return app.inject({ method: "GET", url: `/api/v1/cli/pairings/${deviceCode}` });
 }
 
-function claim(userCode: string, token = TOKEN) {
+function claim(userCode: string) {
   return app.inject({
     method: "POST",
     url: `/api/v1/cli/pairings/${userCode}/key`,
-    headers: { authorization: `Bearer ${token}` },
+    headers: { authorization: `Bearer ${TOKEN}` },
     payload: { name: "paired laptop" },
   });
 }
@@ -54,36 +52,14 @@ before(async () => {
   // `team`, so the plan's key limit is not what any of this measures.
   const user = await prisma.user.upsert({
     where: { githubId: -8 },
-    create: {
-      githubId: -8,
-      githubLogin: "pairing-db-test",
-      admittedAt: new Date(),
-      plan: "team",
-    },
-    update: { admittedAt: new Date(), plan: "team" },
+    create: { githubId: -8, githubLogin: "pairing-db-test", plan: "team" },
+    update: { plan: "team" },
   });
   userId = user.id;
 
-  // Signed in, not let in: the state every account is in the first time it
-  // runs `isy init`.
-  const waiting = await prisma.user.upsert({
-    where: { githubId: -9 },
-    create: { githubId: -9, githubLogin: "pairing-db-test-waitlisted", plan: "team" },
-    update: { admittedAt: null, plan: "team" },
-  });
-  waitlistedId = waiting.id;
-
-  await prisma.apiToken.deleteMany({ where: { userId: { in: [userId, waitlistedId] } } });
+  await prisma.apiToken.deleteMany({ where: { userId } });
   await prisma.apiToken.create({
     data: { userId, kind: "web", preview: tokenPreview(TOKEN), tokenHash: hashToken(TOKEN) },
-  });
-  await prisma.apiToken.create({
-    data: {
-      userId: waitlistedId,
-      kind: "web",
-      preview: tokenPreview(WAITING_TOKEN),
-      tokenHash: hashToken(WAITING_TOKEN),
-    },
   });
 
   app = Fastify();
@@ -94,7 +70,7 @@ before(async () => {
 after(async () => {
   if (!database) return;
   await app.close();
-  await prisma.apiToken.deleteMany({ where: { userId: { in: [userId, waitlistedId] } } });
+  await prisma.apiToken.deleteMany({ where: { userId } });
   if (savedWebUrl === undefined) delete process.env.PUBLIC_WEB_URL;
   else process.env.PUBLIC_WEB_URL = savedWebUrl;
 });
@@ -154,20 +130,6 @@ test("a code nobody is waiting on costs no key", { skip: !database }, async () =
   assert.equal((await claim(pairing.userCode)).statusCode, 404);
 
   assert.equal(await cliKeys(userId), before + 1);
-});
-
-test("an account still on the waitlist can connect its machine", { skip: !database }, async () => {
-  const pairing = (await open()).json() as Opened;
-
-  // The account that has just signed in for the first time is the one running
-  // `isy init`. What the waitlist holds back is the upload, not the key.
-  const claimed = await claim(pairing.userCode, WAITING_TOKEN);
-  assert.equal(claimed.statusCode, 201);
-  assert.equal((claimed.json() as { delivered: boolean }).delivered, true);
-
-  const ready = (await poll(pairing.deviceCode)).json() as { githubLogin: string };
-  assert.equal(ready.githubLogin, "pairing-db-test-waitlisted");
-  assert.equal(await cliKeys(waitlistedId), 1);
 });
 
 test("no dashboard address means no page to open", { skip: !database }, async () => {

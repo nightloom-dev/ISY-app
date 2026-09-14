@@ -210,15 +210,3 @@ test("keeps the report readable when the login is unknown", () => {
   };
   assert.equal(formatCheck(report, NOW), "ISY 0.1.0 active · hooks ok · last upload never");
 });
-
-test("says the account is on the waitlist instead of calling itself active", async () => {
-  await configure({ token: "t", githubLogin: "unwinned", waitlisted: true });
-  await hooks({ SessionEnd: HOOK_COMMAND, SessionStart: START_HOOK_COMMAND });
-
-  const report = await collectCheck();
-  assert.equal(report.ok, false);
-  assert.match(
-    formatCheck(report, NOW),
-    /^ISY 0\.1\.0 · unwinned · on the waitlist, uploads start once access opens · hooks ok/,
-  );
-});

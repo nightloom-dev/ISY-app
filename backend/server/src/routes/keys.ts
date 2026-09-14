@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { PLANS } from "../account.js";
-import { authenticateAny, clearSessionCookie, userTier } from "../auth.js";
+import { authenticate, clearSessionCookie, userTier } from "../auth.js";
 import type { AuthContext } from "../auth.js";
 import { prisma } from "../db.js";
 import { createRateLimiter, generateToken, hashToken, tokenPreview } from "../tokens.js";
@@ -14,12 +14,6 @@ import { createRateLimiter, generateToken, hashToken, tokenPreview } from "../to
  *
  * The token itself leaves the server once, in the response that created it.
  * Everything after that is the name, the ends of the string, and the two dates.
- *
- * `authenticateAny`, not `authenticate`: an account still on the waitlist may
- * hold a key already — the CLI flow of `/auth/github` issues one and tells it
- * to finish the setup anyway — so refusing it this screen would hide a grant it
- * has rather than withhold one it does not. What the waitlist holds back is the
- * upload (`routes/sessions.ts`), and that gate is untouched.
  */
 
 /**
@@ -147,7 +141,7 @@ export async function issueCliKey(auth: AuthContext, name: unknown): Promise<Iss
 }
 
 export async function registerKeyRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/api/v1/keys", { onRequest: authenticateAny }, async (request) => {
+  app.get("/api/v1/keys", { onRequest: authenticate }, async (request) => {
     const auth = request.auth!;
     const rows = await prisma.apiToken.findMany({
       where: { userId: auth.userId, revokedAt: null },
@@ -155,14 +149,7 @@ export async function registerKeyRoutes(app: FastifyInstance): Promise<void> {
       select: KEY_FIELDS,
     });
     const max = PLANS[await userTier(auth.userId)].keys;
-    // The screen is reachable while the account waits (see above), so it has to
-    // be able to say so: a key that works and uploads that do not is the one
-    // thing about this page a waitlisted reader would otherwise get wrong.
-    return {
-      keys: rows.map((row) => serializeKey(row, auth.tokenId)),
-      max,
-      waitlisted: !auth.admitted,
-    };
+    return { keys: rows.map((row) => serializeKey(row, auth.tokenId)), max };
   });
 
   /**
@@ -173,7 +160,7 @@ export async function registerKeyRoutes(app: FastifyInstance): Promise<void> {
    */
   app.post<{ Body: { name?: unknown } | undefined }>(
     "/api/v1/keys",
-    { onRequest: authenticateAny },
+    { onRequest: authenticate },
     async (request, reply) => {
       const auth = request.auth!;
       const issued = await issueCliKey(auth, request.body?.name);
@@ -195,7 +182,7 @@ export async function registerKeyRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete<{ Params: { id: string } }>(
     "/api/v1/keys/:id",
-    { onRequest: authenticateAny },
+    { onRequest: authenticate },
     async (request, reply) => {
       const auth = request.auth!;
       // Scoped by owner inside the write rather than read first and checked:

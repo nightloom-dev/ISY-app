@@ -75,7 +75,7 @@ before(async () => {
 
   const user = await prisma.user.upsert({
     where: { githubId: -2 },
-    create: { githubId: -2, githubLogin: "sessions-db-test", admittedAt: new Date() },
+    create: { githubId: -2, githubLogin: "sessions-db-test" },
     update: {},
   });
   userId = user.id;

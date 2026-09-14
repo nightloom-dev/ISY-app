@@ -14,9 +14,6 @@ model User {
   /// What this developer wants to see: categories, thresholds, ignored paths.
   /// Narrows the repository's `.isy.yml`, never widens it.
   settings     Json?
-  /// Null while the account is on the waitlist: `auth.ts:authenticate` answers
-  /// 403 until `npm run waitlist -- admit` sets it.
-  admittedAt   DateTime?
   /// "free" | "solo" | "pro" | "team". A string rather than an enum: plans will
   /// be added faster than a migration per plan is worth. Read as a tier by
   /// `parseTier`, which treats anything it does not know as `free` — the

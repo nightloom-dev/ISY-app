@@ -31,22 +31,19 @@ function request(method: string, url: string, payload?: Record<string, unknown>)
 before(async () => {
   if (!database) return;
 
-  // Admitted on both halves, so nothing below is measuring the waitlist — the
-  // route lets a waiting account through (`routes/keys.ts`), and the last test
-  // here is the one that says so. On a plan that allows more than one key:
-  // every test but the last two is about what the route does, not about what a
-  // plan permits.
+  // On a plan that allows more than one key: every test but the last is about
+  // what the route does, not about what a plan permits.
   const user = await prisma.user.upsert({
     where: { githubId: -4 },
-    create: { githubId: -4, githubLogin: "keys-db-test", admittedAt: new Date(), plan: "team" },
-    update: { admittedAt: new Date(), plan: "team" },
+    create: { githubId: -4, githubLogin: "keys-db-test", plan: "team" },
+    update: { plan: "team" },
   });
   userId = user.id;
 
   const other = await prisma.user.upsert({
     where: { githubId: -5 },
-    create: { githubId: -5, githubLogin: "keys-db-test-other", admittedAt: new Date() },
-    update: { admittedAt: new Date() },
+    create: { githubId: -5, githubLogin: "keys-db-test-other" },
+    update: {},
   });
   otherUserId = other.id;
 
@@ -207,45 +204,5 @@ test("a one-key plan issues one key and then says so", { skip: !database }, asyn
     assert.equal((await request("POST", "/api/v1/keys")).statusCode, 201);
   } finally {
     await prisma.user.update({ where: { id: userId }, data: { plan: "team" } });
-  }
-});
-
-test("an account still on the waitlist keeps its keys", { skip: !database }, async () => {
-  const waiting = await prisma.user.upsert({
-    where: { githubId: -6 },
-    create: { githubId: -6, githubLogin: "keys-db-test-waiting", plan: "team" },
-    update: { admittedAt: null, plan: "team" },
-  });
-  const token = "keys-db-test-waiting-token";
-  await prisma.apiToken.deleteMany({ where: { userId: waiting.id } });
-  await prisma.apiToken.create({
-    data: {
-      userId: waiting.id,
-      kind: "web",
-      preview: tokenPreview(token),
-      tokenHash: hashToken(token),
-    },
-  });
-
-  try {
-    // Signed in, not let in. It can already hold a key — the CLI flow of
-    // `/auth/github` issues one — so the screen that lists and replaces keys is
-    // the same grant by another door, and `isy init` needs it to finish.
-    const listed = await app.inject({
-      method: "GET",
-      url: "/api/v1/keys",
-      headers: { authorization: `Bearer ${token}` },
-    });
-    assert.equal(listed.statusCode, 200);
-    assert.equal((listed.json() as { waitlisted: boolean }).waitlisted, true);
-
-    const created = await app.inject({
-      method: "POST",
-      url: "/api/v1/keys",
-      headers: { authorization: `Bearer ${token}` },
-    });
-    assert.equal(created.statusCode, 201);
-  } finally {
-    await prisma.apiToken.deleteMany({ where: { userId: waiting.id } });
   }
 });

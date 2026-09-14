@@ -343,27 +343,6 @@ On the PaaS side:
 `GITHUB_APP_PRIVATE_KEY` is a multi-line PEM. Most dashboards mangle newlines on paste, so the
 key is stored base64 encoded (`base64 -w0 key.pem`) and decoded on read.
 
-### Waitlist
-
-A new account signs in with GitHub and waits: every authenticated route answers
-`403 {"error":"waitlisted"}` until the account is admitted, and `/api/v1/me` says
-`waitlisted: true`. The landing's "Join waitlist with GitHub" is that sign-in. Accounts that
-existed before the waitlist were admitted by its migration. `ISY_WAITLIST=off` turns the gate off.
-
-The list is managed by a script in the server package:
-
-```bash
-npm run waitlist -w isy-server -- list
-npm run waitlist -w isy-server -- admit alice bob     # or --next 10, or --all
-npm run waitlist -w isy-server -- revoke alice        # back onto the waitlist
-```
-
-`--dry-run` prints what would change. In production the same command runs inside the backend
-container: `docker compose -f /opt/isy/docker-compose.prod.yml exec backend npm run waitlist -w isy-server -- list`.
-
-An admitted account finds out by itself: the dashboard's waitlist screen polls and turns into the
-dashboard, and the next upload from the CLI goes through and says `access is open`.
-
 ## Environment
 
 Variables live in `backend/server/.env`, the full list is in `backend/server/.env.example`.
@@ -381,7 +360,6 @@ Postgres runs in Docker on port 5433 because the system Postgres usually holds 5
 | `ISY_LLM_LOG` | Dump every model call, `0` turns it off |
 | `ISY_CONTEXT` | Look up call sites of the changed code the agent never opened, `0` turns it off |
 | `ISY_SKIP_STAGE0`, `ISY_SKIP_STAGE1` | Development shortcuts past a stage, `1` skips |
-| `ISY_WAITLIST` | `off` lets every signed-in account in; the waitlist is on otherwise |
 | `PUBLIC_BASE_URL`, `PUBLIC_WEB_URL` | Public URLs of the API and the dashboard |
 
 ### Prisma

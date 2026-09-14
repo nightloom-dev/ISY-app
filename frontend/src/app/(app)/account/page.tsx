@@ -2,8 +2,7 @@ import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 
 import { AccountView } from "@/components/account-view"
-import { WaitlistScreen } from "@/components/waitlist-screen"
-import { Unauthorized, Waitlisted, api } from "@/lib/api"
+import { Unauthorized, api } from "@/lib/api"
 import type { AccountData } from "@/lib/isy"
 import { signInHref } from "@/lib/routes"
 
@@ -23,7 +22,6 @@ export default async function AccountPage() {
     account = await api<AccountData>("/api/v1/account")
   } catch (error) {
     if (error instanceof Unauthorized) redirect(signInHref("/account"))
-    if (error instanceof Waitlisted) return <WaitlistScreen />
     throw error
   }
 

@@ -1,12 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import {
-  authenticateAny,
-  clearSessionCookie,
-  readCookie,
-  setSessionCookie,
-  waitlistOn,
-} from "../auth.js";
+import { authenticate, clearSessionCookie, readCookie, setSessionCookie } from "../auth.js";
 import { prisma } from "../db.js";
 import { DEFAULT_RETURN_TO, safeReturnTo } from "../return-to.js";
 import { createExpiringMap, generateToken, hashToken, tokenPreview } from "../tokens.js";
@@ -222,12 +216,7 @@ function escapeHtml(value: string): string {
   );
 }
 
-function successPage(
-  login: string,
-  token: string,
-  keysUrl: string,
-  waitlisted: boolean,
-): string {
+function successPage(login: string, token: string, keysUrl: string): string {
   const command = `npx isy init --token ${token}`;
   return `<!doctype html>
 <html lang="en">
@@ -246,13 +235,7 @@ function successPage(
 <h1>Connected as ${escapeHtml(login)}</h1>
 <p>Run this in your terminal to finish the setup:</p>
 <pre><code>${escapeHtml(command)}</code></pre>
-${
-  waitlisted
-    ? `<p class="warn">Your account is on the waitlist. Finish the setup anyway: sessions start
-uploading the moment access opens.</p>
-`
-    : ""
-}<p class="warn">This token is shown once and grants upload access to your account. Store it in
+<p class="warn">This token is shown once and grants upload access to your account. Store it in
 <code>~/.isy/config.json</code> and nowhere else. Run <code>npx isy logout</code> to revoke it.</p>
 <p>Lost it, or setting up a second machine? Every key this account has is at
 <a href="${escapeHtml(keysUrl)}">${escapeHtml(keysUrl)}</a> — make one there, revoke one there.</p>
@@ -359,20 +342,12 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
 
       const user = await prisma.user.upsert({
         where: { githubId: githubUser.id },
-        // With the waitlist off nobody waits, and nobody should find themselves
-        // waiting the day it is turned back on.
-        create: {
-          githubId: githubUser.id,
-          githubLogin: githubUser.login,
-          ...(waitlistOn() ? {} : { admittedAt: new Date() }),
-        },
+        create: { githubId: githubUser.id, githubLogin: githubUser.login },
         update: { githubLogin: githubUser.login },
       });
 
-      const admitted = user.admittedAt !== null || !waitlistOn();
-
       const token = await issueToken(user.id, web ? "web" : "cli");
-      request.log.info({ userId: user.id, login: user.githubLogin, admitted }, "issued api token");
+      request.log.info({ userId: user.id, login: user.githubLogin }, "issued api token");
 
       if (web) {
         // Same token as the CLI gets, kept in an HttpOnly cookie so the browser
@@ -381,23 +356,20 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         // Spent, and Fastify appends rather than replaces `set-cookie`, so it
         // leaves with the session cookie rather than lingering for ten minutes.
         clearStateCookie(reply);
-        // A waitlisted account goes to the dashboard whatever it was headed
-        // for: that is the one screen that explains where it stands, and most
-        // of the others answer a 403 with an error page.
         return reply
           .header("cache-control", "no-store")
-          .redirect(webBaseUrl() + (admitted ? returnTo : DEFAULT_RETURN_TO), 302);
+          .redirect(webBaseUrl() + returnTo, 302);
       }
 
       return reply
         .type("text/html; charset=utf-8")
         .header("cache-control", "no-store")
-        .send(successPage(user.githubLogin, token, `${webBaseUrl()}${KEYS_PATH}`, !admitted));
+        .send(successPage(user.githubLogin, token, `${webBaseUrl()}${KEYS_PATH}`));
     },
   );
 
   // The dashboard's sign-out: revoke the token the cookie carries, then drop it.
-  app.post("/auth/logout", { onRequest: authenticateAny }, async (request, reply) => {
+  app.post("/auth/logout", { onRequest: authenticate }, async (request, reply) => {
     await prisma.apiToken.update({
       where: { id: request.auth!.tokenId },
       data: { revokedAt: new Date() },

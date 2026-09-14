@@ -3,8 +3,7 @@ import { redirect } from "next/navigation"
 import type { Repo } from "@/components/repo-select"
 import { parseSection } from "@/components/settings-nav"
 import { SettingsView } from "@/components/settings-view"
-import { WaitlistScreen } from "@/components/waitlist-screen"
-import { Unauthorized, Waitlisted, api } from "@/lib/api"
+import { Unauthorized, api } from "@/lib/api"
 import type { RepoConfigResponse, UserSettings } from "@/lib/isy"
 import { signInHref } from "@/lib/routes"
 
@@ -39,7 +38,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     ])
   } catch (error) {
     if (error instanceof Unauthorized) redirect(signInHref(here))
-    if (error instanceof Waitlisted) return <WaitlistScreen />
     throw error
   }
 

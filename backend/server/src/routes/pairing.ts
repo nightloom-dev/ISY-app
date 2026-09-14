@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { authenticateAny } from "../auth.js";
+import { authenticate } from "../auth.js";
 import { createPairingStore, PAIRING_TTL_MS, parseUserCode } from "../pairing.js";
 import { issueCliKey } from "./keys.js";
 import { KEYS_PATH, webBaseUrl } from "./auth.js";
@@ -83,14 +83,10 @@ export async function registerPairingRoutes(app: FastifyInstance): Promise<void>
    * check and one of them wastes a key; single process, one browser tab per
    * pairing, and the wasted key is listed and revocable, so this stays a
    * ponytail: rather than a lock.
-   *
-   * `authenticateAny`, like the rest of the keys screen: the account that has
-   * just signed in for the first time is on the waitlist, and it is exactly the
-   * account running `isy init`.
    */
   app.post<{ Params: { userCode: string }; Body: { name?: unknown } | undefined }>(
     "/api/v1/cli/pairings/:userCode/key",
-    { onRequest: authenticateAny },
+    { onRequest: authenticate },
     async (request, reply) => {
       const auth = request.auth!;
       const code = parseUserCode(request.params.userCode);

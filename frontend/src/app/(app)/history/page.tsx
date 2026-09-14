@@ -2,9 +2,8 @@ import { redirect } from "next/navigation"
 
 import { HistoryView } from "@/components/history-view"
 import { LockedPreview } from "@/components/upsell"
-import { WaitlistScreen } from "@/components/waitlist-screen"
 import type { Filters } from "@/components/history-filters"
-import { PlanRequired, Unauthorized, Waitlisted, api } from "@/lib/api"
+import { PlanRequired, Unauthorized, api } from "@/lib/api"
 import { DEMO_HISTORY } from "@/lib/demo-history"
 import { DEFAULT_HISTORY_WEEKS, HISTORY_WINDOWS } from "@/lib/isy"
 import type {
@@ -88,7 +87,6 @@ export default async function HistoryPage({
     ])
   } catch (error) {
     if (error instanceof Unauthorized) redirect(signInHref(`/history?${here}`))
-    if (error instanceof Waitlisted) return <WaitlistScreen />
     // The three history routes are guarded on the server (`requirePaid`), so
     // there is no version of this page to render from the account's own data.
     // What is behind the card is the demo fixture, not a thinner history.

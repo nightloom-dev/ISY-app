@@ -43,8 +43,8 @@ before(async () => {
   if (!database) return;
   const user = await prisma.user.upsert({
     where: { githubId: -6 },
-    create: { githubId: -6, githubLogin: "billing-db-test", admittedAt: NOW, plan: "free" },
-    update: { admittedAt: NOW, plan: "free" },
+    create: { githubId: -6, githubLogin: "billing-db-test", plan: "free" },
+    update: { plan: "free" },
   });
   userId = user.id;
 
@@ -113,8 +113,8 @@ test("the cycle runs out and says which limit stopped it", { skip: !database }, 
 test("a co-author with room pays for a pull request the other cannot", { skip: !database }, async () => {
   const paid = await prisma.user.upsert({
     where: { githubId: -7 },
-    create: { githubId: -7, githubLogin: "billing-db-test-paid", admittedAt: NOW, plan: "pro" },
-    update: { admittedAt: NOW, plan: "pro" },
+    create: { githubId: -7, githubLogin: "billing-db-test-paid", plan: "pro" },
+    update: { plan: "pro" },
   });
   try {
     // The exhausted account alone is refused; together with a plan that has
@@ -145,8 +145,8 @@ async function accountWith(
 ): Promise<string> {
   const user = await prisma.user.upsert({
     where: { githubId },
-    create: { githubId, githubLogin: login, admittedAt: NOW, plan },
-    update: { admittedAt: NOW, plan },
+    create: { githubId, githubLogin: login, plan },
+    update: { plan },
   });
   await prisma.session.deleteMany({ where: { userId: user.id } });
   await prisma.session.create({
