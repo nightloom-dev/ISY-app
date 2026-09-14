@@ -179,6 +179,17 @@ test("the started body carries the sticky marker and session count", () => {
   assert.match(body, /^### 🔍 ISY — agent session notes\n/);
   assert.match(body, /Analysis in progress — 3 sessions matched\./);
   assert.ok(body.endsWith(MARKER));
+  assert.doesNotMatch(body, /patient/);
+});
+
+test("a run read in parts asks the reader to wait, and says how long", () => {
+  const body = renderStarted(1, { parts: 3, minutes: 5 });
+
+  assert.match(
+    body,
+    /You uploaded a very big session, so ISY reads it in 3 parts\. This may take up to 5 minutes, please be patient\./,
+  );
+  assert.ok(body.endsWith(MARKER));
 });
 
 test("a placed signal links into the diff, an unplaced one into the file at the head", () => {

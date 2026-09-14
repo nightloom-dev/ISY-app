@@ -166,8 +166,8 @@ printed, up to three files are named, and the count of breaks rides along in the
 The last row is the cost and the point: one session was over the floor on breaks alone and
 now goes through triage instead of straight to stage 2, which is what triage is for.
 
-The payload cap is not the reason — `MAX_CANDIDATES_PER_SESSION` is 100, and no real
-session comes near it. The six in "at most 6 candidates per session" above is what the
+The payload cap is not the reason — triage takes every candidate of a session
+(`stage1.ts:buildTriageInput`), so there is no cap to fit under. The six in "at most 6 candidates per session" above is what the
 2026-08-18 corpus happened to contain, not a limit.
 
 ## Corpus run, 2026-08-18

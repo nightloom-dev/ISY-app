@@ -305,6 +305,34 @@ test("sessions with no id of their own do not all upload as one", async () => {
   }
 });
 
+test("a sweep sends small sessions before the big one still growing", async () => {
+  // Listed first, the big one would spend the run's budget and leave the rest
+  // behind at every session start.
+  const big = await writeSession("-a-big", "big", repo);
+  await writeFile(
+    big,
+    `${await readFile(big, "utf8")}\n${JSON.stringify({
+      type: "user",
+      uuid: "u-big-2",
+      parentUuid: "a-big",
+      sessionId: "big",
+      cwd: repo,
+      timestamp: "2026-09-12T11:00:00Z",
+      message: { role: "user", content: "x".repeat(50_000) },
+    })}`,
+  );
+  const small = await writeSession("-z-small", "small", repo);
+
+  try {
+    await runUpload({ silent: true, sweep: true }, elsewhere);
+    const sent = uploads.map((upload) => upload.sessionId);
+    assert.ok(sent.indexOf("small") < sent.indexOf("big"), sent.join(", "));
+  } finally {
+    await rm(big);
+    await rm(small);
+  }
+});
+
 test("a parked alert is taken once and only once", async () => {
   await parkAlert("ISY: session uploaded");
   await parkAlert("ISY: 1 queued session(s) sent");

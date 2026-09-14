@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { awaitPairedKey, openPairing, parsePairing, pollPairing } from "../pairing.js";
 
 let server: Server;
 let baseUrl: string;
+const savedHome = process.env.ISY_HOME;
 
 /** What the stub answers next, per route. Each test sets what it needs. */
 let openStatus = 201;
@@ -19,6 +23,9 @@ function reply(response: ServerResponse, status: number, body: unknown): void {
 }
 
 before(async () => {
+  // The pairing logs its failures, and without a home of its own that log is
+  // the developer's real one.
+  process.env.ISY_HOME = await mkdtemp(join(tmpdir(), "isy-pairing-home-"));
   server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const url = request.url ?? "";
     if (request.method === "POST" && url === "/api/v1/cli/pairings") {
@@ -41,6 +48,8 @@ before(async () => {
 
 after(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  if (savedHome === undefined) delete process.env.ISY_HOME;
+  else process.env.ISY_HOME = savedHome;
 });
 
 beforeEach(() => {

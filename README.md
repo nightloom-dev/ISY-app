@@ -355,7 +355,7 @@ Postgres runs in Docker on port 5433 because the system Postgres usually holds 5
 | `ISY_LLM_URL` | Gateway, OpenAI compatible protocol, required and without a default |
 | `ISY_LLM_KEY` | Gateway key, `DEEPSEEK_API_KEY` still read as a fallback |
 | `ISY_MODEL_TRIAGE`, `ISY_MODEL_DEEP` | Model ids from the catalogue of that gateway, required and without a default |
-| `ISY_DEEP_MAX_CHARS`, `ISY_DEEP_MAX_DIFF_CHARS` | Input ceilings for stage 2 |
+| `ISY_DEEP_MAX_CHARS`, `ISY_DEEP_MAX_PASSES`, `ISY_DEEP_MAX_DIFF_CHARS` | Stage 2 ceilings: transcript characters per request, requests per analysis (a longer session is read in parts), diff characters |
 | `ISY_DATA_DIR` | Local storage for raw material, `S3_*` are empty placeholders for later |
 | `ISY_LLM_LOG` | Dump every model call, `0` turns it off |
 | `ISY_CONTEXT` | Look up call sites of the changed code the agent never opened, `0` turns it off |

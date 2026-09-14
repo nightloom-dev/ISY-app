@@ -134,6 +134,7 @@ test("a co-author with room pays for a pull request the other cannot", { skip: !
  * borrowing them would make either test depend on the order of both.
  */
 const PAID_REPO = "billing-db-test/paid";
+const PARTS_REPO = "billing-db-test/parts";
 const TEAM_REPO_A = "billing-db-test/team-a";
 const TEAM_REPO_B = "billing-db-test/team-b";
 
@@ -204,6 +205,52 @@ test("a credit pays for the run the cycle cannot", { skip: !database }, async ()
     assert.equal(await creditBalance([soloId]), 1);
   } finally {
     await prisma.analysis.deleteMany({ where: { repoFullName: PAID_REPO } });
+    await prisma.creditEntry.deleteMany({ where: { userId: soloId } });
+    await prisma.session.deleteMany({ where: { userId: soloId } });
+    await prisma.user.delete({ where: { id: soloId } });
+  }
+});
+
+test("a long run counts as several analyses, and credits cover what the plan cannot", { skip: !database }, async () => {
+  const soloId = await accountWith(-11, "billing-db-test-parts", "solo", PARTS_REPO);
+  try {
+    await fillPool(PARTS_REPO, PLANS.solo.analyses - 3);
+    await prisma.analysis.create({
+      data: {
+        repoFullName: PARTS_REPO,
+        prNumber: 1,
+        prHeadSha: "sha",
+        sessionIds: [],
+        stage: "pro",
+        outcome: "silent",
+        signals: [],
+        tokensIn: 1000,
+        charged: 2,
+        createdAt: NOW,
+      },
+    });
+
+    const account = await accountFor(soloId);
+    assert.equal(await poolUsage(account, cycleWindow(NOW).start), PLANS.solo.analyses - 1);
+
+    // One analysis left and no credits: the run may count as one, no more.
+    const tight = await checkQuota([soloId], PARTS_REPO, 2, NOW);
+    assert.equal(tight.allowed, true);
+    assert.equal(tight.planLeft, 1);
+    assert.equal(tight.budget, 1);
+    assert.equal(tight.creditPayerId, undefined);
+
+    // Credits stand behind the plan before it runs out.
+    await grantCredits(soloId, 3, "test");
+    const backed = await checkQuota([soloId], PARTS_REPO, 2, NOW);
+    assert.equal(backed.planLeft, 1);
+    assert.equal(backed.budget, 4);
+    assert.equal(backed.creditPayerId, soloId);
+
+    await spendCredit(soloId, "analysis-id", 3);
+    assert.equal(await creditBalance([soloId]), 0);
+  } finally {
+    await prisma.analysis.deleteMany({ where: { repoFullName: PARTS_REPO } });
     await prisma.creditEntry.deleteMany({ where: { userId: soloId } });
     await prisma.session.deleteMany({ where: { userId: soloId } });
     await prisma.user.delete({ where: { id: soloId } });

@@ -322,9 +322,21 @@ function footer(lead?: string): string {
 }
 
 /** Sticky body posted once sessions match, before the cascade runs. */
-export function renderStarted(sessionCount: number): string {
+export function renderStarted(
+  sessionCount: number,
+  long?: { parts: number; minutes: number },
+): string {
   const n = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
-  return [HEADING, `Analysis in progress — ${n} matched.`, footer()].join("\n\n");
+  const lines = [HEADING, `Analysis in progress — ${n} matched.`];
+  // A run read in parts is the one wait long enough to look stuck.
+  if (long) {
+    const [what, it] = sessionCount === 1 ? ["a very big session", "it"] : ["very big sessions", "them"];
+    lines.push(
+      `You uploaded ${what}, so ISY reads ${it} in ${long.parts} parts. ` +
+        `This may take up to ${long.minutes} minutes, please be patient.`,
+    );
+  }
+  return [...lines, footer()].join("\n\n");
 }
 
 /**

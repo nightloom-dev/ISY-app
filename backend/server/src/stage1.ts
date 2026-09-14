@@ -19,17 +19,20 @@ const CATEGORIES: SignalCategory[] = [
 ];
 
 /**
- * Caps on the compressed session view. Thinking blocks dominate the
- * volume, so they get an explicit budget and everything else a plain cap.
+ * Each thinking block is cut to its opening, and nothing else is capped: triage
+ * sees every block, every tool call and every candidate of every session.
  *
- * ponytail: the numbers are guesses. The honest ones come from a corpus of real
- * sessions, once one exists — until then a long session loses its oldest
- * thinking.
+ * It used to see the first 300 calls and the earliest 40k characters of
+ * thinking, so a long session was triaged on its first hours and could be
+ * declined for a middle nobody read. Uncapped it stays small, because tool
+ * results never come here: the longest local session, 38 active hours and 4.4M
+ * characters for stage 2, made 190k characters of triage input.
+ *
+ * ponytail: one request whatever the size. The context holds about 3.6M
+ * characters, some eighteen sessions that long on one pull request; split triage
+ * the way `stage2.ts:splitDeepParts` splits stage 2 if that ever happens.
  */
-export const MAX_THINKING_CHARS = 40_000;
 export const MAX_THINKING_BLOCK_CHARS = 2_000;
-export const MAX_TOOLS_PER_SESSION = 300;
-export const MAX_CANDIDATES_PER_SESSION = 100;
 
 export interface TriageResponse {
   worth_deep_analysis: boolean;
@@ -117,11 +120,8 @@ interface TriageSession {
     weight: number;
     detail: string;
   }[];
-  candidatesOmitted?: number;
   thinking: string[];
-  thinkingOmitted?: number;
   tools: TriageTool[];
-  toolsOmitted?: number;
 }
 
 export interface TriageInput {
@@ -151,25 +151,26 @@ function truncate(text: string, limit: number): string {
  * and `stage1.test.ts` guards it.
  */
 export function buildTriageInput(sessions: readonly Stage0Session[]): TriageInput {
-  let thinkingBudget = MAX_THINKING_CHARS;
-
   return {
-    sessions: sessions.map(({ session, stage0 }) => {
-      const thinking: string[] = [];
-      let thinkingOmitted = 0;
-
-      for (const block of session.blocks) {
-        if (block.type !== "thinking" || !block.text) continue;
-        const text = truncate(block.text, MAX_THINKING_BLOCK_CHARS);
-        if (text.length > thinkingBudget) {
-          thinkingOmitted += 1;
-          continue;
-        }
-        thinkingBudget -= text.length;
-        thinking.push(text);
-      }
-
-      const tools = session.toolUses.slice(0, MAX_TOOLS_PER_SESSION).map((use) => {
+    sessions: sessions.map(({ session, stage0 }) => ({
+      sessionId: session.sessionId,
+      startedAt: stamp(session.meta.startedAt),
+      duration: between(session.meta.startedAt, session.meta.endedAt),
+      assistantRecords: session.meta.assistantRecords,
+      editToolUses: session.meta.editToolUses,
+      thinkingBlocks: session.meta.thinkingBlocks,
+      eligible: stage0.eligible,
+      reason: stage0.reason,
+      candidates: stage0.candidates.map(({ category, filePath, weight, detail }) => ({
+        category,
+        filePath,
+        weight,
+        detail,
+      })),
+      thinking: session.blocks
+        .filter((block) => block.type === "thinking" && block.text)
+        .map((block) => truncate(block.text!, MAX_THINKING_BLOCK_CHARS)),
+      tools: session.toolUses.map((use) => {
         const tool: TriageTool = {
           name: use.name,
           file: toolFile(use.input),
@@ -177,39 +178,9 @@ export function buildTriageInput(sessions: readonly Stage0Session[]): TriageInpu
         };
         if (use.result?.isError) tool.isError = true;
         return tool;
-      });
-
-      const candidates = stage0.candidates
-        .slice(0, MAX_CANDIDATES_PER_SESSION)
-        .map(({ category, filePath, weight, detail }) => ({
-          category,
-          filePath,
-          weight,
-          detail,
-        }));
-
-      return {
-        sessionId: session.sessionId,
-        startedAt: stamp(session.meta.startedAt),
-        duration: between(session.meta.startedAt, session.meta.endedAt),
-        assistantRecords: session.meta.assistantRecords,
-        editToolUses: session.meta.editToolUses,
-        thinkingBlocks: session.meta.thinkingBlocks,
-        eligible: stage0.eligible,
-        reason: stage0.reason,
-        candidates,
-        candidatesOmitted: omitted(stage0.candidates.length, candidates.length),
-        thinking,
-        thinkingOmitted: thinkingOmitted || undefined,
-        tools,
-        toolsOmitted: omitted(session.toolUses.length, tools.length),
-      };
-    }),
+      }),
+    })),
   };
-}
-
-function omitted(total: number, kept: number): number | undefined {
-  return total > kept ? total - kept : undefined;
 }
 
 const ajv = new Ajv({ allErrors: true });

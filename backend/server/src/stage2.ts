@@ -27,15 +27,29 @@ export type Severity = (typeof SEVERITIES)[number];
 const MAX_SIGNALS_FROM_MODEL = 20;
 
 /**
- * Ceiling on the transcripts handed to the deep stage. The context window is 1M
- * tokens, and this budget stays well inside it.
+ * Ceiling on the transcripts in one deep stage request. A session longer than
+ * this is read over several requests (`buildDeepPasses`) rather than cut.
  *
- * ponytail: 2M characters is a guess with a safety margin, not a measurement —
- * the honest number comes from a corpus of real sessions, once one exists.
- * Tunable without a deploy.
+ * The largest request production has run was 950k characters with the diff,
+ * 260k tokens, answered in 37 seconds. The model takes 1M tokens, but a request
+ * twice that size has never been timed against `ISY_LLM_TIMEOUT_MS`, and one
+ * request timing out fails the whole analysis. Trimmed transcripts run 60–180k
+ * characters per active hour, so a single session reaches a second request after
+ * roughly 6 to 16 hours of work. Tunable without a deploy.
  */
 export function deepMaxChars(): number {
-  return Number(process.env.ISY_DEEP_MAX_CHARS ?? 2_000_000);
+  return Number(process.env.ISY_DEEP_MAX_CHARS ?? 1_000_000);
+}
+
+/**
+ * How many deep stage requests one analysis may make. Past that, the sessions
+ * are cut the way a single request used to cut them: candidates, then the tail.
+ * The queue lowers it to what the payer can afford (`account.ts:affordableParts`),
+ * because a run counts one analysis per `account.ts:TOKENS_PER_ANALYSIS` tokens
+ * it read.
+ */
+export function deepMaxPasses(): number {
+  return Math.max(1, Number(process.env.ISY_DEEP_MAX_PASSES ?? 4));
 }
 
 export interface SignalAnchor {
@@ -154,11 +168,18 @@ The transcripts are compacted before they reach you. Each record is one JSON lin
   is what matters; read the manifest edit beside it for what was added.
 - {"isError":true,"output":…} — a call that failed. Never clipped, because this is usually
   where a signal starts.
-- {"gap":N} — N records that did not fit. A session arrives in pieces: the budget buys the
-  records the candidates point at, a few either side of each, and the end of the session.
+- {"gap":N} — N records of the session that are not in this request. A long session is read
+  in parts: when the input carries "part", the records around yours are read by the other
+  requests of the same review. Past what every part can hold, the budget buys the records
+  the candidates point at, a few either side of each, and the end of the session.
   Two records across a gap did not happen one after the other, and nothing about the time
   or the reasoning between them can be read from their being printed next to each other.
 Anything else missing from a record was stripped as noise. Absence is never evidence.
+
+A session carrying "continues": true goes on in a later part. What it has not done by its
+last record here it may still do there, so never report unverified_fix from it: the run
+that covers the change can be the next record, the one you were not given. The diff is the
+final state in every part, and everything judged against it is judged as usual.
 
 "context" is code from the repository that the agent never opened. Each entry is
 {"symbol","path","fragment"}: a declaration this diff changed, a file that uses it, and the
@@ -274,12 +295,16 @@ export interface DeepSession {
   /** When the session began, spelled out: the records carry a clock, not a date. */
   startedAt?: string;
   transcript: string;
-  /** Characters of the records the budget could not hold, wherever they fell. */
+  /** Characters of the records no part could hold, wherever they fell. */
   charsOmitted?: number;
+  /** The session goes on in a later part of the same analysis. */
+  continues?: true;
   candidates: DeepCandidate[];
 }
 
 export interface DeepInput {
+  /** Which request of the analysis this is; absent when one request holds it all. */
+  part?: { index: number; of: number };
   triage: Pick<TriageResponse, "reason" | "likely_categories">;
   diff: DeepDiff;
   sessions: DeepSession[];
@@ -304,7 +329,8 @@ export interface DeepInputSource {
 const ANCHOR_WINDOW = 3;
 
 /**
- * The slice of a session the deep stage reads.
+ * The records of a session the deep stage reads when not all of them fit, as
+ * indices in ascending order.
  *
  * The tail alone used to be the whole rule, and on a real pull request it cut
  * away everything stage 0 had pointed at: three sessions, 4781 records between
@@ -317,20 +343,25 @@ const ANCHOR_WINDOW = 3;
  * it followed. The tail takes what is left, because the work the diff came from
  * is still there. A {"gap":N} line stands where records were dropped: without it
  * the model reads a jump as one thing happening after another.
+ *
+ * `widest` is the most one request can carry. A record wider than that is left
+ * out whatever the budget, and the walk goes on past it: stopping there would
+ * throw away everything behind it that does fit.
  */
 export function selectRecords(
   records: readonly string[],
   anchors: readonly number[],
   limit: number,
-): { transcript: string; charsOmitted?: number } {
-  const total = records.reduce((sum, record) => sum + record.length + 1, 0);
+  widest: number = limit,
+): number[] {
   const keep = new Set<number>();
   let chars = 0;
 
-  /** False once the budget will not hold the record asked for; true if it did. */
+  /** False once the budget will not hold the record asked for; true otherwise. */
   const take = (i: number): boolean => {
     if (i < 0 || i >= records.length || keep.has(i)) return true;
     const cost = records[i]!.length + 1;
+    if (cost > widest) return true;
     if (chars + cost > limit) return false;
     keep.add(i);
     chars += cost;
@@ -341,6 +372,7 @@ export function selectRecords(
     // The window is worth nothing without the record it surrounds, so a budget
     // that cannot hold the anchor itself stops here rather than half-filling.
     if (!take(anchor)) break;
+    if (!keep.has(anchor)) continue;
     for (let step = 1; step <= ANCHOR_WINDOW; step += 1) {
       take(anchor - step);
       take(anchor + step);
@@ -351,19 +383,14 @@ export function selectRecords(
     if (!take(i)) break;
   }
 
-  // One record wider than the entire budget, which is what a transcript the
-  // filter could not parse looks like. Sending nothing reads as a session with
-  // no work in it, so the end of the text goes instead.
-  if (keep.size === 0) {
-    const text = records.join("\n");
-    return text.length <= limit
-      ? { transcript: text }
-      : { transcript: text.slice(text.length - limit), charsOmitted: text.length - limit };
-  }
+  return [...keep].sort((a, b) => a - b);
+}
 
+/** The records one request shows of a session, with a {"gap":N} wherever it skips. */
+function render(records: readonly string[], indices: readonly number[]): string {
   const lines: string[] = [];
   let previous = -1;
-  for (const i of [...keep].sort((a, b) => a - b)) {
+  for (const i of indices) {
     if (i - previous > 1) lines.push(JSON.stringify({ gap: i - previous - 1 }));
     lines.push(records[i]!);
     previous = i;
@@ -375,9 +402,24 @@ export function selectRecords(
   // ponytail: the gap lines themselves are not charged to the budget. A dozen of
   // them is a few hundred characters against tens of thousands; charge them if
   // the windows ever get small enough for that to matter.
-  return chars < total
-    ? { transcript: lines.join("\n"), charsOmitted: total - chars }
-    : { transcript: lines.join("\n") };
+  return lines.join("\n");
+}
+
+/**
+ * Splits `capacity` between sessions by need: one smaller than an even share
+ * takes only its size, and what it leaves goes to the ones that do not fit. An
+ * even split gave a long session a quarter of the budget beside three short ones
+ * that used a fraction of theirs.
+ */
+function shareOut(sizes: readonly number[], capacity: number): number[] {
+  const shares = sizes.map(() => 0);
+  const order = sizes.map((_, index) => index).sort((a, b) => sizes[a]! - sizes[b]!);
+  let left = capacity;
+  order.forEach((index, rank) => {
+    shares[index] = Math.min(sizes[index]!, Math.floor(left / (order.length - rank)));
+    left -= shares[index]!;
+  });
+  return shares;
 }
 
 /**
@@ -757,12 +799,162 @@ export function trimForModel(raw: string): TrimmedTranscript {
   return { transcript: kept.join("\n"), records: kept, startedAt: stamp(base), uuids, byUuid };
 }
 
+/** One request's share of the sessions, laid out before the diff and the triage exist. */
+export type DeepPart = Pick<DeepInput, "part" | "sessions" | "uuids">;
+
 /**
- * The deep stage input: the transcripts stripped to their user and assistant
- * records, the diff, and the stage 0 candidates as hints. The budget is shared
- * evenly, so one huge session cannot push the others out of the request — and it
- * is spent after the trim, on content rather than client state.
+ * The transcripts of a deep stage run, in as many requests as the sessions need:
+ * stripped to their user and assistant records, with the stage 0 candidates as
+ * hints. The budget is spent after the trim, on content rather than client state.
+ *
+ * A session longer than one request is read in consecutive parts rather than
+ * cut. Every part shows the candidates whose records it holds, and `deepRequest`
+ * gives each the same diff and triage; `i` keeps the session's own numbering, so
+ * `resolveAnchors` reads any part's answer as it is and `gate.ts:dedupe` merges a
+ * note two parts both found. Only past `maxPasses` requests do the sessions get
+ * cut, candidates first and then the tail (`selectRecords`), which is all a
+ * single request ever did.
+ *
+ * Nothing here depends on the diff or the triage, so the cascade lays the parts
+ * out before stage 1 and the pull request hears how long the wait will be.
  */
+export function splitDeepParts(
+  sessions: readonly DeepInputSource[],
+  maxChars: number = deepMaxChars(),
+  maxPasses: number = deepMaxPasses(),
+): DeepPart[] {
+  const uuids = new Map<string, (string | undefined)[]>();
+  const trimmed = sessions.map((source) => {
+    const session = trimForModel(source.raw);
+    if (source.sessionId) uuids.set(source.sessionId, session.uuids);
+    return session;
+  });
+
+  // Filling requests in order leaves each one short by less than a record, so the
+  // capacity gives up that much per request and the parts stay within `maxPasses`.
+  const costs = trimmed.map(({ records }) => records.map((record) => record.length + 1));
+  const widest = costs
+    .flat()
+    .reduce((max, cost) => (cost <= maxChars ? Math.max(max, cost) : max), 0);
+  const shares = shareOut(
+    costs.map((row) => row.reduce((sum, cost) => sum + cost, 0)),
+    maxPasses * maxChars - (maxPasses - 1) * widest,
+  );
+
+  const picked = sessions.map((source, s) => {
+    const { records, byUuid } = trimmed[s]!;
+    const candidates = source.candidates.map(({ category, filePath, uuid, weight, detail }) => ({
+      category,
+      filePath,
+      weight,
+      detail,
+      i: uuid ? byUuid.get(uuid) : undefined,
+    }));
+
+    // Heaviest first: a budget too small for every window should spend itself
+    // on the candidates stage 0 was surest about rather than on the earliest.
+    const anchors = candidates
+      .filter((candidate): candidate is typeof candidate & { i: number } =>
+        candidate.i !== undefined,
+      )
+      .sort((a, b) => b.weight - a.weight)
+      .map((candidate) => candidate.i);
+
+    const total = costs[s]!.reduce((sum, cost) => sum + cost, 0);
+    const indices = selectRecords(records, anchors, shares[s]!, maxChars);
+    if (indices.length > 0) {
+      const sent = indices.reduce((sum, i) => sum + costs[s]![i]!, 0);
+      return { records, costs: costs[s]!, indices, candidates, omitted: total - sent };
+    }
+
+    // One record wider than the entire budget, which is what a transcript the
+    // filter could not parse looks like. Sending nothing reads as a session with
+    // no work in it, so the end of the text goes instead.
+    const text = records.join("\n");
+    const cut = Math.min(text.length, shares[s]!, maxChars);
+    return {
+      records: [text.slice(text.length - cut)],
+      costs: [cut],
+      indices: [0],
+      candidates,
+      omitted: text.length - cut,
+    };
+  });
+
+  // Session by session, record by record, a request closing when the next record
+  // will not fit: a part is a stretch of the session, not a sample of it.
+  const passes: { session: number; indices: number[] }[][] = [[]];
+  let room = maxChars;
+  picked.forEach(({ costs: cost, indices }, session) => {
+    for (const i of indices) {
+      if (cost[i]! > room && passes.at(-1)!.length > 0) {
+        passes.push([]);
+        room = maxChars;
+      }
+      const pass = passes.at(-1)!;
+      if (pass.at(-1)?.session !== session) pass.push({ session, indices: [] });
+      pass.at(-1)!.indices.push(i);
+      room -= cost[i]!;
+    }
+  });
+
+  const last = new Map<number, (typeof passes)[number][number]>();
+  for (const piece of passes.flat()) last.set(piece.session, piece);
+
+  return passes.map((pass, index) => ({
+    ...(passes.length > 1 ? { part: { index: index + 1, of: passes.length } } : {}),
+    uuids,
+    sessions: pass.map((piece) => {
+      const { records, indices, candidates, omitted } = picked[piece.session]!;
+      const sent = new Set(indices);
+      const shown = new Set(piece.indices);
+      const final = last.get(piece.session) === piece;
+      return {
+        sessionId: sessions[piece.session]!.sessionId,
+        startedAt: trimmed[piece.session]!.startedAt,
+        transcript: render(records, piece.indices),
+        ...(omitted > 0 ? { charsOmitted: omitted } : {}),
+        ...(final ? {} : { continues: true as const }),
+        // A hint goes with the part that shows its record, and one whose record
+        // went nowhere goes with the end of the session, as when one request was all.
+        candidates: candidates.filter(({ i }) =>
+          i !== undefined && sent.has(i) ? shown.has(i) : final,
+        ),
+      };
+    }),
+  }));
+}
+
+/** A part made into a request: every part is judged against the same diff, triage and context. */
+export function deepRequest(
+  part: DeepPart,
+  diff: DeepDiff,
+  triage: TriageResponse,
+  context: readonly ContextSite[] = [],
+): DeepInput {
+  return {
+    ...part,
+    triage: { reason: triage.reason, likely_categories: triage.likely_categories },
+    diff,
+    context: [...context],
+  };
+}
+
+/** Every request of the deep stage, parts and inputs together. */
+export function buildDeepPasses(
+  sessions: readonly DeepInputSource[],
+  diff: DeepDiff,
+  triage: TriageResponse,
+  maxChars: number = deepMaxChars(),
+  context: readonly ContextSite[] = [],
+  maxPasses: number = deepMaxPasses(),
+): DeepInput[] {
+  return splitDeepParts(sessions, maxChars, maxPasses).map((part) =>
+    deepRequest(part, diff, triage, context),
+  );
+}
+
+/** The deep stage input as a single request, cut to fit it. */
 export function buildDeepInput(
   sessions: readonly DeepInputSource[],
   diff: DeepDiff,
@@ -770,49 +962,7 @@ export function buildDeepInput(
   maxChars: number = deepMaxChars(),
   context: readonly ContextSite[] = [],
 ): DeepInput {
-  const perSession =
-    sessions.length > 0 ? Math.floor(maxChars / sessions.length) : maxChars;
-  const uuids = new Map<string, (string | undefined)[]>();
-
-  return {
-    triage: {
-      reason: triage.reason,
-      likely_categories: triage.likely_categories,
-    },
-    diff,
-    uuids,
-    context: [...context],
-    sessions: sessions.map((source) => {
-      const trimmed = trimForModel(source.raw);
-      if (source.sessionId) uuids.set(source.sessionId, trimmed.uuids);
-
-      const candidates = source.candidates.map(
-        ({ category, filePath, uuid, weight, detail }) => ({
-          category,
-          filePath,
-          weight,
-          detail,
-          i: uuid ? trimmed.byUuid.get(uuid) : undefined,
-        }),
-      );
-
-      // Heaviest first: a budget too small for every window should spend itself
-      // on the candidates stage 0 was surest about rather than on the earliest.
-      const anchors = candidates
-        .filter((candidate): candidate is typeof candidate & { i: number } =>
-          candidate.i !== undefined,
-        )
-        .sort((a, b) => b.weight - a.weight)
-        .map((candidate) => candidate.i);
-
-      return {
-        sessionId: source.sessionId,
-        startedAt: trimmed.startedAt,
-        ...selectRecords(trimmed.records, anchors, perSession),
-        candidates,
-      };
-    }),
-  };
+  return buildDeepPasses(sessions, diff, triage, maxChars, context, 1)[0]!;
 }
 
 /**
@@ -865,6 +1015,7 @@ export async function runStage2(
     system: DEEP_SYSTEM_PROMPT,
     // Field by field, not the whole object: `uuids` is the lookup table and stays here.
     user: JSON.stringify({
+      part: input.part,
       triage: input.triage,
       diff: input.diff,
       sessions: input.sessions,

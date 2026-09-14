@@ -3,7 +3,13 @@ import { test } from "node:test";
 import type { Candidate } from "isy/types";
 import { truncateDiff } from "../github.js";
 import { maskTranscript } from "../mask.js";
-import { buildDeepInput, parseDeepResponse, resolveAnchors, trimForModel } from "../stage2.js";
+import {
+  buildDeepInput,
+  buildDeepPasses,
+  parseDeepResponse,
+  resolveAnchors,
+  trimForModel,
+} from "../stage2.js";
 import type { ModelSignal } from "../stage2.js";
 import type { TriageResponse } from "../stage1.js";
 
@@ -104,6 +110,89 @@ test("a candidate deep in a long session survives the budget, and the gaps are m
   // And the jump between the two pieces is declared rather than hidden.
   assert.match(session.transcript, /\{"gap":\d+\}/);
   assert.ok((session.charsOmitted ?? 0) > 0);
+});
+
+/** Records of about the same size each, the shape a long session takes after the trim. */
+function uniformSession(length: number): string {
+  return Array.from({ length }, (_, n) =>
+    JSON.stringify({ type: "assistant", uuid: `u${n}`, message: { role: "assistant", content: "x" } }),
+  ).join("\n");
+}
+
+/** The record numbers a transcript shows, in order. */
+function recordsShown(transcript: string): number[] {
+  return [...transcript.matchAll(/"i":(\d+)/g)].map((match) => Number(match[1]));
+}
+
+test("a session longer than one request is read in parts, every record exactly once", () => {
+  const flagged: Candidate = { ...candidate(), uuid: "u45", recordIndex: 45 };
+  const passes = buildDeepPasses(
+    [
+      { sessionId: "short", raw: uniformSession(3), candidates: [] },
+      { sessionId: "long", raw: uniformSession(60), candidates: [flagged] },
+    ],
+    DIFF,
+    TRIAGE,
+    900,
+    [],
+    10,
+  );
+
+  assert.ok(passes.length > 1, "one request could not hold it");
+  const seen = new Map<string, number[]>();
+  for (const [index, pass] of passes.entries()) {
+    assert.deepEqual(pass.part, { index: index + 1, of: passes.length });
+    assert.equal(pass.diff, DIFF, "every part judges against the same diff");
+
+    let chars = 0;
+    for (const session of pass.sessions) {
+      const shown = recordsShown(session.transcript);
+      seen.set(session.sessionId!, [...(seen.get(session.sessionId!) ?? []), ...shown]);
+      chars += session.transcript
+        .split("\n")
+        .filter((line) => !line.startsWith('{"gap"'))
+        .reduce((sum, line) => sum + line.length + 1, 0);
+      // Nothing was cut, only moved to another request.
+      assert.equal(session.charsOmitted, undefined);
+      // A hint travels with the part that shows its record.
+      for (const hint of session.candidates) assert.ok(shown.includes(hint.i!));
+    }
+    assert.ok(chars <= 900, `part ${index + 1} carries ${chars} characters`);
+  }
+
+  assert.deepEqual(seen.get("short"), [0, 1, 2]);
+  assert.deepEqual(seen.get("long"), Array.from({ length: 60 }, (_, n) => n));
+  const hints = passes.flatMap((pass) => pass.sessions.flatMap((session) => session.candidates));
+  assert.equal(hints.length, 1, "and is sent once");
+
+  // Only the last piece of a session says nothing follows it: the prompt keeps
+  // unverified_fix off the others, since the test run may be in the next part.
+  const pieces = passes.flatMap((pass) => pass.sessions).filter((s) => s.sessionId === "long");
+  assert.deepEqual(
+    pieces.map((piece) => piece.continues),
+    [...Array<true>(pieces.length - 1).fill(true), undefined],
+  );
+});
+
+test("past the request cap a long session is cut as before: candidates, then the end", () => {
+  const flagged: Candidate = { ...candidate(), uuid: "u10", recordIndex: 10 };
+  const passes = buildDeepPasses(
+    [{ sessionId: "s1", raw: uniformSession(60), candidates: [flagged] }],
+    DIFF,
+    TRIAGE,
+    900,
+    [],
+    2,
+  );
+
+  assert.ok(passes.length <= 2, `${passes.length} requests against a cap of 2`);
+  const shown = passes.flatMap((pass) =>
+    pass.sessions.flatMap((session) => recordsShown(session.transcript)),
+  );
+  assert.ok(shown.includes(10), "the candidate's record is read");
+  assert.ok(shown.includes(59), "and so is the end of the session");
+  assert.ok(shown.length < 60);
+  assert.ok((passes[0]?.sessions[0]?.charsOmitted ?? 0) > 0, "and what was dropped is declared");
 });
 
 test("client state and per-record noise never reach the model", () => {

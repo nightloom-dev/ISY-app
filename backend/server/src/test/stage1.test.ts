@@ -7,7 +7,6 @@ import type { ParsedSession } from "isy/types";
 import type { LlmRequest } from "../llm.js";
 import {
   MAX_THINKING_BLOCK_CHARS,
-  MAX_THINKING_CHARS,
   TRIAGE_SCHEMA,
   buildTriageInput,
   parseTriageResponse,
@@ -73,7 +72,7 @@ test("the triage input keeps the thinking blocks", () => {
   ]);
 });
 
-test("an oversized thinking block is truncated, and the budget drops the rest", () => {
+test("an oversized thinking block is cut to its opening, and no block is dropped for coming late", () => {
   const parsed = session("x".repeat(MAX_THINKING_BLOCK_CHARS * 2));
   const entries = Array.from({ length: 40 }, () => ({
     session: parsed,
@@ -84,13 +83,21 @@ test("an oversized thinking block is truncated, and the budget drops the rest", 
   const first = input.sessions[0]!.thinking[0]!;
   assert.ok(first.length < MAX_THINKING_BLOCK_CHARS + 20);
   assert.ok(first.endsWith("[truncated]"));
+  // A budget used to hand the earliest sessions every block and the last ones none.
+  assert.equal(input.sessions[39]!.thinking.length, 1);
+});
 
-  const total = input.sessions.reduce(
-    (sum, entry) => sum + entry.thinking.reduce((chars, text) => chars + text.length, 0),
-    0,
+test("triage reads every call of a long session, not its first hours", () => {
+  const calls = Array.from({ length: 350 }, (_, n) =>
+    record(n, "assistant", [
+      { type: "tool_use", id: `tool-${n}`, name: "Read", input: { file_path: `src/f${n}.ts` } },
+    ]),
   );
-  assert.ok(total <= MAX_THINKING_CHARS);
-  assert.ok(input.sessions.some((entry) => entry.thinkingOmitted === 1));
+  const long = parseLines(calls);
+  const [entry] = buildTriageInput([{ session: long, stage0: runStage0(long) }]).sessions;
+
+  assert.equal(entry!.tools.length, 350);
+  assert.equal(entry!.tools.at(-1)?.file, "src/f349.ts");
 });
 
 test("parseTriageResponse accepts the documented shape", () => {

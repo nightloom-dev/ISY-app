@@ -251,7 +251,11 @@ async function sweptSessions(state: ClientState, report: UploadReport): Promise<
   // reading out of the journal `isy health` shows.
   if (rootless > 0) logLine(`upload: ${rootless} swept session(s) record no working directory`);
 
-  return targets;
+  // Smallest first. The run budget is checked between sessions, and the session
+  // still open in the CLI that started this sweep is the biggest and always reads
+  // as changed: listed first, it spent the budget on every start and the sessions
+  // behind it never went out.
+  return targets.sort((a, b) => a.file!.sizeBytes - b.file!.sizeBytes);
 }
 
 /** Size and mtime of a transcript, for the "did it change" check on the next run. */

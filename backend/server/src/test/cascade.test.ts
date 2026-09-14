@@ -175,6 +175,53 @@ test("an approving triage runs stage 2 and the gate decides on the signal", asyn
   assert.equal(result.costUsd, 0.0002);
 });
 
+test("a session too long for one request is read in parts, announced before any call", async () => {
+  const saved = process.env.ISY_DEEP_MAX_CHARS;
+  process.env.ISY_DEEP_MAX_CHARS = "1500";
+  try {
+    const calls = { count: 0 };
+    const sessions = [await sessionRow("s3-parts", transcriptWithCandidate())];
+    // Triage first, then every part of stage 2 finds the same note.
+    const parts: LlmProvider = {
+      async complete(): Promise<LlmResponse> {
+        calls.count += 1;
+        const json = calls.count === 1 ? APPROVING_TRIAGE : { signals: [signal()] };
+        return { json, tokensIn: 1200, tokensOut: 40, costUsd: 0.0001 };
+      },
+    };
+    const noted: { parts: number; calls: number }[] = [];
+
+    const result = await runCascade(sessions, parts, log, diffFetcher({ count: 0 }), undefined, undefined, {
+      onParts: async (count) => {
+        noted.push({ parts: count, calls: calls.count });
+      },
+    });
+
+    assert.ok(calls.count > 2, `stage 2 made ${calls.count - 1} request(s)`);
+    assert.equal(result.stage, "pro");
+    // Every part is paid for, and the note they share is kept once.
+    assert.equal(result.tokensIn, 1200 * calls.count);
+    assert.equal(result.signalsAll.length, 1);
+    assert.deepEqual(noted, [{ parts: calls.count - 1, calls: 0 }]);
+
+    // A payer with room for one analysis gets one request, cut to fit, and no wait to announce.
+    calls.count = 0;
+    noted.length = 0;
+    const single = await runCascade(sessions, parts, log, diffFetcher({ count: 0 }), undefined, undefined, {
+      maxPasses: 1,
+      onParts: async (count) => {
+        noted.push({ parts: count, calls: calls.count });
+      },
+    });
+    assert.equal(calls.count, 2);
+    assert.equal(single.stage, "pro");
+    assert.deepEqual(noted, []);
+  } finally {
+    if (saved === undefined) delete process.env.ISY_DEEP_MAX_CHARS;
+    else process.env.ISY_DEEP_MAX_CHARS = saved;
+  }
+});
+
 test("stage 2 finding nothing keeps the pull request silent", async () => {
   const calls = { count: 0 };
   const sessions = [await sessionRow("s3b", transcriptWithCandidate())];

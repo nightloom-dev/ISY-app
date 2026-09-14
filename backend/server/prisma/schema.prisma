@@ -163,6 +163,9 @@ model Analysis {
   costUsd      Decimal?
   tokensIn     Int?
   tokensOut    Int?
+  /// How many analyses this run counts as against the plan: one per
+  /// `account.ts:TOKENS_PER_ANALYSIS` input tokens it sent, so a long session costs more.
+  charged      Int      @default(1)
   durationMs   Int?
   error        String?
   createdAt    DateTime @default(now())

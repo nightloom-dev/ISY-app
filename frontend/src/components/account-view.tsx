@@ -297,8 +297,8 @@ function Meter({
           ? "No runs left this cycle"
           : `${count(left)} left this cycle`}
         {". "}
-        An analysis is one run that reached a model; a push ISY had nothing new
-        to read costs nothing.
+        An analysis is one run that reached a model, and a very long session
+        counts as several; a push ISY had nothing new to read costs nothing.
       </p>
     </div>
   )

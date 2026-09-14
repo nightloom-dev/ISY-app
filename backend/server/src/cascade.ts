@@ -14,7 +14,7 @@ import { readTranscript } from "./storage.js";
 import { buildTriageInput, runStage1 } from "./stage1.js";
 import type { Stage0Session, TriageResponse } from "./stage1.js";
 import type { ContextSite } from "./context.js";
-import { buildDeepInput, runStage2 } from "./stage2.js";
+import { deepRequest, runStage2, splitDeepParts } from "./stage2.js";
 import type { DeepDiff, Signal } from "./stage2.js";
 
 export type CascadeStage = "heuristics" | "flash" | "pro";
@@ -233,6 +233,12 @@ export async function runCascade(
     diff: string,
     sessions: readonly ParsedSession[],
   ) => Promise<ContextSite[]> = async () => [],
+  options: {
+    /** Stage 2 requests the payer can afford; `stage2.ts:deepMaxPasses` when absent. */
+    maxPasses?: number;
+    /** Told, before any model call, that stage 2 would read the sessions in more than one part. */
+    onParts?: (parts: number) => Promise<void>;
+  } = {},
 ): Promise<CascadeResult> {
   const startedAt = Date.now();
   const silent = (stage: CascadeStage, rest: Partial<CascadeResult> = {}): CascadeResult => ({
@@ -284,6 +290,20 @@ export async function runCascade(
   }
   // Nothing to analyse is nothing to analyse, switch or no switch.
   if (parsed.length === 0) return silent("heuristics", { sessionIds: ids, digests });
+
+  // Laid out before triage, although only stage 2 reads them: a run that takes
+  // several requests is a long wait, and the pull request should hear so while
+  // the first call is still out rather than after the last one is back.
+  const parts = splitDeepParts(
+    parsed.map(({ session, stage0, raw }) => ({
+      sessionId: session.sessionId,
+      raw,
+      candidates: stage0.candidates,
+    })),
+    undefined,
+    options.maxPasses,
+  );
+  if (parts.length > 1) await options.onParts?.(parts.length);
 
   const weight = parsed.reduce(
     (total, { stage0 }) =>
@@ -355,29 +375,28 @@ export async function runCascade(
       log.info({ err: cause }, "call site context unavailable, analysing without it");
     }
 
-    const deepInput = buildDeepInput(
-      parsed.map(({ session, stage0, raw }) => ({
-        sessionId: session.sessionId,
-        raw,
-        candidates: stage0.candidates,
-      })),
-      diff,
-      triage.triage,
-      undefined,
-      context,
+    // All parts at once: the comment waits for the slowest request rather than
+    // for all of them in a row.
+    deep = await Promise.all(
+      parts.map((part) => runStage2(deepRequest(part, diff, triage.triage, context), provider)),
     );
-    deep = await runStage2(deepInput, provider);
   } catch (cause) {
     throw new CascadeError("pro", cause);
   }
 
-  // Both stages are billed to this analysis, so the costs add up rather than replace.
-  const total = {
-    ...usage,
-    tokensIn: usage.tokensIn + deep.usage.tokensIn,
-    tokensOut: usage.tokensOut + deep.usage.tokensOut,
-    costUsd: usage.costUsd + deep.usage.costUsd,
-  };
+  // Both stages, and every part of the second, land on this one row, so the
+  // costs add up rather than replace.
+  const total = deep.reduce(
+    (sum, { usage: part }) => ({
+      ...sum,
+      tokensIn: sum.tokensIn + part.tokensIn,
+      tokensOut: sum.tokensOut + part.tokensOut,
+      costUsd: sum.costUsd + part.costUsd,
+    }),
+    usage,
+  );
+  // A note two parts both found is merged by the gate, like one two sessions share.
+  const signals = deep.flatMap((part) => part.signals);
 
   // Stage 2 names its own categories and files, so the repository's settings
   // are applied to what it returned as well, not only to what it was given.
@@ -388,7 +407,7 @@ export async function runCascade(
   // absolute is one it invented: `ignore_paths` will not match it and
   // `report.ts:fileLink` prints it rather than linking a file GitHub has not
   // got. Keeping them relative is rule 8 of the prompt; this is the floor.
-  const grounded = maskSignals(deep.signals).filter((signal) => !selfReported(signal, parsed));
+  const grounded = maskSignals(signals).filter((signal) => !selfReported(signal, parsed));
   const allowed = attachEvidence(grounded, parsed).filter((signal) =>
     signalAllowed(signal, config),
   );
@@ -397,8 +416,9 @@ export async function runCascade(
     {
       ...total,
       triage: undefined,
-      returned: deep.signals.length,
-      selfReported: deep.signals.length - grounded.length,
+      parts: deep.length,
+      returned: signals.length,
+      selfReported: signals.length - grounded.length,
       allowed: allowed.length,
       kept: gate.kept.length,
       display: gate.display.length,

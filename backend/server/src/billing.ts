@@ -28,9 +28,16 @@ export interface QuotaVerdict {
   /** The most generous plan among the accounts that could pay for this run. */
   tier: Tier;
   /**
-   * Set when the plan itself had nothing left and a credit is what let the run
-   * through. The queue debits it once the run has actually called the model —
-   * see `spendCredit`.
+   * The most analyses this run may count as: what the plan has left plus the
+   * credits behind it, 0 when the run is refused. A session that would need
+   * more parts is read in fewer rather than taking the account below zero.
+   */
+  budget: number;
+  /** How much of `budget` the plan covers. Credits pay only for what lies past it. */
+  planLeft: number;
+  /**
+   * Who pays in credits for whatever the plan does not cover. The queue debits
+   * it once the run has actually called the model — see `spendCredit`.
    */
   creditPayerId?: string;
 }
@@ -136,9 +143,12 @@ export async function accountFor(userId: string): Promise<BillingAccount> {
 export async function poolUsage(account: BillingAccount, since: Date): Promise<number> {
   const repos = await reposOf(account.memberIds);
   if (repos.length === 0) return 0;
-  return prisma.analysis.count({
+  // Summed, not counted: a long run is several analyses on one row.
+  const { _sum } = await prisma.analysis.aggregate({
     where: { repoFullName: { in: repos }, createdAt: { gte: since }, ...PAID },
+    _sum: { charged: true },
   });
+  return _sum.charged ?? 0;
 }
 
 /**
@@ -168,19 +178,20 @@ async function creditHolders(
 }
 
 /**
- * One credit, spent on one run. Written after the cascade rather than at the
- * gate: only then is it known that the model was actually called, and a
+ * Credits spent on one run: one for each analysis it counted as past what the
+ * plan had left. Written after the cascade rather than at the gate: only then
+ * is it known that the model was actually called and how much it read, and a
  * reservation that had to be refunded for every free exit would be the same
  * ledger twice.
  *
  * ponytail: no lock. Two runs of one account starting at the same moment can
- * both see the last credit and both spend it, leaving the balance at -1; the
- * next grant absorbs it. A `SELECT … FOR UPDATE` on the holder is the fix when
- * accounts run several analyses in parallel.
+ * both see the last credits and both spend them, leaving the balance below
+ * zero; the next grant absorbs it. A `SELECT … FOR UPDATE` on the holder is the
+ * fix when accounts run several analyses in parallel.
  */
-export async function spendCredit(userId: string, analysisId: string): Promise<void> {
+export async function spendCredit(userId: string, analysisId: string, count = 1): Promise<void> {
   await prisma.creditEntry.create({
-    data: { userId, delta: -1, reason: "spend", analysisId },
+    data: { userId, delta: -count, reason: "spend", analysisId },
   });
 }
 
@@ -229,18 +240,36 @@ export async function checkQuota(
   const onPr = await prisma.analysis.count({
     where: { repoFullName, prNumber, createdAt: { gte: cycle.start }, ...PAID },
   });
-  if (onPr >= PLANS[tier].runsPerPr) return { allowed: false, block: "pull_request", tier };
-
-  for (const account of accounts) {
-    const used = await poolUsage(account, cycle.start);
-    if (used < account.analyses) return { allowed: true, tier: account.tier };
+  if (onPr >= PLANS[tier].runsPerPr) {
+    return { allowed: false, block: "pull_request", tier, budget: 0, planLeft: 0 };
   }
 
+  let plan: { tier: Tier; left: number } | undefined;
+  for (const account of accounts) {
+    const left = account.analyses - (await poolUsage(account, cycle.start));
+    if (left > 0) {
+      plan = { tier: account.tier, left };
+      break;
+    }
+  }
+  const planLeft = plan?.left ?? 0;
+
+  // Asked even while the plan has room: a long run can count as more analyses
+  // than the plan has left, and credits are what covers the rest.
   for (const account of accounts) {
     if (!PLANS[account.tier].credits) continue;
     const [holder] = await creditHolders(account.memberIds);
-    if (holder) return { allowed: true, tier: account.tier, creditPayerId: holder.userId };
+    if (holder) {
+      return {
+        allowed: true,
+        tier: plan?.tier ?? account.tier,
+        budget: planLeft + holder.balance,
+        planLeft,
+        creditPayerId: holder.userId,
+      };
+    }
   }
 
-  return { allowed: false, block: "cycle", tier };
+  if (plan) return { allowed: true, tier: plan.tier, budget: planLeft, planLeft };
+  return { allowed: false, block: "cycle", tier, budget: 0, planLeft: 0 };
 }

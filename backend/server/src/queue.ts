@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { FastifyBaseLogger } from "fastify";
 import type { Octokit } from "@octokit/rest";
+import { affordableParts, analysesFor } from "./account.js";
 import { CascadeError, prCandidateDigest, runCascade, sessionDigests } from "./cascade.js";
 import type { CascadeResult, SessionDigest } from "./cascade.js";
 import { collectContext } from "./context.js";
@@ -8,6 +9,7 @@ import { prisma } from "./db.js";
 import type { Prisma, Session } from "./generated/prisma/client.js";
 import type { Candidate } from "isy/types";
 import {
+  deepMaxDiffChars,
   fetchRepoConfig,
   installationOctokit,
   isDiffUnavailable,
@@ -16,12 +18,13 @@ import {
   prDiff,
 } from "./github.js";
 import { checkQuota, spendCredit } from "./billing.js";
-import { gatewayProvider, isPermanentLlmFailure, loggingProvider } from "./llm.js";
+import { gatewayProvider, isPermanentLlmFailure, llmTimeoutMs, loggingProvider } from "./llm.js";
 import { matchSessions } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderFailed, renderNoSignals, renderReport, renderStarted } from "./report.js";
 import { candidateAllowed, combineUserSettings, narrow, parseUserSettings } from "./repo-config.js";
 import type { UserSettings } from "./repo-config.js";
+import { deepMaxChars, deepMaxPasses } from "./stage2.js";
 import type { Signal } from "./stage2.js";
 import { randomId } from "./tokens.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
@@ -281,6 +284,9 @@ async function recordAnalysis(
       tokensOut: result.tokensOut,
       costUsd: result.costUsd,
       durationMs: result.durationMs,
+      // By how much the run read, not by run (`account.ts:analysesFor`). Only
+      // rows that called the model are ever summed.
+      charged: analysesFor(result.tokensIn ?? 0),
       error,
     },
     select: { id: true },
@@ -714,8 +720,46 @@ async function analyzePr(
       attempt: attempts,
       log,
     });
-    const result = await runCascade(sessions, provider, log, fetchDiff, config, (diff, parsed) =>
-      collectContext(octokit, payload.repoFullName, diff, parsed, log),
+    const result = await runCascade(
+      sessions,
+      provider,
+      log,
+      fetchDiff,
+      config,
+      (diff, parsed) => collectContext(octokit, payload.repoFullName, diff, parsed, log),
+      {
+        // Never more parts than the payer can pay for, each taken at its ceiling:
+        // a full request of transcripts and the diff at its cap, at 3.65
+        // characters a token (the largest production request, 950k characters
+        // in 260k tokens). Past that the sessions are cut as one request cuts them.
+        //
+        // ponytail: one request always runs, and at its ceiling it counts as
+        // three analyses, so a payer with one left can end up two past it. The
+        // plan's margin absorbs that and a credit balance carries it as debt;
+        // cut the request down to the budget if it turns out to matter.
+        maxPasses: affordableParts(
+          quota.budget,
+          (deepMaxChars() + deepMaxDiffChars()) / 3.65,
+          deepMaxPasses(),
+        ),
+        onParts: async (parts) => {
+          // Triage and the slowest part, each up to the call timeout, and a
+          // minute for the diff and the comment around them.
+          const minutes = Math.ceil((2 * llmTimeoutMs()) / 60_000) + 1;
+          try {
+            await upsertSticky(
+              octokit,
+              payload.repoFullName,
+              payload.prNumber,
+              stickyId,
+              renderStarted(sessions.length, { parts, minutes }),
+              true,
+            );
+          } catch (err) {
+            log.warn({ err, ...context }, "failed to note the long read on the in-progress comment");
+          }
+        },
+      },
     );
     await storeDigests(result.digests);
 
@@ -730,12 +774,14 @@ async function analyzePr(
       sessions.length,
     );
 
-    // The plan had nothing left and a credit is what let this run through. It
-    // is spent here, not at the gate: only now is it known that the model was
-    // actually called (`billing.ts:spendCredit`).
-    if (quota.creditPayerId && (result.tokensIn ?? 0) > 0) {
-      await spendCredit(quota.creditPayerId, analysisId);
-      log.info({ ...context, payer: quota.creditPayerId, analysisId }, "spent one credit on this run");
+    // Credits pay for what the plan had no room for: the whole run once the
+    // cycle is spent, or the analyses a long run counted past its last one.
+    // Spent here, not at the gate: only now is it known that the model was
+    // actually called, and how much it read (`billing.ts:spendCredit`).
+    const owed = analysesFor(result.tokensIn) - quota.planLeft;
+    if (quota.creditPayerId && result.tokensIn > 0 && owed > 0) {
+      await spendCredit(quota.creditPayerId, analysisId, owed);
+      log.info({ ...context, payer: quota.creditPayerId, analysisId, credits: owed }, "spent credits on this run");
     }
   } catch (cause) {
     // Only the last attempt is worth a row: earlier ones are still going to run.

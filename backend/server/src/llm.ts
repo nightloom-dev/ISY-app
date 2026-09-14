@@ -225,6 +225,11 @@ export function gatewayKey(): string | undefined {
  * Named for the gateway, not for whoever is behind it today: the model is an
  * `ISY_MODEL_*` id and the vendor changes without this file changing with it.
  */
+/** How long one model call may run before it is abandoned and the job retried. */
+export function llmTimeoutMs(): number {
+  return Number(process.env.ISY_LLM_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS);
+}
+
 export function gatewayProvider(): LlmProvider {
   return {
     async complete(req: LlmRequest): Promise<LlmResponse> {
@@ -233,7 +238,7 @@ export function gatewayProvider(): LlmProvider {
 
       const url = process.env.ISY_LLM_URL;
       if (!url) throw new Error("ISY_LLM_URL is not set");
-      const timeout = Number(process.env.ISY_LLM_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS);
+      const timeout = llmTimeoutMs();
 
       const send = async (format: ResponseFormat): Promise<Response> =>
         fetch(url, {

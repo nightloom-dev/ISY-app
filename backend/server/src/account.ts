@@ -232,6 +232,38 @@ export const PLANS: Record<Tier, Plan> = {
 };
 
 /**
+ * Input tokens one analysis pays for. A run counts as one analysis per this many
+ * tokens it sent to the models, triage and every part of stage 2 together, so a
+ * long session takes more of the plan the more of it there is to read.
+ *
+ * 150k is the run the plans were sized on: USD 0.186, the 90th percentile, is
+ * about 150k input tokens at the deep model's $1.25 a million, so every run up
+ * to that one still counts as one. Past it, an analysis carries at most 150k
+ * tokens in plus what the model wrote back — about USD 0.27 with a long answer,
+ * against the USD 0.36 the cheapest plan (Team, yearly) brings in per analysis.
+ * `account.test.ts` holds that line.
+ *
+ * ponytail: tokens rather than dollars, so a model missing from
+ * `llm.ts:PRICE_PER_MTOK` still bills. A deep model priced far from $1.25 a
+ * million needs this retuned, and the test fails until it is.
+ */
+export const TOKENS_PER_ANALYSIS = 150_000;
+
+/** How many analyses a run that sent `tokensIn` tokens counts as. */
+export function analysesFor(tokensIn: number): number {
+  return Math.max(1, Math.ceil(tokensIn / TOKENS_PER_ANALYSIS));
+}
+
+/**
+ * Most parts a payer with `budget` analyses left can be read in, each taken at
+ * `partTokens`, its ceiling. Never fewer than one: the gate already let the run
+ * through, and one request is what a run always got.
+ */
+export function affordableParts(budget: number, partTokens: number, maxParts: number): number {
+  return Math.max(1, Math.min(maxParts, Math.floor(budget / analysesFor(partTokens))));
+}
+
+/**
  * How far back hot spots and history may look on this plan. The lock in the
  * period switcher (`hot-spots.tsx`) is a drawing: `?window=1m` by hand walks
  * straight past it, so the plan has to mean something here, where the rows are

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { costUsd } from "../llm.js";
 import {
   PLANS,
+  TOKENS_PER_ANALYSIS,
+  affordableParts,
+  analysesFor,
   avatarUrl,
   countFindings,
   cycleWindow,
@@ -212,6 +216,27 @@ test("every paid plan can pay for what it allows", () => {
     // One pull request may never spend a whole cycle on its own.
     assert.ok(plan.runsPerPr <= plan.analyses, `${tier}: one PR can exhaust the cycle`);
   }
+});
+
+test("a run counts one analysis per 150k tokens, and no analysis costs more than it brings in", () => {
+  assert.equal(analysesFor(0), 1);
+  assert.equal(analysesFor(TOKENS_PER_ANALYSIS), 1);
+  assert.equal(analysesFor(TOKENS_PER_ANALYSIS + 1), 2);
+
+  // The worst analysis — every input token it pays for and a long answer — on
+  // the yearly price, which brings in least per analysis.
+  const worst = costUsd("meta/muse-spark-1.3", TOKENS_PER_ANALYSIS, 20_000);
+  const price = { solo: 12, pro: 24, team: 18 };
+  for (const [tier, monthly] of Object.entries(price)) {
+    const plan = PLANS[tier as keyof typeof price];
+    const perAnalysis = (((monthly * 11) / 12) * 0.98) / plan.analyses;
+    assert.ok(worst <= perAnalysis, `${tier}: an analysis can cost more than it brings in`);
+  }
+
+  // A full part, 384k tokens, is three analyses: eleven buy three parts, two buy one request.
+  assert.equal(affordableParts(27, 384_000, 4), 4);
+  assert.equal(affordableParts(11, 384_000, 4), 3);
+  assert.equal(affordableParts(2, 384_000, 4), 1);
 });
 
 test("the avatar is addressed by id, so a rename does not break it", () => {

@@ -11,6 +11,11 @@ const DEFAULT_MAX_DIFF_CHARS = 400_000;
 /** GitHub refuses the diff of an oversized or unborn pull request with these. */
 const DIFF_UNAVAILABLE_STATUS = new Set([404, 406, 422]);
 
+/** Characters of the pull request diff stage 2 is given at most. */
+export function deepMaxDiffChars(): number {
+  return Number(process.env.ISY_DEEP_MAX_DIFF_CHARS ?? DEFAULT_MAX_DIFF_CHARS);
+}
+
 let app: App<{ Octokit: typeof Octokit }> | undefined;
 
 /**
@@ -139,7 +144,7 @@ export async function prDiff(
 
   // With the diff media type the body is the raw patch, which the types do not model.
   const text = response.data as unknown as string;
-  const limit = Number(process.env.ISY_DEEP_MAX_DIFF_CHARS ?? DEFAULT_MAX_DIFF_CHARS);
+  const limit = deepMaxDiffChars();
   // Before the budget, not after: one `npm install` or one screenshot can spend
   // all of it and truncate away the code the review is actually about.
   return truncateDiff(prepareDiff(typeof text === "string" ? text : ""), limit);
