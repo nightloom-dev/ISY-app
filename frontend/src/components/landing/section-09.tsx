@@ -6,7 +6,7 @@ import { CopyCommand } from "./copy-command"
 /** The App's public page; the slug follows the App's name, so a rename moves it. */
 const INSTALL_URL = "https://github.com/apps/iseeyaai"
 
-/** Not `npx`: the CLI is not published yet — same reason as in 08. */
+/** Not `npx`: the CLI is not published yet. */
 const COMMAND = "isy init"
 
 /** `commands/init.ts`, compressed to what the reader has to believe. */

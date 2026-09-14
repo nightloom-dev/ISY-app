@@ -202,7 +202,8 @@ async function installationFor(repoFullName: string): Promise<number | undefined
 
 /**
  * Everything the dashboard reads. Scoped by `userRepos`: a repository this user
- * never uploaded a session for is not theirs to look at.
+ * did not upload for, or does not work on by GitHub's account, is not theirs to
+ * look at.
  */
 export async function registerDashboardRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Querystring: { view?: string; repo?: string } }>(
@@ -261,7 +262,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     async (request, reply) => {
       const { repo, branch, pr } = request.query;
       const repos = await userRepos(request.auth!.userId);
-      if (!repos.includes(repo)) return reply.code(404).send({ error: `no sessions for ${repo}` });
+      if (!repos.includes(repo)) return reply.code(404).send({ error: `no analysis for ${repo}` });
 
       // An explicit pull request wins over the branch: `--pr` is how the caller
       // says the checkout has moved on and the branch no longer identifies it.
@@ -314,7 +315,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     async (request, reply) => {
       const { repo } = request.query;
       const repos = await userRepos(request.auth!.userId);
-      if (!repos.includes(repo)) return reply.code(404).send({ error: `no sessions for ${repo}` });
+      if (!repos.includes(repo)) return reply.code(404).send({ error: `no analysis for ${repo}` });
 
       const [installationId, row] = await Promise.all([
         installationFor(repo),
@@ -431,7 +432,9 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         request.query;
       const userId = request.auth!.userId;
       const repos = await userRepos(userId);
-      if (repos.length === 0) return { mode, rows: [], total: 0 };
+      // Sessions are the account's own and need no repository in scope: one
+      // whose pull request is not analysed yet is what that log is for.
+      if (repos.length === 0 && mode === "prs") return { mode, rows: [], total: 0 };
 
       const limit = request.query.limit ?? HISTORY_PAGE;
       const offset = request.query.offset ?? 0;
@@ -495,7 +498,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     async (request, reply) => {
       const { repo, pr } = request.query;
       const repos = await userRepos(request.auth!.userId);
-      if (!repos.includes(repo)) return reply.code(404).send({ error: `no sessions for ${repo}` });
+      if (!repos.includes(repo)) return reply.code(404).send({ error: `no analysis for ${repo}` });
 
       const rows = await prisma.analysis.findMany({
         where: { repoFullName: repo, prNumber: pr },

@@ -12,6 +12,7 @@ import {
   deepMaxDiffChars,
   fetchRepoConfig,
   installationOctokit,
+  isCollaborator,
   isDiffUnavailable,
   prChangedFiles,
   prCommitShas,
@@ -19,7 +20,7 @@ import {
 } from "./github.js";
 import { checkQuota, spendCredit } from "./billing.js";
 import { gatewayProvider, isPermanentLlmFailure, llmTimeoutMs, loggingProvider } from "./llm.js";
-import { matchSessions } from "./matching.js";
+import { matchSessions, withRepoAccess } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderFailed, renderNoSignals, renderReport, renderStarted } from "./report.js";
 import { candidateAllowed, combineUserSettings, narrow, parseUserSettings } from "./repo-config.js";
@@ -208,21 +209,45 @@ export async function enqueueAnalyzePr(payload: AnalyzePrPayload): Promise<strin
  * settles without reading a transcript.
  */
 export async function enqueueForSession(session: {
+  userId: string;
   repoFullName: string;
   branch: string;
 }): Promise<string[]> {
   const rows = await prisma.prState.findMany({
     where: { repoFullName: session.repoFullName, branch: session.branch, state: "open" },
   });
+  // Null on a row a close event created on its own: there is no payload to
+  // replay, and a closed pull request is not waiting for one.
+  const payloads = rows.flatMap((row) => {
+    const payload = row.analyzePayload as AnalyzePrPayload | null;
+    return payload ? [payload] : [];
+  });
+  if (payloads.length === 0 || !(await mayQueue(session.userId, payloads[0]))) return [];
 
   const jobIds: string[] = [];
-  for (const row of rows) {
-    // Null on a row a close event created on its own: there is no payload to
-    // replay, and a closed pull request is not waiting for one.
-    const payload = row.analyzePayload as AnalyzePrPayload | null;
-    if (payload) jobIds.push(await enqueueAnalyzePr(payload));
-  }
+  for (const payload of payloads) jobIds.push(await enqueueAnalyzePr(payload));
   return jobIds;
+}
+
+/**
+ * Whether an upload may queue runs on this repository's pull requests. The run
+ * would drop a stranger's session anyway (`matching.ts:withRepoAccess`), but
+ * queueing it first would let anyone who knows a repository's name spend its
+ * installation's GitHub budget one upload at a time. Only a clear "no" stops it:
+ * GitHub not answering queues as before, and the run asks again.
+ */
+async function mayQueue(userId: string, payload: AnalyzePrPayload): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { githubLogin: true },
+  });
+  if (!user) return false;
+  try {
+    const octokit = await installationOctokit(payload.installationId);
+    return await isCollaborator(octokit, payload.repoFullName, user.githubLogin);
+  } catch {
+    return true;
+  }
 }
 
 /** Takes one due job, skipping rows another worker is already holding. */
@@ -330,7 +355,6 @@ async function settle(
 
   const summary = {
     sessionCount: result.sessionIds.length,
-    stage: result.stage,
     analysisId,
   };
 
@@ -552,12 +576,16 @@ async function analyzePr(
   const octokit = await installationOctokit(payload.installationId);
   const commitShas = await prCommitShas(octokit, payload.repoFullName, payload.prNumber);
 
-  const { sessions, matchedBy } = await matchSessions({
+  const match = await matchSessions({
     repoFullName: payload.repoFullName,
     branch: payload.branch,
     prCreatedAt: new Date(payload.prCreatedAt),
     commitShas,
   });
+  // Before anything reads them: every row below records these ids, and a
+  // recorded id puts the repository's runs on its author's meter (`auth.ts:reposOf`).
+  const sessions = await withRepoAccess(octokit, payload.repoFullName, match.sessions);
+  const matchedBy = match.matchedBy;
 
   const context = {
     repo: payload.repoFullName,
@@ -566,6 +594,13 @@ async function analyzePr(
     sessions: sessions.length,
     matchedBy,
   };
+
+  if (sessions.length < match.sessions.length) {
+    log.warn(
+      { ...context, dropped: match.sessions.length - sessions.length },
+      "dropped sessions whose authors do not work on this repository",
+    );
+  }
 
   if (sessions.length === 0) {
     // Silent, but not inert: a force-push that leaves the PR with no matching
@@ -803,7 +838,7 @@ async function analyzePr(
           payload.repoFullName,
           payload.prNumber,
           stickyId,
-          renderFailed({ sessionCount: sessions.length, stage, analysisId }),
+          renderFailed({ sessionCount: sessions.length, analysisId }),
           true,
         );
       } catch (err) {

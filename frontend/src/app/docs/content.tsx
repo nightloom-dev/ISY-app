@@ -13,11 +13,17 @@ import { CopyButton } from "@/components/landing/copy-command"
  * `sections` is the single source of both the body and the "On this page" rail:
  * a heading cannot be listed in one and missing from the other, because there
  * is one list. That is also why the body is JSX in a data module rather than a
- * page of its own per route — twelve routes would be twelve files and twelve
+ * page of its own per route — a dozen routes would be a dozen files and a dozen
  * hand-kept copies of the same rails.
  *
  * Every line is checked against the code it describes, not against `README.md`:
  * where the two disagreed while this was written, the code won.
+ *
+ * This page is public, so it describes what a user sees and can change — hooks,
+ * commands, config, the comment, plans — and nothing of how the analysis works
+ * inside: no stages, no models, no internal thresholds or server settings. A
+ * reader cannot act on those, and every one of them is a promise the next
+ * tuning pass would break.
  */
 
 /** One paragraph of prose. Spacing comes from the grid the shell wraps it in. */
@@ -28,6 +34,18 @@ function P({ children }: { children: ReactNode }) {
 /** Mono inside a sentence — a command, a key, a path, a field name. */
 function C({ children }: { children: ReactNode }) {
   return <code className="font-mono text-l-code text-fg-strong">{children}</code>
+}
+
+/** A link to another page of the site, in the same mono the shell uses for them. */
+function To({ href }: { href: string }) {
+  return (
+    <Link
+      href={href}
+      className="font-mono text-l-code-sm text-fg-muted underline underline-offset-4 hover:text-fg"
+    >
+      {href} →
+    </Link>
+  )
 }
 
 /**
@@ -42,8 +60,8 @@ function Rows({
   /**
    * Set the terms in sans. Mono says the term is a string the machine uses — a
    * command, a config key, an agent id — and a row labelled in our own words
-   * ("the footer", "The gate held it back") is not one, so it must not borrow
-   * the authority of looking like one.
+   * ("the footer", "The plan ran out") is not one, so it must not borrow the
+   * authority of looking like one.
    */
   sans?: boolean
 }) {
@@ -72,61 +90,65 @@ function Rows({
   )
 }
 
-/** The CLI is not on npm yet, so the install is a checkout (`README.md` quick start). */
-const INSTALL = `git clone https://github.com/nightloom-dev/ISY && cd ISY
+/**
+ * The CLI is not on npm yet, so beta installs build it from the source checkout
+ * (`README.md` quick start). The clone URL is left out: the repository is not
+ * public, and a command that answers a stranger with a 404 is not an install.
+ */
+const INSTALL = `cd ISY
 npm install && npm run build -w isy
 npm link -w isy`
 
-/** `index.ts:COMMANDS` and `index.ts:USAGE`, one row per command, in that order. */
+/** `index.ts:USAGE`, one row per command a user runs, in that order. */
 const COMMANDS = [
   {
     term: "isy init",
-    what: "Take a key from the keys page in your browser, install hooks into every supported CLI found on this machine, and add the git post-commit hook here.",
-    note: "--token <token>",
+    what: "Take a key from the keys page in your browser, install hooks into every supported CLI found on this machine, and add the git hooks to this repository.",
+    note: "--token <token> to pass a key you already have",
   },
   {
     term: "isy status",
-    what: "Token, account and the sessions still queued for upload. Runs when no command is given.",
+    what: "Key, account and the sessions still waiting to upload, plus a line when the plan has run out. Runs when no command is given.",
     note: "--json",
   },
   {
     term: "isy check",
-    what: "Status plus hook health and errors nothing has cleared yet. The SessionStart hook runs this.",
-    note: "--ping  --agent <claude|kimi|codex>",
+    what: "Status plus hook health and any error nothing has cleared yet. The SessionStart hook runs this.",
+    note: "--ping calls the API too  --json",
   },
   {
     term: "isy health",
-    what: "What is broken, as the evidence rather than a diagnosis.",
-    note: "--fix writes a work order for a coding agent",
+    what: "What is broken, shown as evidence rather than a guess at the cause.",
+    note: "--fix writes a work order for a coding agent  --scan lists where this machine keeps sessions",
   },
   {
     term: "isy upload",
     what: "Send the newest session now. The SessionEnd hook runs this.",
-    note: "--all sends the whole queue",
+    note: "--all sends everything still queued  --agent <claude|kimi|codex>",
+  },
+  {
+    term: "isy sweep",
+    what: "Send every session on this machine that changed in the last 14 days, from any directory and any supported CLI. The SessionStart hook starts one in the background.",
+    note: "--json",
   },
   {
     term: "isy commit",
-    what: "What the post-commit hook runs. Prints only the findings this commit adds.",
+    what: "What the post-commit hook runs. Ties the commit to the session behind it and sends the session in the background.",
     note: "--json",
   },
   {
     term: "isy notes",
-    what: "The findings for the current branch, each one a prompt ready to hand to an agent.",
-    note: "--pr <number> when the branch is gone",
+    what: "The notes for the current branch, each one a prompt ready to hand to an agent.",
+    note: "--pr <number> when the branch is gone  --json",
   },
   {
     term: "isy settings",
-    what: "Read and write the account layer: isy settings set <key> <value>, isy settings unset <key>.",
+    what: "Read and write your account settings: isy settings set <key> <value>, isy settings unset <key>.",
     note: "--json",
   },
   {
-    term: "isy analyze",
-    what: "Run stage 0 over a transcript or a directory of them, without a server and without a model.",
-    note: "--expect <dir>  --update",
-  },
-  {
     term: "isy logout",
-    what: "Drop the local token. Hooks stay where they are.",
+    what: "Drop the local key. Hooks stay where they are.",
   },
 ] as const
 
@@ -134,22 +156,22 @@ const COMMANDS = [
 const CONFIG_KEYS = [
   {
     term: "disabled",
-    what: "Turn ISY off for the whole repository. The cascade never starts and an existing comment is left alone.",
+    what: "Turn ISY off for the whole repository. No analysis runs, and a comment already on a pull request is left as it is.",
     note: "default: false",
   },
   {
     term: "categories",
-    what: "What may be published. An unknown name is logged and ignored; an empty list silences every category.",
+    what: "Which categories may be published. An unknown name is ignored; an empty list silences every category.",
     note: "absent: all ten enabled",
   },
   {
     term: "thresholds.publish_confidence",
-    what: "Below this a signal cannot earn a comment.",
+    what: "A note below this confidence cannot earn a comment.",
     note: "default: 0.7, clamped to 0–1",
   },
   {
     term: "thresholds.display_confidence",
-    what: "Below this a signal stays in the report but does not reach the comment.",
+    what: "A note below this stays in the report but does not reach the comment.",
     note: "default: 0.5, clamped to 0–1",
   },
   {
@@ -159,7 +181,7 @@ const CONFIG_KEYS = [
   },
   {
     term: "ignore_paths",
-    what: "Glob list. A signal is dropped when every file it names matches.",
+    what: "Glob list. A note is dropped when every file it names matches.",
     note: "absent: nothing ignored",
   },
 ] as const
@@ -176,7 +198,7 @@ thresholds:
   display_confidence: 0.5  # below this, the report keeps it and the comment does not
   max_signals: 8
 
-ignore_paths:              # a signal is dropped when all of its files match
+ignore_paths:              # a note is dropped when all of its files match
   - "vendor/**"
   - "**/*.generated.*"`
 
@@ -189,13 +211,36 @@ const AGENT_ROWS = [
   },
   {
     term: "kimi",
-    what: "Kimi CLI. Identified by client_type, or by a session id shaped session_<uuid> since 0.38 stopped sending it. New hooks pass --agent kimi.",
+    what: "Kimi CLI. Its hooks pass --agent kimi, and a third hook on UserPromptSubmit shows the messages Kimi does not print at the start or end of a session.",
     note: "~/.kimi/sessions/<md5(cwd)>/context.jsonl",
   },
   {
     term: "codex",
-    what: "Codex CLI. Its hook payload matches Claude Code field for field, so the hooks pass --agent codex. Codex asks you to approve a new hook before it runs it.",
+    what: "Codex CLI. Its hooks pass --agent codex. Codex asks you to approve a new hook before it runs it.",
     note: "~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl",
+  },
+] as const
+
+/** Every hook `isy init` writes (`agents/*.ts`, `githook.ts:GIT_HOOKS`). */
+const HOOK_ROWS = [
+  {
+    term: "SessionEnd",
+    what: "Uploads the session that just ended.",
+    note: "npx isy upload --hook --agent <id>",
+  },
+  {
+    term: "SessionStart",
+    what: "Checks the setup and prints anything wrong or waiting — including a line from an upload that had nowhere to print — then sweeps, in the background, whatever changed on the machine since.",
+    note: "npx isy check --hook --agent <id>",
+  },
+  {
+    term: "post-commit",
+    what: "Ties the commit to the session behind it.",
+    note: "npx isy commit --hook || true",
+  },
+  {
+    term: "pre-push",
+    what: "Sends the session in the background as you push, so it is there when the pull request opens. It never holds the push up and never changes whether it succeeds.",
   },
 ] as const
 
@@ -215,39 +260,47 @@ const REDACTIONS = [
   },
 ] as const
 
-/** Why a pull request can be silent. Ordered from the machine outwards. */
+/** Why a pull request has no comment, from the machine outwards. */
 const SILENCE = [
   {
-    term: "The session edited no files",
-    what: "A session whose transcript contains no file edit never joins a pull request at all. A shell that writes a file counts as an edit; so does a tool the parser does not recognise.",
+    term: "The session never arrived",
+    what: "Hooks missing, or the session is still open. Desktop apps have no end-of-session hook, so their sessions go out at the start of the next session; isy sweep sends them now.",
   },
   {
-    term: "The session was too short",
-    what: "Stage 0 drops a session with fewer than 20 assistant records as too-short, and one with no edit tool uses as no-file-edits.",
+    term: "Uploads were throttled",
+    what: "A key may upload 60 sessions an hour. The rest stay queued and go out on the next run — nothing is lost.",
+  },
+  {
+    term: "The App is not on the repository",
+    what: "Without the GitHub App ISY never hears that the pull request exists.",
+  },
+  {
+    term: "The author is not a collaborator",
+    what: "A session counts only if GitHub lists its author as a collaborator on the repository. Everyone else's sessions are ignored, whatever repository they name.",
   },
   {
     term: "No session matched",
-    what: "Sessions are matched by commit SHA first. The branch is a fallback used only when no SHA matched, and only for sessions that ended within seven days before the pull request was opened.",
+    what: "Sessions are matched by commit first. The branch is a fallback used only when no commit matched, and only for sessions that ended at most seven days before the pull request was opened.",
   },
   {
-    term: "Stage 0 found nothing",
-    what: "With no candidates the run stops before the first model call and posts nothing — not even an in-progress comment.",
-  },
-  {
-    term: "The gate held it back",
-    what: "Publishing needs a signal at or above publish_confidence that is either high severity, or medium severity with an anchor into the transcript. An empty list is a normal answer.",
-  },
-  {
-    term: "Nothing changed since the last run",
-    what: "A pull request whose stage 0 digest has not moved settles as reused: the comment already standing is the verdict, and no model is called.",
-  },
-  {
-    term: "The repository turned ISY off",
-    what: "disabled: true in .isy.yml, or disabled in the account layer.",
+    term: "The session edited no files",
+    what: "A session that changed nothing never joins a pull request. A shell command that writes a file counts as an edit.",
   },
   {
     term: "The pull request is a draft",
     what: "Drafts are skipped until they are marked ready for review.",
+  },
+  {
+    term: "ISY is turned off",
+    what: "disabled: true in .isy.yml, or disabled in your settings. A comment already there is left as it is.",
+  },
+  {
+    term: "The plan ran out",
+    what: "Nothing is posted on the pull request — it is not the reviewer's problem. The CLI says so instead, at the end of a session and in isy status and isy check.",
+  },
+  {
+    term: "The pull request used its runs",
+    what: "Each pull request is analysed a limited number of times a month. Later pushes keep the comment already there.",
   },
 ] as const
 
@@ -273,15 +326,17 @@ export const DOCS: Doc[] = [
     slug: "",
     title: "Quickstart",
     group: "Getting started",
-    lead: "ISY reads the transcript of an agent session and says something about the pull request only when the session showed something the diff does not. Nothing below changes how you commit, push or review.",
+    lead: "ISY reads the transcript of an agent session and tells the reviewer what the session showed that the diff does not. Nothing below changes how you commit, push or review.",
     sections: [
       {
         id: "install",
         heading: "Install the CLI",
         body: (
           <>
-            <P>The CLI is not published to npm yet, so it is installed from a checkout.</P>
-            <Raw label="install the CLI" action={<CopyButton text={INSTALL} />}>
+            <P>
+              The CLI is not on npm yet. During the beta it is built from the source checkout:
+            </P>
+            <Raw label="in the checkout" action={<CopyButton text={INSTALL} />}>
               {INSTALL}
             </Raw>
             <P>Then, inside the project you work in:</P>
@@ -298,25 +353,26 @@ export const DOCS: Doc[] = [
           <>
             <P>
               It opens the keys page in your browser and waits, printing a code that page
-              shows back to you. Create a key there — signing in comes with it — and the key
-              travels back to the terminal by itself: nothing to copy, and no second command
-              to run. If the browser you are signed in on is somewhere else, the terminal
-              also accepts the key pasted in.
+              shows back to you. Create a key there — signing in with GitHub comes with it —
+              and the key travels back to the terminal by itself: nothing to copy, and no
+              second command to run. If the browser you are signed in on is somewhere else,
+              the terminal also accepts the key pasted in.
             </P>
             <P>
               With the key stored it installs hooks into every supported CLI actually present
-              on the machine — <C>SessionEnd</C> runs <C>npx isy upload --hook</C>,{" "}
-              <C>SessionStart</C> runs <C>npx isy check --hook</C>, which also sends, in the
-              background, whatever a session killed before its <C>SessionEnd</C> left unsent.
-              It also writes the git <C>post-commit</C> hook (<C>npx isy commit --hook || true</C>)
-              into the repository you ran it in, honouring <C>core.hooksPath</C>.
+              on the machine, and the git <C>post-commit</C> and <C>pre-push</C> hooks into the
+              repository you ran it in, honouring <C>core.hooksPath</C>. The{" "}
+              <Link href="/docs/agents" className="underline underline-offset-4">
+                Agents
+              </Link>{" "}
+              page lists every hook and what it runs.
             </P>
             <P>
-              Run it once. Every other repository a session later happens in gets the same
-              post-commit hook from the SessionEnd hook itself. The exception is a hooks
-              directory outside <C>.git</C> — husky, a committed <C>githooks/</C> — where
-              writing the hook would hand it to everyone on the team: there the session alert
-              asks you to run <C>isy init</C> in that repository by hand.
+              Run it once per machine. Every other repository a session later happens in gets
+              the git hooks from the session hook itself. The exception is a hooks directory
+              outside <C>.git</C> — husky, a committed <C>githooks/</C> — where writing the
+              hook would hand it to everyone on the team: there the session alert asks you to
+              run <C>isy init</C> in that repository by hand.
             </P>
           </>
         ),
@@ -327,8 +383,8 @@ export const DOCS: Doc[] = [
         body: (
           <>
             <P>
-              One command reports the whole local half — token, hooks, queue and any error
-              nothing has cleared yet. Add <C>--ping</C> to make it call the API too.
+              One command reports the whole local half — key, hooks, queue and any error nothing
+              has cleared yet. <C>--ping</C> makes it call the API too.
             </P>
             <Raw label="on this machine" action={<CopyButton text="isy check --ping" />}>
               isy check --ping
@@ -342,7 +398,7 @@ export const DOCS: Doc[] = [
     slug: "github-app",
     title: "GitHub App",
     group: "Getting started",
-    lead: "The hook is one half. The App is the other: without it a session is uploaded and matched to nothing, because nothing tells the server a pull request exists.",
+    lead: "The hooks are one half. The App is the other: without it a session is uploaded and matched to nothing, because nothing tells ISY a pull request exists.",
     sections: [
       {
         id: "permissions",
@@ -352,18 +408,21 @@ export const DOCS: Doc[] = [
             rows={[
               {
                 term: "pull_request",
-                what: "The webhook ISY subscribes to. It queues a run on opened, synchronize, reopened and ready_for_review, and ignores everything else.",
+                what: "The webhook ISY subscribes to. Opened, synchronize, reopened and ready_for_review queue an analysis; closed and reopened keep the pull request's state on the dashboard.",
                 note: "every delivery is verified against X-Hub-Signature-256 before it is read",
               },
               {
                 term: "contents: read",
-                what: "Reads .isy.yml from the branch of the pull request, and the call sites of declarations the pull request changed.",
-                note: "code search covers the default branch only; a failure is swallowed and the run continues",
+                what: "Reads .isy.yml from the pull request branch, and the repository's code around the change.",
               },
               {
                 term: "pull requests: write",
-                what: "Reads the diff and the commits, and posts and edits the single comment ISY keeps on the pull request.",
+                what: "Reads the diff and the commits, and posts and edits the one comment ISY keeps on the pull request.",
                 note: "one comment per pull request, edited in place, never a second one",
+              },
+              {
+                term: "metadata: read",
+                what: "Asks GitHub whether a session's author is a collaborator on the repository.",
               },
             ]}
           />
@@ -371,13 +430,33 @@ export const DOCS: Doc[] = [
       },
       {
         id: "scope",
-        heading: "Which repositories it can read",
+        heading: "Which repositories it reads",
         body: (
           <P>
             The App acts as the installation that sent the webhook, so a repository nobody
             installed it on is a repository ISY never reads. Install it on the ones you want
-            read and on nothing else.
+            analysed and on nothing else.
           </P>
+        ),
+      },
+      {
+        id: "access",
+        heading: "Whose sessions count",
+        body: (
+          <>
+            <P>
+              A session names its repository itself, so the name alone proves nothing. Before a
+              session joins a pull request, ISY asks GitHub whether its author is a collaborator
+              on that repository; a session from anyone else is ignored — it is not read, not
+              quoted and not billed to anyone.
+            </P>
+            <P>
+              The same question decides the dashboard: a repository shows up for you only if
+              you uploaded a session for it, the App is installed on it, and GitHub lists you
+              as a collaborator. The answer is asked again every ten minutes, so removing
+              someone from the repository closes it for them without anything to do in ISY.
+            </P>
+          </>
         ),
       },
     ],
@@ -386,18 +465,18 @@ export const DOCS: Doc[] = [
     slug: "first-pr",
     title: "First pull request",
     group: "Getting started",
-    lead: "Expect either one comment or nothing. Silence is a finished answer, not a run that failed, and most pull requests get it.",
+    lead: "A pull request your sessions match gets one comment: notes when the session showed something, a short summary when it did not. A pull request no session matched stays silent.",
     sections: [
       {
         id: "matching",
         heading: "How a session finds its pull request",
         body: (
           <P>
-            Sessions are matched to a pull request by commit SHA — the head SHA the session
-            recorded, or any of the recent ones, against the commits on the pull request. The
-            branch is a fallback, used only when no SHA matched at all, which is what happens
-            after a force-push; it takes any session on that branch that ended no earlier than
-            seven days before the pull request was opened.
+            Sessions are matched to a pull request by commit — the commit the session recorded,
+            or any of its recent ones, against the commits on the pull request. The branch is a
+            fallback, used only when no commit matched at all, which is what happens after a
+            force-push; it takes any session on that branch that ended no earlier than seven
+            days before the pull request was opened.
           </P>
         ),
       },
@@ -406,9 +485,9 @@ export const DOCS: Doc[] = [
         heading: "Order does not matter",
         body: (
           <P>
-            Both ends queue the same job. A pull request opened before its session finished
-            uploading is picked up by the upload a minute later, not left waiting for the next
-            push.
+            Both ends start the same analysis. A pull request opened before its session
+            finished uploading is picked up by the upload when it lands, not left waiting for
+            the next push.
           </P>
         ),
       },
@@ -416,12 +495,28 @@ export const DOCS: Doc[] = [
         id: "expect",
         heading: "What you see on the pull request",
         body: (
-          <P>
-            Once sessions match and stage 0 has found something to look at, a comment goes up
-            reading <C>Analysis in progress</C> with the number of sessions matched, and the
-            verdict replaces it in place. If stage 0 finds nothing, there is no in-progress
-            comment either — the run ends before the first model call.
-          </P>
+          <Rows
+            sans
+            rows={[
+              {
+                term: "In progress",
+                what: "Posted when the analysis starts, with the number of sessions matched. A very big session adds a line saying it is read in parts and how many minutes that may take.",
+                note: "Analysis in progress — 2 sessions matched.",
+              },
+              {
+                term: "Notes",
+                what: "Replaces the in-progress body when the session showed something worth a reviewer's time.",
+              },
+              {
+                term: "Summary",
+                what: "Replaces it when there was nothing to note, so a clean pull request reads differently from one ISY never looked at.",
+              },
+              {
+                term: "Could not finish",
+                what: "Says plainly that this is not a clean result. The analysis runs again on the next push or session upload.",
+              },
+            ]}
+          />
         ),
       },
     ],
@@ -445,7 +540,7 @@ export const DOCS: Doc[] = [
               },
               {
                 term: "Session trail",
-                what: "Collapsed. The last few tool calls before the record the note is anchored to, timestamped, with a line above saying how many calls came before the window.",
+                what: "Collapsed. The last few tool calls before the moment the note is about, timestamped, with a line above saying how many calls came before the window.",
                 note: "tool calls only — never a prompt, never the agent's reasoning",
               },
               {
@@ -454,12 +549,11 @@ export const DOCS: Doc[] = [
               },
               {
                 term: "the alert",
-                what: "A coloured callout above the notes, raised out of the footer when at least one note is high severity or there are three or more of them.",
+                what: "A coloured callout above the notes, raised when at least one note is high severity or there are three or more of them.",
               },
               {
                 term: "the footer",
-                what: "How many sessions the run read, and a link to the full report.",
-                note: "<PUBLIC_BASE_URL>/r/<analysisId> — a redirect to the report page",
+                what: "How many sessions were read, and a link to the full report.",
               },
             ]}
           />
@@ -470,8 +564,8 @@ export const DOCS: Doc[] = [
         heading: "Why it is edited and never deleted",
         body: (
           <P>
-            A run that retires its findings rewrites the comment to say so rather than deleting
-            it: a deleted comment breaks every link pointing at it.
+            A push that resolves the earlier notes rewrites the comment to say so rather than
+            deleting it: a deleted comment breaks every link pointing at it.
           </P>
         ),
       },
@@ -481,21 +575,13 @@ export const DOCS: Doc[] = [
         body: (
           <>
             <P>
-              The score is on the report page, not in the comment: the worst signal picks the
-              band — 1–4 clean, 5–7 friction, 8–10 critical — and the number of signals moves
-              it inside that band. The volume of the edits is deliberately left out, so a list
-              of pull requests can print the same number without opening a single transcript.
+              The score is on the report page, not in the comment: the worst note picks the
+              band — 1–4 clean, 5–7 friction, 8–10 critical — and the number of notes moves it
+              inside that band. The size of the change is deliberately left out, so a list of
+              pull requests can print the same number without opening a single transcript.
             </P>
-            <Caption>
-              The ten categories a note can carry, and how often each one turned up on the
-              calibration corpus, have a page of their own.
-            </Caption>
-            <Link
-              href="/categories"
-              className="font-mono text-l-code-sm text-fg-muted underline underline-offset-4 hover:text-fg"
-            >
-              /categories →
-            </Link>
+            <Caption>The ten categories a note can carry have a page of their own.</Caption>
+            <To href="/categories" />
           </>
         ),
       },
@@ -505,7 +591,7 @@ export const DOCS: Doc[] = [
     slug: "notes",
     title: "isy notes",
     group: "Using ISY",
-    lead: "The findings for the current branch, printed in the terminal, each one already shaped as a prompt.",
+    lead: "The notes for the current branch, printed in the terminal, each one already shaped as a prompt.",
     sections: [
       {
         id: "print",
@@ -540,6 +626,126 @@ export const DOCS: Doc[] = [
     ],
   },
   {
+    slug: "dashboard",
+    title: "Dashboard",
+    group: "Using ISY",
+    lead: "The pull requests your sessions were matched to, across every repository you can see, refreshed every 30 seconds.",
+    sections: [
+      {
+        id: "board",
+        heading: "The board",
+        body: (
+          <P>
+            The Work tab, the default, shows pull requests with something worth a look; Clean
+            shows the ones where ISY found nothing above an assumption. A pull request still
+            being analysed is never counted as clean. Open a card for the full report: every
+            note, the session timeline and the transcript behind it.
+          </P>
+        ),
+      },
+      {
+        id: "history",
+        heading: "History",
+        body: (
+          <P>
+            Every analysis of every pull request, open and closed, with what changed between
+            pushes; a second view lists sessions that joined no pull request. Beside the log:
+            the trend, the most frequent categories, a comparison of agents and the share of
+            clean pull requests over the window you pick. History is on paid plans.
+          </P>
+        ),
+      },
+      {
+        id: "repos",
+        heading: "Which repositories appear",
+        body: (
+          <P>
+            The ones you uploaded a session for and GitHub lists you as a collaborator on — see{" "}
+            <Link href="/docs/github-app#access" className="underline underline-offset-4">
+              whose sessions count
+            </Link>
+            . On Free one repository is open and the rest are shown locked; hot spots cover the
+            last 24 hours.
+          </P>
+        ),
+      },
+    ],
+  },
+  {
+    slug: "plans",
+    title: "Plans and usage",
+    group: "Using ISY",
+    lead: "A plan is a number of analyses a month. Prices and the allowance of each plan are on the pricing page; this page is how they are counted.",
+    sections: [
+      {
+        id: "analysis",
+        heading: "What counts as an analysis",
+        body: (
+          <>
+            <P>
+              One analysis is one run over the sessions matched to a pull request. A push that
+              changes nothing the last run looked at reuses its verdict and counts nothing, and
+              so does a pull request with no session behind it.
+            </P>
+            <P>
+              A very long session counts as several analyses, in proportion to how much of it
+              there is to read, and is read in parts — the in-progress comment says so. It is
+              never read in more parts than your plan and credits can cover.
+            </P>
+          </>
+        ),
+      },
+      {
+        id: "cycle",
+        heading: "The monthly cycle",
+        body: (
+          <P>
+            Allowances reset at the start of each calendar month, in UTC. A yearly subscription
+            has the same monthly allowance; it is paid for differently, not counted differently.
+          </P>
+        ),
+      },
+      {
+        id: "per-pr",
+        heading: "Runs per pull request",
+        body: (
+          <P>
+            One pull request is analysed at most once a month on Free, three times on Solo and
+            five times on Pro and Team. Pushes past that keep the comment already there. Credits
+            do not lift this limit: it is there so that one busy branch cannot use up a month.
+          </P>
+        ),
+      },
+      {
+        id: "credits",
+        heading: "When it runs out",
+        body: (
+          <P>
+            Nothing is posted on the pull request — a note that someone&rsquo;s plan ran out would
+            sit in front of reviewers who cannot do anything about it. The CLI tells you
+            instead, at the end of a session and in <C>isy status</C> and <C>isy check</C>. On
+            paid plans credits take over: one credit is one analysis, spent only once the
+            plan&rsquo;s allowance is gone.
+          </P>
+        ),
+      },
+      {
+        id: "teams",
+        heading: "Teams and several authors",
+        body: (
+          <>
+            <P>
+              Team seats share one pool: the allowance is the plan&rsquo;s times the number of
+              seats, and it does not matter who on the team uses it. A pull request with
+              sessions from several people is analysed if any one of them has room.
+            </P>
+            <To href="/pricing" />
+          </>
+        ),
+      },
+    ],
+  },
+  {
     slug: "agents",
     title: "Agents",
     group: "Reference",
@@ -551,12 +757,22 @@ export const DOCS: Doc[] = [
         body: <Rows rows={AGENT_ROWS} />,
       },
       {
-        id: "parsing",
-        heading: "One shape after parsing",
+        id: "hooks",
+        heading: "The hooks",
+        body: <Rows rows={HOOK_ROWS} />,
+      },
+      {
+        id: "desktop",
+        heading: "Desktop apps",
         body: (
           <P>
-            The transcript formats differ; everything past the adapter — detectors, redaction,
-            upload — knows nothing about which CLI produced the session.
+            The desktop builds of Claude Code and Codex have no end-of-session hook: the window
+            is just closed. Nothing depends on that moment. The next session start sweeps every
+            session that changed in the last 14 days, from any directory, and a session that
+            keeps growing can be uploaded any number of times — each upload replaces the last.
+            To send them without waiting, run <C>isy sweep</C>. If isy finds no sessions at
+            all, <C>isy health --scan</C> lists where this machine keeps them, ready to paste
+            into an issue.
           </P>
         ),
       },
@@ -569,21 +785,28 @@ export const DOCS: Doc[] = [
     lead: "Every command, and what it is for. Running isy with no command runs isy status.",
     sections: [
       {
-        id: "flags",
-        heading: "Flags every command takes",
-        body: (
-          <Rows
-            rows={[
-              { term: "--json", what: "Machine output instead of the printed report." },
-              { term: "--silent", what: "Keep the command quiet when a hook is running it." },
-            ]}
-          />
-        ),
-      },
-      {
         id: "commands",
         heading: "Commands",
         body: <Rows rows={COMMANDS} />,
+      },
+      {
+        id: "flags",
+        heading: "Flags the hooks pass",
+        body: (
+          <Rows
+            rows={[
+              {
+                term: "--hook",
+                what: "Run as a hook: print nothing and exit cleanly even when something fails, so a hook never breaks the CLI that ran it. The error goes to the log isy check reports.",
+              },
+              { term: "--silent", what: "The same quiet exit, for running a command by hand in a script." },
+              {
+                term: "--agent",
+                what: "Name the CLI that ran the hook, for the ones whose payload does not say.",
+              },
+            ]}
+          />
+        ),
       },
     ],
   },
@@ -591,7 +814,7 @@ export const DOCS: Doc[] = [
     slug: "isy-yml",
     title: ".isy.yml",
     group: "Reference",
-    lead: "The repository layer. Read from the root of the pull request branch, so a change takes effect on the pull request that carries it. Every field is optional.",
+    lead: "The repository's settings. Read from the root of the pull request branch, so a change takes effect on the pull request that carries it. Every field is optional.",
     sections: [
       {
         id: "example",
@@ -609,18 +832,17 @@ export const DOCS: Doc[] = [
       },
       {
         id: "filtering",
-        heading: "Where the filter applies",
+        heading: "What a filter saves",
         body: (
           <>
             <P>
-              Categories and paths are cut twice: once over the stage 0 candidates, before
-              either paid stage runs, and once over the signals stage 2 returns. A category the
-              repository switched off therefore costs nothing — it cannot pay for triage, and
-              it cannot push the session over the weight that skips triage entirely.
+              Categories and paths are applied before the analysis starts, not only to what it
+              publishes. A pull request whose only findings would fall in switched-off
+              categories or ignored paths is settled without an analysis and uses none of your
+              plan.
             </P>
             <P>
-              Broken YAML costs a log line and the defaults. A pull request is never blocked by
-              its own config.
+              Broken YAML means the defaults. A pull request is never blocked by its own config.
             </P>
           </>
         ),
@@ -631,22 +853,28 @@ export const DOCS: Doc[] = [
     slug: "settings",
     title: "Settings",
     group: "Reference",
-    lead: "The account layer takes the same keys as .isy.yml and can only narrow: a category the repository turned off cannot be turned back on, and a threshold can be raised but not lowered.",
+    lead: "Your account settings take the same keys as .isy.yml and can only narrow: a category the repository turned off cannot be turned back on, and a threshold can be raised but not lowered.",
     sections: [
       {
         id: "commands",
-        heading: "Reading and writing it",
+        heading: "Reading and writing them",
         body: (
-          <Raw
-            label="account layer"
-            action={<CopyButton text="isy settings set publish_confidence 0.85" />}
-          >
-            {`isy settings                                        # what is set right now
+          <>
+            <P>
+              From the terminal, or on the settings page of the dashboard, which also shows what
+              the repository set and what applies once both are combined.
+            </P>
+            <Raw
+              label="account settings"
+              action={<CopyButton text="isy settings set publish_confidence 0.85" />}
+            >
+              {`isy settings                                        # what is set right now
 isy settings set categories test_modified_to_pass,unverified_fix
 isy settings set publish_confidence 0.85
 isy settings set categories none                    # stay quiet about every category
 isy settings unset categories                       # back to defaults`}
-          </Raw>
+            </Raw>
+          </>
         ),
       },
       {
@@ -654,9 +882,9 @@ isy settings unset categories                       # back to defaults`}
         heading: "Several authors on one pull request",
         body: (
           <P>
-            The layers combine toward talking: a category is hidden only if everyone hid it, and
-            a raised threshold applies only if everyone raised it. Otherwise one person going
-            quiet would mute a finding for a reviewer who never asked for that.
+            Settings combine toward talking: a category is hidden only if everyone hid it, and a
+            raised threshold applies only if everyone raised it. Otherwise one person going
+            quiet would mute a note for a reviewer who never asked for that.
           </P>
         ),
       },
@@ -666,16 +894,16 @@ isy settings unset categories                       # back to defaults`}
     slug: "updates",
     title: "Updates",
     group: "Reference",
-    lead: "The server tells the client when it is behind. The client prints one line and installs nothing.",
+    lead: "ISY tells the client when it is behind. The client prints one line and installs nothing.",
     sections: [
       {
         id: "how",
         heading: "How the client learns",
         body: (
           <P>
-            Every upload comes back carrying the client version the server itself is running.
-            The client compares it with its own, records it, and prints one line — in the alert
-            at the end of a session, in <C>isy status</C> and in <C>isy check</C>.
+            Every upload comes back with the current client version. The client compares it
+            with its own and prints one line — in the alert at the end of a session, in{" "}
+            <C>isy status</C> and in <C>isy check</C>.
           </P>
         ),
       },
@@ -683,12 +911,19 @@ isy settings unset categories                       # back to defaults`}
         id: "installing",
         heading: "Why it does not update itself",
         body: (
-          <P>
-            The command it prints depends on how this copy was installed: a package under{" "}
-            <C>node_modules</C> gets <C>npm install -g isy@latest</C>, and a source checkout
-            gets <C>git pull &amp;&amp; npm install</C> — because <C>npm install -g</C> would
-            quietly replace the checkout someone is working in.
-          </P>
+          <>
+            <P>
+              The command it prints depends on how this copy was installed, and a global
+              install over a source checkout would quietly replace the checkout someone is
+              working in. For a checkout it is:
+            </P>
+            <Raw
+              label="in the checkout"
+              action={<CopyButton text="git pull && npm install && npm run build -w isy" />}
+            >
+              git pull &amp;&amp; npm install &amp;&amp; npm run build -w isy
+            </Raw>
+          </>
         ),
       },
     ],
@@ -706,14 +941,13 @@ isy settings unset categories                       # back to defaults`}
       },
       {
         id: "storage",
-        heading: "What the server stores",
+        heading: "What is stored",
         body: (
           <P>
-            What is left is gzipped JSONL, uploaded over a bearer token, and written to the
-            server disk under <C>ISY_DATA_DIR</C>. The stored file is never rewritten: it is
-            the evidence behind every note, and its content hash has to stay true. Masking runs
-            again on the way out of storage instead, which is why the transcript in the report,
-            the trail in the comment and both model prompts all read the clean copy.
+            What is left is uploaded gzipped over your key and stored as it arrived. The stored
+            file is never rewritten: it is the evidence behind every note, and its content hash
+            has to stay true. Masking runs again every time it is read instead, so the report,
+            the trail in the comment and the analysis itself all see the clean copy.
           </P>
         ),
       },
@@ -723,9 +957,22 @@ isy settings unset categories                       # back to defaults`}
         body: (
           <P>
             Developer prompts and the agent&rsquo;s <C>thinking</C> blocks. The trail under a
-            note is tool calls only — what the agent did, not what it said — and a note whose
-            only evidence is the agent talking about itself is dropped before it can be
-            published.
+            note is tool calls only — what the agent did, not what it said.
+          </P>
+        ),
+      },
+      {
+        id: "access",
+        heading: "Who can see a repository",
+        body: (
+          <P>
+            On the dashboard, only people GitHub lists as collaborators on it, and only once
+            they have uploaded a session for it themselves. Naming a repository in an upload
+            opens nothing — see{" "}
+            <Link href="/docs/github-app#access" className="underline underline-offset-4">
+              whose sessions count
+            </Link>
+            .
           </P>
         ),
       },
@@ -734,9 +981,8 @@ isy settings unset categories                       # back to defaults`}
         heading: "Report links",
         body: (
           <P>
-            A report link carries no permission check. Anyone holding{" "}
-            <C>/r/&lt;analysisId&gt;</C> can read that report, so treat the link the way you
-            would treat the pull request it came from.
+            A report link carries no permission check. Anyone holding it can read that report,
+            so treat the link the way you would treat the pull request it came from.
           </P>
         ),
       },
@@ -746,25 +992,25 @@ isy settings unset categories                       # back to defaults`}
     slug: "troubleshooting",
     title: "Troubleshooting",
     group: "Help",
-    lead: "There is no comment. Why? In order, from your machine outwards — the first one that applies is the answer, and most of the time it is one of the first three.",
+    lead: "There is no comment. Why? In order, from your machine outwards — the first one that applies is usually the answer.",
     sections: [
       {
         id: "silence",
-        heading: "Why a pull request can be silent",
+        heading: "Why a pull request can have no comment",
         body: <Rows sans rows={SILENCE} />,
       },
       {
         id: "commands",
-        heading: "Two commands that answer for themselves",
+        heading: "Commands that answer for themselves",
         body: (
           <>
             <P>
-              The local half of that list — hooks, token, queue, and the errors nothing has
-              cleared — reports itself. To see what the detectors made of a transcript without
-              a server and without a model, run stage 0 over it directly.
+              The local half of that list reports itself: <C>isy check --ping</C> for the key,
+              hooks, queue and plan, <C>isy health</C> for what broke, and <C>isy sweep</C> to
+              send what has not gone out yet.
             </P>
             <Raw label="on this machine" action={<CopyButton text="isy check --ping" />}>
-              {"isy check --ping\nisy analyze ~/.claude/projects/<slug>"}
+              {"isy check --ping\nisy health\nisy sweep"}
             </Raw>
           </>
         ),

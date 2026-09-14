@@ -14,6 +14,11 @@ import { gitMoved, registerSessionRoutes, supersedes } from "../routes/sessions.
 import { hashToken } from "../tokens.js";
 import type { Candidate } from "isy/types";
 
+// The seeded pull requests name an installation GitHub never issued, so a real
+// App in the local .env answers the upload's access check with a 404 and nothing
+// queues. Without an App there is nobody to ask, and the upload queues as before.
+delete process.env.GITHUB_APP_ID;
+
 const database = await prisma.$queryRaw`select 1`.then(
   () => true,
   () => false,

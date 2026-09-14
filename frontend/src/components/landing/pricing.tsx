@@ -59,7 +59,7 @@ const PLANS: Plan[] = [
   {
     name: "Free",
     monthly: 0,
-    blurb: "One repository, the local detectors, and a comment only when there is one to leave.",
+    blurb: "One repository, all ten categories, and the full report behind every comment.",
     features: [
       "1 repository",
       "10 pull requests a month",

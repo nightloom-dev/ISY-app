@@ -21,6 +21,16 @@ const NOW = new Date("2026-09-12T12:00:00.000Z");
 
 let userId: string;
 
+/**
+ * The sessions uploaded for a repository, as a run on it records them: a
+ * repository is in an account's scope only through a session one of its
+ * analyses was built from (`auth.ts:reposOf`).
+ */
+async function sessionsOn(repo: string): Promise<string[]> {
+  const rows = await prisma.session.findMany({ where: { repoFullName: repo }, select: { id: true } });
+  return rows.map((row) => row.id);
+}
+
 /** A run that called the model, which is what `tokensIn` records (`billing.ts`). */
 async function paidRun(prNumber: number, tokensIn = 1000): Promise<void> {
   await prisma.analysis.create({
@@ -28,7 +38,7 @@ async function paidRun(prNumber: number, tokensIn = 1000): Promise<void> {
       repoFullName: REPO,
       prNumber,
       prHeadSha: "sha",
-      sessionIds: [],
+      sessionIds: await sessionsOn(REPO),
       stage: "deep",
       outcome: "silent",
       signals: [],
@@ -50,8 +60,8 @@ before(async () => {
 
   await prisma.analysis.deleteMany({ where: { repoFullName: REPO } });
   await prisma.session.deleteMany({ where: { userId } });
-  // `userRepos` is the scope the counter is measured over, and a session is the
-  // only thing that puts a repository in it.
+  // `userRepos` is the scope the counter is measured over, and a session the
+  // runs were built from (`paidRun`) is the only thing that puts a repository in it.
   await prisma.session.create({
     data: {
       userId,
@@ -170,12 +180,13 @@ async function accountWith(
 
 /** Fills a pool to the brim: `count` runs that each called the model. */
 async function fillPool(repo: string, count: number, from = 1000): Promise<void> {
+  const sessionIds = await sessionsOn(repo);
   await prisma.analysis.createMany({
     data: Array.from({ length: count }, (_, index) => ({
       repoFullName: repo,
       prNumber: from + index,
       prHeadSha: "sha",
-      sessionIds: [],
+      sessionIds,
       stage: "deep",
       outcome: "silent",
       signals: [],
@@ -220,7 +231,7 @@ test("a long run counts as several analyses, and credits cover what the plan can
         repoFullName: PARTS_REPO,
         prNumber: 1,
         prHeadSha: "sha",
-        sessionIds: [],
+        sessionIds: await sessionsOn(PARTS_REPO),
         stage: "pro",
         outcome: "silent",
         signals: [],

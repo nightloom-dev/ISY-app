@@ -1,5 +1,7 @@
+import type { Octokit } from "@octokit/rest";
 import { prisma } from "./db.js";
 import type { Session } from "./generated/prisma/client.js";
+import { isCollaborator } from "./github.js";
 
 /** How far before the PR was opened the branch fallback still accepts a session. */
 const FALLBACK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -28,8 +30,9 @@ export function pickMatch(byShas: Session[], byBranch: Session[]): Match {
 }
 
 /**
- * Sessions of every linked account whose work landed in this PR. Access is
- * granted per repository, so the author of the session is not part of the query.
+ * Sessions of every linked account whose work landed in this PR. The author of
+ * the session is not part of the query; whether they may be in it at all is
+ * `withRepoAccess`, asked of GitHub afterwards.
  *
  * ponytail: `recentShas` is matched with an array overlap and has no GIN index —
  * fine while a repository holds thousands of sessions, not millions.
@@ -76,4 +79,36 @@ export async function matchSessions(input: MatchInput): Promise<Match> {
         });
 
   return pickMatch(byShas, byBranch);
+}
+
+/**
+ * The matched sessions whose authors work on the repository.
+ *
+ * The repository a session names is whatever its client sent
+ * (`routes/sessions.ts`), so without this anyone who knows a repository's name
+ * could have their transcript read into its pull request — into the prompt, the
+ * comment ISY posts there and the plan the run spends. It also keeps a
+ * stranger's runs off everyone's meter: `auth.ts:reposOf` counts a pool over
+ * the repositories its sessions were analysed in, and this is the door into one.
+ *
+ * Asked by login, which `routes/auth.ts` refreshes at every sign-in; a rename
+ * since then reads as no access until the next one — the safe direction.
+ */
+export async function withRepoAccess(
+  octokit: Octokit,
+  repoFullName: string,
+  sessions: Session[],
+): Promise<Session[]> {
+  const ids = [...new Set(sessions.map((session) => session.userId))];
+  if (ids.length === 0) return sessions;
+  const users = await prisma.user.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, githubLogin: true },
+  });
+
+  const allowed = new Set<string>();
+  for (const user of users) {
+    if (await isCollaborator(octokit, repoFullName, user.githubLogin)) allowed.add(user.id);
+  }
+  return sessions.filter((session) => allowed.has(session.userId));
 }

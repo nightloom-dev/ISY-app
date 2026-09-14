@@ -48,15 +48,8 @@ function render(signals: Signal[], sessionCount = 2, baseUrl?: string): string {
   );
 }
 
-function renderNone(
-  sessionCount: number,
-  stage: "heuristics" | "flash" | "pro",
-  hadSignals: boolean,
-  baseUrl?: string,
-): string {
-  return withBaseUrl(baseUrl, () =>
-    renderNoSignals({ sessionCount, stage, hadSignals, analysisId: "clxyz123" }),
-  );
+function renderNone(sessionCount: number, hadSignals: boolean, baseUrl?: string): string {
+  return withBaseUrl(baseUrl, () => renderNoSignals({ sessionCount, hadSignals, analysisId: "clxyz123" }));
 }
 
 test("a report carries a section per signal and the sticky marker", () => {
@@ -125,52 +118,49 @@ test("without a base URL the footer drops the link instead of breaking it", () =
 });
 
 test("a run that found nothing still says it happened", () => {
-  const body = renderNone(2, "flash", false);
+  const body = renderNone(2, false);
 
-  assert.match(body, /Analysed, nothing above the publication threshold\./);
-  assert.match(body, /\n---\n2 sessions analysed · triage\n<!-- isy:report:v1 -->$/);
-});
-
-test("a stage-0 reject names the heuristics gate instead of the clean threshold line", () => {
-  const body = renderNone(2, "heuristics", false);
-
-  assert.match(body, /stage-0 heuristics gate filtered them all out/);
-  assert.match(body, /\n---\n2 sessions analysed · heuristics\n<!-- isy:report:v1 -->$/);
-  assert.ok(!body.includes("nothing above the publication threshold"));
+  assert.match(body, /Analysed, nothing to note in this revision\./);
+  assert.match(body, /\n---\n2 sessions analysed\n<!-- isy:report:v1 -->$/);
 });
 
 test("retiring published findings keeps the previous-findings wording", () => {
-  const body = renderNone(1, "pro", true, "https://isy.dev");
+  const body = renderNone(1, true, "https://isy.dev");
 
   assert.match(body, /No signals in the latest revision\./);
-  assert.match(body, /1 session analysed · deep analysis · \[full report\]/);
+  assert.match(body, /\n---\n1 session analysed · \[full report\]/);
 });
 
-test("retiring findings after a stage-0 reject still uses the previous-findings wording", () => {
-  const body = renderNone(2, "heuristics", true);
-
-  assert.match(body, /No signals in the latest revision\./);
-  assert.ok(!body.includes("stage-0 heuristics gate"));
-});
-
-test("a run with no matching sessions has no stage to report", () => {
-  const body = renderNone(0, "heuristics", true);
+test("a run with no matching sessions says so in the footer", () => {
+  const body = renderNone(0, true);
 
   assert.match(body, /\n---\nno matching sessions\n<!-- isy:report:v1 -->$/);
 });
 
 test("a run that failed says so instead of passing for a clean one", () => {
   const body = withBaseUrl("https://isy.dev", () =>
-    renderFailed({ sessionCount: 1, stage: "flash", analysisId: "clxyz123" }),
+    renderFailed({ sessionCount: 1, analysisId: "clxyz123" }),
   );
 
   assert.match(body, /Analysis could not finish on this revision/);
-  assert.ok(!body.includes("nothing above the publication threshold"));
+  assert.ok(!body.includes("nothing to note"));
   assert.ok(!body.includes("analysed"));
   assert.match(
     body,
-    /\n---\n1 session matched · stopped at triage · \[full report\]\(https:\/\/isy\.dev\/r\/clxyz123\)\n<!-- isy:report:v1 -->$/,
+    /\n---\n1 session matched · \[full report\]\(https:\/\/isy\.dev\/r\/clxyz123\)\n<!-- isy:report:v1 -->$/,
   );
+});
+
+test("no comment tells the repository how the analysis works inside", () => {
+  const bodies = [
+    renderNone(2, false, "https://isy.dev"),
+    renderNone(2, true, "https://isy.dev"),
+    withBaseUrl("https://isy.dev", () => renderFailed({ sessionCount: 2, analysisId: "clxyz123" })),
+    renderStarted(2, { parts: 3, minutes: 11 }),
+  ];
+  for (const body of bodies) {
+    assert.doesNotMatch(body, /stage|triage|heuristic|deep analysis|threshold|model/i);
+  }
 });
 
 test("the started body carries the sticky marker and session count", () => {

@@ -194,7 +194,7 @@ export function gitMoved(stored: GitFields, incoming: GitFields): boolean {
  */
 async function queueFor(
   log: FastifyRequest["log"],
-  session: { id: string; repoFullName: string; branch: string },
+  session: { id: string; userId: string; repoFullName: string; branch: string },
 ): Promise<void> {
   try {
     const jobIds = await enqueueForSession(session);

@@ -15,6 +15,13 @@ const ISSUES_URL = "https://github.com/nightloom-dev/ISY/issues"
 
 const EMAIL = "founders@isy.dev"
 
+const TELEGRAM = { handle: "@unwinned", href: "https://t.me/unwinned" }
+const X = { handle: "@0xunwinned", href: "https://x.com/0xunwinned" }
+
+/** The copy line's own hover, so the links in the row under it read as the same kind of thing. */
+const META_LINK =
+  "transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:duration-[var(--duration-fast)]"
+
 /** Repeated verbatim in 09 and in the top bar; two more copies in one file is one too many. */
 const CTA =
   "inline-flex h-9 items-center rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas transition-[background-color,scale] duration-[var(--duration-base)] ease-out hover:bg-white hover:duration-[var(--duration-fast)] active:scale-[0.99] active:duration-[80ms]"
@@ -146,6 +153,18 @@ export default function ContactPage() {
                 <CopyEmail email={EMAIL} />
                 <span aria-hidden>·</span>
                 <span>&lt;12h response SLA</span>
+              </p>
+              {/* The same people where they answer fastest. Meta like the row
+                  above, not a second button: the email stays the one call to
+                  action in this column. */}
+              <p className="mt-2 flex flex-wrap items-center gap-2 font-mono text-l-meta text-fg-muted">
+                <a href={TELEGRAM.href} target="_blank" rel="noreferrer" className={META_LINK}>
+                  Telegram {TELEGRAM.handle} ↗
+                </a>
+                <span aria-hidden>·</span>
+                <a href={X.href} target="_blank" rel="noreferrer" className={META_LINK}>
+                  X {X.handle} ↗
+                </a>
               </p>
             </div>
           </div>

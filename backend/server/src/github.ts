@@ -86,6 +86,55 @@ export async function prChangedFiles(
   return files.map((file) => file.filename);
 }
 
+/**
+ * Whether this GitHub account works on the repository: an outside collaborator,
+ * a member with access through a team or the organisation's base permission, or
+ * an owner. Asked with the installation's own token, which needs nothing past
+ * the metadata permission every App has.
+ *
+ * Only a 404 is "no". Anything else throws, so a GitHub outage retries the job
+ * instead of quietly dropping every session from the pull request.
+ */
+export async function isCollaborator(
+  octokit: Octokit,
+  repoFullName: string,
+  login: string,
+): Promise<boolean> {
+  const [owner, repo] = splitRepo(repoFullName);
+  try {
+    await octokit.rest.repos.checkCollaborator({ owner, repo, username: login });
+    return true;
+  } catch (cause) {
+    if ((cause as { status?: unknown } | null)?.status === 404) return false;
+    throw cause;
+  }
+}
+
+/**
+ * The App's installation on the repository, or undefined when it is not
+ * installed there. Asked as the App itself, so it answers for any repository.
+ */
+async function repoInstallationId(repoFullName: string): Promise<number | undefined> {
+  const [owner, repo] = splitRepo(repoFullName);
+  try {
+    const { data } = await githubApp().octokit.rest.apps.getRepoInstallation({ owner, repo });
+    return data.id;
+  } catch (cause) {
+    if ((cause as { status?: unknown } | null)?.status === 404) return undefined;
+    throw cause;
+  }
+}
+
+/**
+ * `isCollaborator` for a caller that holds no installation of its own. A
+ * repository the App is not installed on has nobody to ask, and reads as no.
+ */
+export async function worksOn(repoFullName: string, login: string): Promise<boolean> {
+  const installationId = await repoInstallationId(repoFullName);
+  if (installationId === undefined) return false;
+  return isCollaborator(await installationOctokit(installationId), repoFullName, login);
+}
+
 export function splitRepo(repoFullName: string): [string, string] {
   const [owner, repo] = repoFullName.split("/");
   if (!owner || !repo) throw new Error(`repository is not owner/repo: ${repoFullName}`);

@@ -10,15 +10,16 @@ import {
   spendSummary,
 } from "../account.js";
 import type { RunSignals } from "../account.js";
-import { authenticate, reposOf, userRepos } from "../auth.js";
+import { authenticate, reposOf, uploadedRepos } from "../auth.js";
 import { accountFor, creditBalance, poolUsage } from "../billing.js";
 import { agentsSeen } from "../dashboard.js";
 import { prisma } from "../db.js";
 
 /**
- * The account screen. Scoped like every other authenticated read: `userRepos`
- * is the only link between a person and a repository, so a pull request nobody
- * on this account uploaded a session for is not counted here either.
+ * The account screen. Counted over the pool's repositories (`auth.ts:reposOf`),
+ * the scope the gate spends in, so a pull request no session of this account was
+ * analysed in is not counted here either — the numbers beside the meter cannot
+ * be wider than the meter.
  *
  * Two questions, two scopes, and the screen says which is which. "What is left
  * this month" is the cycle (`cycleWindow`) — the only number that can answer
@@ -91,19 +92,19 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
     const now = new Date();
     const cycle = cycleWindow(now);
 
-    const [user, repos, billing] = await Promise.all([
+    const [user, uploaded, billing] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
         select: { createdAt: true, renewsAt: true },
       }),
-      userRepos(userId),
+      uploadedRepos(userId),
       accountFor(userId),
     ]);
     const tier = billing.tier;
     // A seat counts what the pool has spent, not what this person has: the
     // allowance is shared, so a counter of one's own share would run out at a
-    // moment nothing actually stops.
-    const poolRepos = billing.kind === "workspace" ? await reposOf(billing.memberIds) : repos;
+    // moment nothing actually stops. Outside a workspace the pool is one person.
+    const poolRepos = await reposOf(billing.memberIds);
 
     const [counts, analyses, credits, sessions, agents, spendRows] = await Promise.all([
       prCounts(poolRepos, cycle.start),
@@ -172,7 +173,9 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
         findings: counts.findings,
         sessions,
       },
-      repos: repos.length,
+      // Named, not readable: the screen's "has this account started" is
+      // answered by uploads, and a first pull request may not be analysed yet.
+      repos: uploaded.length,
       agents: agentsSeen(agents),
       spend: spendSummary(spendRows, SPEND_WEEKS),
     };

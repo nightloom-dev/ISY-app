@@ -6,26 +6,34 @@ import { Pricing } from "@/components/landing/pricing"
 export const metadata: Metadata = {
   title: "Pricing — ISY",
   description:
-    "Four plans. Stage 0 runs on your machine on every one of them; what a plan buys is how many pull requests reach the model.",
+    "Four plans. Silence costs nothing on any of them; what a plan buys is how many pull requests ISY analyses.",
 }
 
 /**
  * Only what the product already does. A question the code cannot answer does
  * not get an answer invented for it here — the last one is the single
  * exception, and it is a billing policy rather than a claim about the machine.
+ *
+ * Public, so nothing here says how the analysis works inside: no stages, no
+ * models, no corpus numbers. Those change with every tuning pass, and a buyer
+ * cannot act on them.
  */
 const FAQ = [
   {
     q: "What actually leaves my machine?",
-    a: "Stage 0 is deterministic, runs locally and makes no model calls — pointed at the transcripts already on your disk it sends nothing at all. A session travels only once a repository is connected, and it travels redacted.",
+    a: "Transcripts of agent sessions run inside a git repository, with the repository, branch and commits they belong to — and only once isy init has connected the machine. Nothing else on disk is sent, and the transcripts travel redacted.",
   },
   {
     q: "Is my transcript rewritten?",
     a: "Never on disk: the transcript is evidence, and its hash has to keep being true. What is uploaded is a copy — secrets replaced by placeholders, absolute paths rewritten to repo-relative or to ~/…, prompts and the agent's thinking never quoted back.",
   },
   {
-    q: "Why do most of my pull requests get no comment?",
-    a: "Because code decides publication, not the model. On the Codex corpus 73 of 94 eligible pull requests got nothing. Having nothing to say means silence, not a comment saying so.",
+    q: "Which pull requests get a comment?",
+    a: "The ones a session of yours matches. The comment carries notes when the session showed something the diff does not, and a one-line summary when it did not. A pull request no session matched gets nothing.",
+  },
+  {
+    q: "What counts toward my plan?",
+    a: "One analysis per run over a pull request's sessions. A push that changes nothing since the last run and a pull request with no session behind it count nothing; a very long session counts as several analyses.",
   },
   {
     q: "Which agents are supported?",
@@ -69,9 +77,8 @@ export default function PricingPage() {
           Pay for the pull requests that had something to say.
         </Claim>
         <p className="max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
-          Stage 0 runs on your machine on every plan, and silence costs nothing
-          on all of them. What a plan buys is how many repositories are watched
-          and how many pull requests reach the model behind them.
+          Silence costs nothing on every plan. What a plan buys is how many
+          repositories you see and how many pull requests ISY analyses in them.
         </p>
       </Section>
 

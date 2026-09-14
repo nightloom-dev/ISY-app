@@ -8,7 +8,6 @@ import { Section04 } from "@/components/landing/section-04"
 import { Section05 } from "@/components/landing/section-05"
 import { Section06 } from "@/components/landing/section-06"
 import { Section07 } from "@/components/landing/section-07"
-import { Section08 } from "@/components/landing/section-08"
 import { Section09 } from "@/components/landing/section-09"
 
 export const metadata: Metadata = {
@@ -27,8 +26,12 @@ export const metadata: Metadata = {
  * padding and claim scale come from `rhythm.md` and are passed as props, so
  * the rhythm is readable from this file alone:
  *
- *   width    full · narrow · full · split · full · full · split · narrow · narrow
- *   surface  base · raised · raised · raised · sunken · sunken · base · base · raised
+ *   width    full · narrow · full · split · full · full · split · narrow
+ *   surface  base · raised · raised · raised · sunken · sunken · base · raised
+ *
+ * There is no 08 between 07 and 09 any more: it audited local transcripts with
+ * the on-machine analysis, and how ISY analyses is not something the public
+ * page shows.
  */
 export default function LandingPage() {
   return (
@@ -62,7 +65,6 @@ export default function LandingPage() {
       <Section05 />
       <Section06 />
       <Section07 />
-      <Section08 />
       <Section09 />
     </main>
   )

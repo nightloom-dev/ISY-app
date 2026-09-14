@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { parseTier } from "./account.js";
 import type { Tier } from "./account.js";
 import { prisma } from "./db.js";
+import { worksOn } from "./github.js";
 import { bearerToken, hashToken } from "./tokens.js";
 
 /**
@@ -146,28 +147,94 @@ export async function userTier(userId: string): Promise<Tier> {
   return parseTier(row?.membership?.workspace.plan ?? row?.plan);
 }
 
+/** How long GitHub's answer on who works on a repository stands before it is asked again. */
+const ACCESS_TTL_MS = 10 * 60_000;
+
 /**
- * The repositories this user may look at.
- *
- * `Analysis` has no owner: it is keyed by repository, and a pull request can be
- * analysed from sessions several people uploaded. The only link a user has to a
- * repository is having uploaded a session for it, so that is the scope.
- *
- * ponytail: this is "whoever uploaded, sees" — not GitHub's permission model.
- * Replace with installation membership once an `Installation` table exists.
+ * ponytail: per process and never pruned — one entry per account and repository
+ * it uploaded for, small on one server. Shared storage once there are several.
  */
-export async function userRepos(userId: string): Promise<string[]> {
-  return reposOf([userId]);
+const accessAnswers = new Map<string, { allowed: boolean; until: number }>();
+
+async function mayRead(repoFullName: string, login: string, check: typeof worksOn): Promise<boolean> {
+  const key = `${login} ${repoFullName}`;
+  const known = accessAnswers.get(key);
+  if (known && known.until > Date.now()) return known.allowed;
+  try {
+    const allowed = await check(repoFullName, login);
+    accessAnswers.set(key, { allowed, until: Date.now() + ACCESS_TTL_MS });
+    return allowed;
+  } catch {
+    // GitHub not answering is not a "yes": the last answer it gave stands, and
+    // without one the repository stays shut until it answers.
+    return known?.allowed ?? false;
+  }
 }
 
 /**
- * The same scope for several people at once: a workspace's pool is counted over
- * everything its seats have uploaded (`billing.ts:poolUsage`).
+ * The repositories this user may look at: the ones they uploaded a session for
+ * that GitHub says they work on.
+ *
+ * `Analysis` has no owner: it is keyed by repository, and a pull request can be
+ * analysed from sessions several people uploaded. An upload is the link, but the
+ * name on it is whatever the client sent — counting that alone handed any
+ * repository's analyses, transcripts included, to whoever typed its name. So
+ * GitHub is asked too (`github.ts:worksOn`), and asked again every
+ * `ACCESS_TTL_MS`: someone removed from the repository stops seeing it within
+ * minutes. A repository the App is not installed on has nobody to ask and stays
+ * shut — which is also why a server with no GitHub App configured shows none.
+ *
+ * `check` is there for tests.
+ */
+export async function userRepos(userId: string, check = worksOn): Promise<string[]> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { githubLogin: true },
+  });
+  if (!user) return [];
+  const uploaded = await uploadedRepos(userId);
+  const allowed = await Promise.all(
+    uploaded.map((repo) => mayRead(repo, user.githubLogin, check)),
+  );
+  return uploaded.filter((_, index) => allowed[index]);
+}
+
+/**
+ * The repositories a pool is counted over (`billing.ts:poolUsage`): the ones an
+ * analysis was built from its members' sessions for. Not the names on uploads —
+ * those would put another repository's runs on the meter of whoever typed its
+ * name, and the meter would tell them how busy it is. Not `userRepos` either:
+ * the gate runs before every paid call and must not wait on GitHub, and the
+ * database is enough, because a session gets into an analysis only once GitHub
+ * said its author works on the repository (`matching.ts:withRepoAccess`).
+ *
+ * ponytail: `Analysis.sessionIds` has no GIN index, so this scans the table on
+ * every gate and upload — fine for thousands of rows. Index it, or keep a
+ * user-repository table written at match time, when it is not.
  */
 export async function reposOf(userIds: readonly string[]): Promise<string[]> {
   if (userIds.length === 0) return [];
-  const rows = await prisma.session.findMany({
+  const sessions = await prisma.session.findMany({
     where: { userId: { in: [...userIds] } },
+    select: { id: true },
+  });
+  if (sessions.length === 0) return [];
+  const rows = await prisma.analysis.findMany({
+    where: { sessionIds: { hasSome: sessions.map((session) => session.id) } },
+    distinct: ["repoFullName"],
+    select: { repoFullName: true },
+  });
+  return rows.map((row) => row.repoFullName);
+}
+
+/**
+ * Every repository this user has uploaded a session for, named as the client
+ * named it. Never read through on its own: `userRepos` asks GitHub about each,
+ * and the account screen only counts them, to tell a started account from a new one.
+ */
+export async function uploadedRepos(userId: string): Promise<string[]> {
+  const rows = await prisma.session.findMany({
+    where: { userId },
     distinct: ["repoFullName"],
     select: { repoFullName: true },
   });

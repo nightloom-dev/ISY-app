@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type { SignalCategory } from "isy/types";
-import type { CascadeStage } from "./cascade.js";
 import { SURVIVAL_EXEMPT } from "./gate.js";
 import type { SignalEvidence } from "./evidence.js";
 import { maskSignals } from "./mask.js";
@@ -15,9 +14,7 @@ export const MARKER = "<!-- isy:report:v1 -->";
 
 const HEADING = "### 🔍 ISY — agent session notes";
 const NO_SIGNALS = "No signals in the latest revision. Previous findings were resolved or removed.";
-const CLEAN = "Analysed, nothing above the publication threshold.";
-const STAGE0 =
-  "Sessions matched, but the stage-0 heuristics gate filtered them all out (too short or no file edits). Nothing to analyse.";
+const CLEAN = "Analysed, nothing to note in this revision.";
 const FAILED =
   "Analysis could not finish on this revision, so this is not a clean result. It runs again on the next push or session upload.";
 
@@ -35,17 +32,14 @@ export const CATEGORY_LABELS: Record<SignalCategory, string> = {
   stale_context: "Resumed on stale context",
 };
 
-/** How far the cascade got, in the reviewer's words rather than stage numbers. */
-const STAGE_LABELS: Record<CascadeStage, string> = {
-  heuristics: "heuristics",
-  flash: "triage",
-  pro: "deep analysis",
-};
-
-/** What one run of the cascade did, independent of what it found. */
+/**
+ * What one run did, independent of what it found. How far the analysis got is
+ * deliberately not here: the comment is public in someone else's repository,
+ * and "stopped at triage" tells every reader how ISY decides without telling
+ * the reviewer anything to act on.
+ */
 export interface RunSummary {
   sessionCount: number;
-  stage: CascadeStage;
   analysisId: string;
 }
 
@@ -344,13 +338,9 @@ export function renderStarted(
  * "nothing above the threshold" on a pull request nobody analysed is a pass a
  * reviewer merges on.
  */
-export function renderFailed({ sessionCount, stage, analysisId }: RunSummary): string {
+export function renderFailed({ sessionCount, analysisId }: RunSummary): string {
   const n = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
-  return [
-    HEADING,
-    FAILED,
-    footer(line(`${n} matched`, `stopped at ${STAGE_LABELS[stage]}`, reportLink(analysisId))),
-  ].join("\n\n");
+  return [HEADING, FAILED, footer(line(`${n} matched`, reportLink(analysisId)))].join("\n\n");
 }
 
 /**
@@ -412,22 +402,18 @@ export function renderReport({ signals: stored, sessionCount, analysisId, ...pr 
  * silence is the product decision, and the caller keeps it.
  *
  * `hadSignals` picks the wording: retiring findings that were published before
- * is a different message from a run that never had any. A clean run stopped at
- * stage 0 gets its own line so a heuristics reject is not read as "nothing above
- * the threshold" after a deep pass.
+ * is a different message from a run that never had any. Why a run had nothing
+ * to say is not: every reason reads the same line, so the comment never tells
+ * the repository how the analysis decided.
  */
 export function renderNoSignals({
   sessionCount,
-  stage,
   analysisId,
   hadSignals,
 }: RunSummary & { hadSignals: boolean }): string {
-  const body = hadSignals ? NO_SIGNALS : stage === "heuristics" && sessionCount > 0 ? STAGE0 : CLEAN;
   return [
     HEADING,
-    body,
-    footer(
-      line(sessionsPhrase(sessionCount), sessionCount > 0 && STAGE_LABELS[stage], reportLink(analysisId)),
-    ),
+    hadSignals ? NO_SIGNALS : CLEAN,
+    footer(line(sessionsPhrase(sessionCount), reportLink(analysisId))),
   ].join("\n\n");
 }
