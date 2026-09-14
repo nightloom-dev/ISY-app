@@ -67,3 +67,11 @@ export function settingsHref(section?: string): string {
 
 /** Where an upsell sends the reader: the plans, not the landing page's anchor. */
 export const PRICING_PATH = "/pricing"
+
+/**
+ * Where people reach us fastest, shown on `/contact` and `/support`. Kept in one
+ * place so a changed handle cannot leave the two pages pointing at different
+ * accounts.
+ */
+export const TELEGRAM = { handle: "@unwinned", href: "https://t.me/unwinned" }
+export const X = { handle: "@nightloom_dev", href: "https://x.com/nightloom_dev" }

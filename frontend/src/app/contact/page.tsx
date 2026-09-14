@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 
 import { Claim, Footer, Section, TopBar } from "@/components/landing/chrome"
+import { TELEGRAM, X } from "@/lib/routes"
 
 import { CopyEmail } from "./copy-email"
 
@@ -14,9 +15,6 @@ export const metadata: Metadata = {
 const ISSUES_URL = "https://github.com/nightloom-dev/ISY/issues"
 
 const EMAIL = "founders@isy.dev"
-
-const TELEGRAM = { handle: "@unwinned", href: "https://t.me/unwinned" }
-const X = { handle: "@0xunwinned", href: "https://x.com/0xunwinned" }
 
 /** The copy line's own hover, so the links in the row under it read as the same kind of thing. */
 const META_LINK =

@@ -1,8 +1,15 @@
 import type { Metadata } from "next"
+import Link from "next/link"
+
+import { TELEGRAM, X } from "@/lib/routes"
 
 export const metadata: Metadata = {
   title: "Support — ISY",
 }
+
+/** The upsell's button (`components/upsell.tsx`): the filled link the product screens already use. */
+const CHANNEL =
+  "rounded-sm bg-fg-strong px-3 py-1.5 text-meta text-canvas transition-opacity hover:opacity-90"
 
 export default function SupportPage() {
   return (
@@ -19,8 +26,26 @@ export default function SupportPage() {
             <p className="text-body font-medium text-fg">
               Need help or have questions?
             </p>
-            <p className="text-meta text-fg-muted">
-              Support features and documentation are coming soon.
+            <p className="max-w-110 text-meta text-fg-muted">
+              For the fastest help, message us on Telegram or X — that is where
+              we answer first.
+            </p>
+
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+              <a href={TELEGRAM.href} target="_blank" rel="noreferrer" className={CHANNEL}>
+                Telegram {TELEGRAM.handle} ↗
+              </a>
+              <a href={X.href} target="_blank" rel="noreferrer" className={CHANNEL}>
+                X {X.handle} ↗
+              </a>
+            </div>
+
+            <p className="mt-2 text-meta text-fg-muted">
+              Setup, commands and troubleshooting are in the{" "}
+              <Link href="/docs" className="underline underline-offset-4 hover:text-fg">
+                docs
+              </Link>
+              .
             </p>
           </div>
         </div>
