@@ -16,9 +16,30 @@ const ISSUES_URL = "https://github.com/nightloom-dev/ISY/issues"
 
 const EMAIL = "founders@isy.dev"
 
-/** The copy line's own hover, so the links in the row under it read as the same kind of thing. */
-const META_LINK =
-  "transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:duration-[var(--duration-fast)]"
+/**
+ * The CTA's shape and motion, outlined instead of filled: as tall and as easy to
+ * hit as the email button beside them, one step quieter, so the column still has
+ * one primary action.
+ */
+const CHANNEL =
+  "inline-flex h-9 items-center gap-2 rounded-full border border-border-strong px-4 text-l-caption font-semibold text-fg-strong transition-[background-color,border-color,scale] duration-[var(--duration-base)] ease-out hover:border-fg-muted hover:bg-white/[0.06] hover:duration-[var(--duration-fast)] active:scale-[0.99] active:duration-[80ms]"
+
+/** Lucide dropped its brand icons, so both marks are inlined, as `sign-in-button.tsx` does GitHub's. */
+function TelegramMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4 fill-current" aria-hidden focusable="false">
+      <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" />
+    </svg>
+  )
+}
+
+function XMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-3.5 fill-current" aria-hidden focusable="false">
+      <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z" />
+    </svg>
+  )
+}
 
 /** Repeated verbatim in 09 and in the top bar; two more copies in one file is one too many. */
 const CTA =
@@ -152,18 +173,23 @@ export default function ContactPage() {
                 <span aria-hidden>·</span>
                 <span>&lt;12h response SLA</span>
               </p>
-              {/* The same people where they answer fastest. Meta like the row
-                  above, not a second button: the email stays the one call to
-                  action in this column. */}
-              <p className="mt-2 flex flex-wrap items-center gap-2 font-mono text-l-meta text-fg-muted">
-                <a href={TELEGRAM.href} target="_blank" rel="noreferrer" className={META_LINK}>
-                  Telegram {TELEGRAM.handle} ↗
-                </a>
-                <span aria-hidden>·</span>
-                <a href={X.href} target="_blank" rel="noreferrer" className={META_LINK}>
-                  X {X.handle} ↗
-                </a>
+              {/* The same people where they answer fastest, under an eyebrow
+                  of the same kind as the track's own, so the pair reads as a
+                  second way through this door rather than a footnote to it. */}
+              <p className="mt-l-stack-lg mb-l-stack-sm font-mono text-l-code-sm tracking-wider text-fg-muted">
+                FASTEST REPLY
               </p>
+              <div className="flex flex-wrap gap-2">
+                <a href={TELEGRAM.href} target="_blank" rel="noreferrer" className={CHANNEL}>
+                  <TelegramMark />
+                  Telegram
+                  <span className="font-mono font-normal text-fg-muted">{TELEGRAM.handle}</span>
+                </a>
+                <a href={X.href} target="_blank" rel="noreferrer" className={CHANNEL}>
+                  <XMark />
+                  <span className="font-mono font-normal text-fg-muted">{X.handle}</span>
+                </a>
+              </div>
             </div>
           </div>
         </div>
