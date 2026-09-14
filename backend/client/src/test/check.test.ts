@@ -85,7 +85,8 @@ test("announces itself as active once the token and both hooks are in place", as
   const report = await collectCheck();
   assert.equal(report.ok, true);
   assert.deepEqual(report.missingHooks, []);
-  assert.equal(formatCheck(report, NOW), "ISY 0.1.0 active · unwinned · hooks ok · last upload 3h ago");
+  // The version is the package's own, read at runtime: pinning it here broke on every release.
+  assert.equal(formatCheck(report, NOW), `ISY ${report.version} active · unwinned · hooks ok · last upload 3h ago`);
 });
 
 test("names the hook that is missing instead of claiming to work", async () => {
@@ -147,7 +148,7 @@ test("the session start hook prints one JSON line the client can display", async
 
   assert.equal(printed.length, 1);
   const payload: unknown = JSON.parse(printed[0]!);
-  assert.match((payload as { systemMessage: string }).systemMessage, /ISY 0\.1\.0 active/);
+  assert.match((payload as { systemMessage: string }).systemMessage, /ISY \d+\.\d+\.\d+ active/);
 });
 
 test("the session start hook stays silent rather than breaking the session", async () => {
