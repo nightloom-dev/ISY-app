@@ -3,7 +3,7 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 
 import { cn } from "@/lib/utils"
-import { TopBar } from "@/components/landing/chrome"
+import { Footer, TopBar } from "@/components/landing/chrome"
 
 import { DOCS, docHref, type Doc } from "../content"
 
@@ -167,6 +167,8 @@ export default async function DocsPage({ params }: PageProps<"/docs/[[...slug]]"
           </ul>
         </aside>
       </div>
+
+      <Footer />
     </div>
   )
 }

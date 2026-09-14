@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 
 import { cn } from "@/lib/utils"
-import { Caption, Section } from "@/components/landing/chrome"
+import { Caption, Footer, Section } from "@/components/landing/chrome"
 
 export const metadata: Metadata = {
   title: "ISY — the ten kinds of finding",
@@ -130,6 +130,7 @@ export default function CategoriesPage() {
           </Caption>
         </div>
       </Section>
+      <Footer />
     </main>
   )
 }

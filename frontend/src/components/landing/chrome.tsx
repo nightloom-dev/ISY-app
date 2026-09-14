@@ -290,15 +290,15 @@ const NAV = [
  * The footer's own list, not the nav's.
  *
  * It used to be `NAV` itself, which was right while the two wanted the same
- * three links. They no longer do: the legal documents have to be reachable from
- * every page, and the top bar is three links and a CTA — a reader at the top of
- * the page is deciding whether to try the product, not reading a privacy policy.
- * The bottom of the page is where a document like that is looked for.
+ * three links. They no longer do: the top bar sells the product — Pricing,
+ * Docs, Contact — and the bottom of the page is where a reader looks for the
+ * legal documents and for the source. Repeating the bar's three links under it
+ * only made the footer a second, weaker copy of the header.
  */
 const FOOTER_NAV = [
-  ...NAV,
   { label: "Privacy", href: PRIVACY_PATH },
   { label: "Terms", href: TERMS_PATH },
+  { label: "GitHub", href: "https://github.com/nightloom-dev" },
 ] as const
 
 export function TopBar({
@@ -363,11 +363,12 @@ export function TopBar({
 }
 
 /**
- * The landing is drawn without one on purpose, so this is not on it: a page
- * that is only three sections long needs somewhere to end.
+ * Every public page ends with this, the landing included: a reader who has
+ * scrolled to the bottom is looking for the legal documents or the source, and
+ * a page that ends on its last section leaves them nowhere to look.
  *
- * The row wraps rather than scrolls. Five links at 13px clear a 375 viewport by
- * a few pixels, which is not a margin worth trusting to one more entry.
+ * The row wraps rather than scrolls. Three links at 13px clear a 375 viewport
+ * with room to spare.
  */
 export function Footer() {
   return (
@@ -385,6 +386,12 @@ export function Footer() {
             <li key={label}>
               <Link
                 href={href}
+                /* One list, one of whose entries leaves the site. `Link` handles
+                   an absolute href fine, but the tab it opens has to be cut
+                   loose from this one. */
+                {...(href.startsWith("http")
+                  ? { target: "_blank", rel: "noreferrer noopener" }
+                  : {})}
                 className="text-l-caption text-fg-muted transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:duration-[var(--duration-fast)]"
               >
                 {label}
