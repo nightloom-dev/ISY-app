@@ -578,6 +578,30 @@ export type AccountData = {
     findings: number
     sessions: number
   }
+  /**
+   * This account's referral code and what it has brought in. The code is minted
+   * the first time this screen is opened, so it is always here.
+   */
+  referral: {
+    code: string
+    /**
+     * The whole link to share, or null when the server has no dashboard address
+     * configured — the code still works typed into the box.
+     */
+    url: string | null
+    /** Accounts that signed up on this code. */
+    invited: number
+    /** Credits this code has actually paid out, over all time. */
+    earned: number
+    /**
+     * The cut of every payment those accounts make, as a fraction — printed as
+     * a percentage. It is paid for as long as they keep paying, which is why
+     * `invited` can stand well ahead of `earned`.
+     */
+    share: number
+    /** What the invited account gets for arriving, in credits. */
+    signupCredits: number
+  }
   /** Repositories that have ever uploaded a session — a state, not a tally. */
   repos: number
   agents: AgentKind[]

@@ -4,6 +4,7 @@ import Fastify from "fastify";
 import { startWorker } from "./queue.js";
 import { registerAccountRoutes } from "./routes/account.js";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { registerCodeRoutes } from "./routes/codes.js";
 import { registerDashboardRoutes } from "./routes/dashboard.js";
 import { registerKeyRoutes } from "./routes/keys.js";
 import { registerPairingRoutes } from "./routes/pairing.js";
@@ -60,6 +61,7 @@ await registerWebhookRoutes(app);
 await registerReportRoutes(app);
 await registerDashboardRoutes(app);
 await registerAccountRoutes(app);
+await registerCodeRoutes(app);
 
 const port = Number(process.env.PORT ?? 3000);
 app

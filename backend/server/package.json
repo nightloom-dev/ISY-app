@@ -15,6 +15,8 @@
     "inspect-transcript": "tsx src/scripts/inspect-transcript.ts",
     "backfill-pr-state": "tsx src/scripts/backfill-pr-state.ts",
     "credits": "tsx src/scripts/credits.ts",
+    "codes": "tsx src/scripts/codes.ts",
+    "payments": "tsx src/scripts/payments.ts",
     "team": "tsx src/scripts/team.ts",
     "costs": "tsx src/scripts/costs.ts",
     "eval:triage": "tsx src/scripts/eval-triage.ts",

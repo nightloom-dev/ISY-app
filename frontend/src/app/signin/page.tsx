@@ -46,15 +46,26 @@ const SCOPE_NOTES = [
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ returnTo?: string | string[]; error?: string | string[] }>
+  searchParams: Promise<{
+    returnTo?: string | string[]
+    error?: string | string[]
+    ref?: string | string[]
+  }>
 }) {
   const query = await searchParams
   const returnTo = typeof query.returnTo === "string" ? query.returnTo : undefined
   const failure = typeof query.error === "string" ? query.error : undefined
+  // A referral link points here rather than at the landing: this is the page
+  // that turns a visitor into an account, and the code has to survive the round
+  // trip to GitHub. It is passed along, not trusted — the server shapes it,
+  // binds it to the OAuth `state`, and redeems it only if the callback is the
+  // one that created the account (`backend/server/src/routes/auth.ts`).
+  const ref = typeof query.ref === "string" ? query.ref : undefined
 
-  const href = returnTo
-    ? `${GITHUB_AUTH_PATH}&returnTo=${encodeURIComponent(returnTo)}`
-    : GITHUB_AUTH_PATH
+  const href =
+    GITHUB_AUTH_PATH +
+    (returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : "") +
+    (ref ? `&ref=${encodeURIComponent(ref)}` : "")
 
   // `Object.hasOwn`, not `??`: the code comes off the query string, and a plain
   // object answers `toString` or `constructor` with a function — which is not
@@ -88,6 +99,13 @@ export default async function SignInPage({
           href={href}
           label={failureText ? "Try again" : "Continue with GitHub"}
         />
+
+        {ref && !failureText && (
+          <p className="w-full text-center text-meta text-fg-muted">
+            You are signing up on a referral link. The credits it carries land
+            on your account as soon as you are in.
+          </p>
+        )}
 
         {/* Three lines under the button, flat: what the sign-in takes, what it
             does not, and who touches the repository instead. */}

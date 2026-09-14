@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import {
+  REFERRAL_SHARE,
   SPEND_WEEKS,
   avatarUrl,
   countFindings,
@@ -12,8 +13,10 @@ import {
 import type { RunSignals } from "../account.js";
 import { authenticate, reposOf, uploadedRepos } from "../auth.js";
 import { accountFor, creditBalance, poolUsage } from "../billing.js";
+import { REFERRAL_SIGNUP_CREDITS, referralCodeFor, referralStats } from "../codes.js";
 import { agentsSeen } from "../dashboard.js";
 import { prisma } from "../db.js";
+import { webBaseUrl } from "./auth.js";
 
 /**
  * The account screen. Counted over the pool's repositories (`auth.ts:reposOf`),
@@ -106,29 +109,46 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
     // moment nothing actually stops. Outside a workspace the pool is one person.
     const poolRepos = await reposOf(billing.memberIds);
 
-    const [counts, analyses, credits, sessions, agents, spendRows] = await Promise.all([
-      prCounts(poolRepos, cycle.start),
-      poolUsage(billing, cycle.start),
-      creditBalance(billing.memberIds),
-      prisma.session.count({ where: { userId, createdAt: { gte: cycle.start } } }),
-      prisma.session.findMany({
-        where: { userId },
-        distinct: ["agent"],
-        select: { agent: true },
-      }),
-      poolRepos.length === 0
-        ? []
-        : prisma.analysis.findMany({
-            where: { repoFullName: { in: poolRepos }, createdAt: { gte: spendSince(now) } },
-            select: {
-              outcome: true,
-              costUsd: true,
-              tokensIn: true,
-              tokensOut: true,
-              durationMs: true,
-            },
-          }),
-    ]);
+    const [counts, analyses, credits, sessions, agents, spendRows, referralCode, referral] =
+      await Promise.all([
+        prCounts(poolRepos, cycle.start),
+        poolUsage(billing, cycle.start),
+        creditBalance(billing.memberIds),
+        prisma.session.count({ where: { userId, createdAt: { gte: cycle.start } } }),
+        prisma.session.findMany({
+          where: { userId },
+          distinct: ["agent"],
+          select: { agent: true },
+        }),
+        poolRepos.length === 0
+          ? []
+          : prisma.analysis.findMany({
+              where: { repoFullName: { in: poolRepos }, createdAt: { gte: spendSince(now) } },
+              select: {
+                outcome: true,
+                costUsd: true,
+                tokensIn: true,
+                tokensOut: true,
+                durationMs: true,
+              },
+            }),
+        // Minted on first sight of this screen rather than at sign-up: most
+        // accounts never look, and a row per account that never earns anything
+        // is a row for nothing (`codes.ts:referralCodeFor`).
+        referralCodeFor(userId),
+        referralStats(userId),
+      ]);
+
+    // The link is built here because the server is where the dashboard's
+    // address is known; a browser could only guess it from the origin it
+    // happens to be on. Without one configured the code still stands on its
+    // own — it can be typed into the box on this page.
+    let referralUrl: string | null = null;
+    try {
+      referralUrl = `${webBaseUrl()}/signin?ref=${encodeURIComponent(referralCode)}`;
+    } catch {
+      referralUrl = null;
+    }
 
     return {
       profile: {
@@ -172,6 +192,24 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
         prs: counts.prs,
         findings: counts.findings,
         sessions,
+      },
+      /**
+       * This account's own code, what it has brought in, and what both ends of
+       * it are worth. The two ends are not the same kind of thing and the
+       * screen has to say so: the invited account gets credits for arriving,
+       * and this account gets a share of everything they ever pay
+       * (`billing.ts:payReferrer`) — so `invited` can stand well ahead of
+       * `earned`, and does, for anyone who invited people who never paid.
+       */
+      referral: {
+        code: referralCode,
+        url: referralUrl,
+        invited: referral.invited,
+        /** Credits this code has actually paid out, over all time. */
+        earned: referral.earned,
+        /** The cut, as a fraction: the screen prints it as a percentage. */
+        share: REFERRAL_SHARE,
+        signupCredits: REFERRAL_SIGNUP_CREDITS,
       },
       // Named, not readable: the screen's "has this account started" is
       // answered by uploads, and a first pull request may not be analysed yet.

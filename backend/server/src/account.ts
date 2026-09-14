@@ -26,6 +26,29 @@ export function parseTier(plan: string | null | undefined): Tier {
 }
 
 /**
+ * The plan an account is actually on, which is the column only while the term
+ * on it is still running.
+ *
+ * `User.renewsAt` is a plan's end date now that a code can grant one
+ * (`codes.ts`), and a term that has run out has to stop meaning something. It
+ * stops here, on the read, rather than in a nightly job that downgrades rows: a
+ * plan nobody has read is a plan nobody has spent, and the job would be a
+ * second thing to be wrong about the same date.
+ *
+ * `null` is a plan with no end — every account that was on one before codes
+ * existed, and every account a provider will one day keep renewing.
+ */
+export function effectiveTier(
+  plan: string | null | undefined,
+  renewsAt: Date | null | undefined,
+  now: Date,
+): Tier {
+  const tier = parseTier(plan);
+  if (tier === "free" || !renewsAt) return tier;
+  return renewsAt.getTime() > now.getTime() ? tier : "free";
+}
+
+/**
  * The avatar, from the numeric id rather than the login: GitHub keeps serving it
  * after a rename, which `https://github.com/<login>.png` does not. Nothing is
  * stored and nothing is fetched — the OAuth token is used once at sign-in and
@@ -261,6 +284,41 @@ export function analysesFor(tokensIn: number): number {
  */
 export function affordableParts(budget: number, partTokens: number, maxParts: number): number {
   return Math.max(1, Math.min(maxParts, Math.floor(budget / analysesFor(partTokens))));
+}
+
+/**
+ * What one credit sells for.
+ *
+ * The same sizing rule the table above is built on, read backwards: a plan may
+ * spend at most half its price on models, and a paid run costs USD 0.186 at the
+ * 90th percentile, so an analysis is sold at `2 * 0.186 / 0.98` — 38 cents,
+ * rounded up to the 40 that credits are actually priced at. It is here rather
+ * than in `billing.ts` because it is a number, not a row, and because the
+ * referral share below is computed from it.
+ */
+export const CREDIT_PRICE_USD = 0.4;
+
+/**
+ * What an account earns on everything the accounts it invited ever pay —
+ * subscriptions and credit purchases alike, for as long as they keep paying.
+ */
+export const REFERRAL_SHARE = 0.1;
+
+/**
+ * That share of one payment, in credits.
+ *
+ * Paid in analyses rather than dollars because there is nowhere to pay dollars
+ * to: no provider, no payout rail, and an owed balance nobody can withdraw is a
+ * number on a screen and nothing else. Credits are spendable the moment they
+ * land, and they are the unit the rest of this screen is already in.
+ *
+ * Rounded to the nearest credit, so a payment under two dollars can round to
+ * nothing. That is the honest shape of paying a percentage in a currency whose
+ * smallest unit is forty cents.
+ */
+export function referralShareCredits(amountUsd: number): number {
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return 0;
+  return Math.round((amountUsd * REFERRAL_SHARE) / CREDIT_PRICE_USD);
 }
 
 /**
