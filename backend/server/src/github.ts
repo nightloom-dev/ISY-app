@@ -87,10 +87,19 @@ export async function prChangedFiles(
 }
 
 /**
- * Whether this GitHub account works on the repository: an outside collaborator,
- * a member with access through a team or the organisation's base permission, or
- * an owner. Asked with the installation's own token, which needs nothing past
- * the metadata permission every App has.
+ * Whether this GitHub account works on the repository: a direct collaborator, or
+ * anyone who can push to it — an owner, a member through a team or the
+ * organisation's base permission. Asked with the installation's own token, which
+ * needs nothing past the metadata permission every App has.
+ *
+ * Two questions, because that token sees only half of the answer to the first:
+ * without the organisation's Members permission, `checkCollaborator` is 404 for
+ * an owner or a team member. The permission level still knows them, but it can't
+ * stand alone: on a public repository every GitHub account reads as `read`. So
+ * past the direct list only write access counts.
+ * ponytail: a read-only member of a private repository reads as no; `repos.get`
+ * telling private from public would let `read` count there, if such members
+ * ever need their sessions analysed.
  *
  * Only a 404 is "no". Anything else throws, so a GitHub outage retries the job
  * instead of quietly dropping every session from the pull request.
@@ -101,11 +110,22 @@ export async function isCollaborator(
   login: string,
 ): Promise<boolean> {
   const [owner, repo] = splitRepo(repoFullName);
+  const notFound = (cause: unknown) => (cause as { status?: unknown } | null)?.status === 404;
   try {
     await octokit.rest.repos.checkCollaborator({ owner, repo, username: login });
     return true;
   } catch (cause) {
-    if ((cause as { status?: unknown } | null)?.status === 404) return false;
+    if (!notFound(cause)) throw cause;
+  }
+  try {
+    const { data } = await octokit.rest.repos.getCollaboratorPermissionLevel({
+      owner,
+      repo,
+      username: login,
+    });
+    return data.permission === "admin" || data.permission === "write";
+  } catch (cause) {
+    if (notFound(cause)) return false;
     throw cause;
   }
 }

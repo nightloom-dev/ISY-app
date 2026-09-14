@@ -15,15 +15,27 @@ const BRANCH = "feat/x";
 const SHA = "a".repeat(40);
 const NOW = new Date("2026-09-14T12:00:00.000Z");
 
-/** GitHub as the installation sees it: the status the collaborator check answers per login. */
-function github(status: (login: string) => number): Octokit {
+/**
+ * GitHub as the installation sees it: the status the collaborator check answers
+ * per login, and the permission level (or a failing status) behind a 404 there.
+ */
+function github(
+  status: (login: string) => number,
+  permission: (login: string) => string | number = () => "none",
+): Octokit {
+  const fail = (code: number) => Object.assign(new Error(`HTTP ${code}`), { status: code });
   return {
     rest: {
       repos: {
         checkCollaborator: async ({ username }: { username: string }) => {
           const code = status(username);
           if (code === 204) return { status: 204 };
-          throw Object.assign(new Error(`HTTP ${code}`), { status: code });
+          throw fail(code);
+        },
+        getCollaboratorPermissionLevel: async ({ username }: { username: string }) => {
+          const level = permission(username);
+          if (typeof level === "number") throw fail(level);
+          return { status: 200, data: { permission: level } };
         },
       },
     },
@@ -33,9 +45,10 @@ function github(status: (login: string) => number): Octokit {
 test("naming a repository in an upload opens nothing: GitHub decides who reads it and who joins its pull requests", {
   skip: !database,
 }, async (t) => {
-  const [member, stranger] = await Promise.all(
+  const [member, owner, stranger] = await Promise.all(
     [
       [-12, "repo-access-db-test-member"],
+      [-14, "repo-access-db-test-owner"],
       [-13, "repo-access-db-test-stranger"],
     ].map(([githubId, githubLogin]) =>
       prisma.user.upsert({
@@ -52,7 +65,7 @@ test("naming a repository in an upload opens nothing: GitHub decides who reads i
   };
   t.after(async () => {
     await clean();
-    await prisma.user.deleteMany({ where: { id: { in: [member.id, stranger.id] } } });
+    await prisma.user.deleteMany({ where: { id: { in: [member.id, owner.id, stranger.id] } } });
   });
   await clean();
 
@@ -73,6 +86,8 @@ test("naming a repository in an upload opens nothing: GitHub decides who reads i
       },
     });
   const own = await seed(member.id, "member-session");
+  // An organisation owner is on no collaborator list the installation can read.
+  const owned = await seed(owner.id, "owner-session");
   // The repository's name and the pull request's commit: everything the upload
   // route checks, and everything a stranger can read off a public repository.
   await seed(stranger.id, "stranger-session");
@@ -94,18 +109,23 @@ test("naming a repository in an upload opens nothing: GitHub decides who reads i
     prCreatedAt: NOW,
     commitShas: [SHA],
   });
-  assert.equal(sessions.length, 2);
+  assert.equal(sessions.length, 3);
+  // A public repository gives every account `read`: past the direct list only write counts.
   const kept = await withRepoAccess(
-    github((login) => (login === member.githubLogin ? 204 : 404)),
+    github(
+      (login) => (login === member.githubLogin ? 204 : 404),
+      (login) => (login === owner.githubLogin ? "admin" : "read"),
+    ),
     REPO,
     sessions,
   );
   assert.deepEqual(
-    kept.map((session) => session.id),
-    [own.id],
+    kept.map((session) => session.id).sort(),
+    [own.id, owned.id].sort(),
   );
   // Here an outage throws, so the job retries instead of dropping everyone.
   await assert.rejects(withRepoAccess(github(() => 502), REPO, sessions));
+  await assert.rejects(withRepoAccess(github(() => 404, () => 502), REPO, sessions));
 
   // The meter. What the queue records is what puts a repository on it.
   assert.deepEqual(await reposOf([member.id]), []);
