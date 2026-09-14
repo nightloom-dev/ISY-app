@@ -19,6 +19,15 @@
 		reverse_proxy backend:3000
 	}
 
+	# Аплоад сессии тоже идёт на бэкенд напрямую. Роутер Next копирует тело каждого
+	# запроса с лимитом experimental.proxyClientMaxBodySize (10 МБ) и молча режет
+	# остальное, а сессия длиной в день сжимается в 11+ МБ: бэкенд получал обрывок,
+	# клиент — 500 от фронта, и в логах бэкенда не оставалось ничего. Потолок тела
+	# держит сам бэкенд (routes/sessions.ts:MAX_BODY_BYTES).
+	handle /api/v1/sessions {
+		reverse_proxy backend:3000
+	}
+
 	# Всё остальное — фронту, он сам проксирует /api, /auth, /healthz и /r.
 	handle {
 		reverse_proxy frontend:3001
