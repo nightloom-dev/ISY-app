@@ -9,7 +9,7 @@ import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import { candidateDigest, prCandidateDigest } from "../cascade.js";
 import { prisma } from "../db.js";
-import { backfillDigests, reusableAnalysis, touchesSignalFiles } from "../queue.js";
+import { backfillDigests, reusableAnalysis } from "../queue.js";
 import { gitMoved, registerSessionRoutes, supersedes } from "../routes/sessions.js";
 import { hashToken } from "../tokens.js";
 import type { Candidate } from "isy/types";
@@ -365,16 +365,6 @@ test("the candidate digest ignores order and notices wording", () => {
   assert.equal(prCandidateDigest(["x", "y"]), prCandidateDigest(["y", "x"]));
 });
 
-test("a push is only irrelevant when it misses every file the signals name", () => {
-  const signals = ["/home/me/repo/src/cache.ts", "/home/me/repo/package.json"];
-
-  assert.equal(touchesSignalFiles(signals, ["docs/readme.md"]), false);
-  // GitHub lists paths relative to the root, the model saw them absolute.
-  assert.equal(touchesSignalFiles(signals, ["src/cache.ts"]), true);
-  assert.equal(touchesSignalFiles(signals, ["package.json"]), true);
-  assert.equal(touchesSignalFiles([], ["src/cache.ts"]), false);
-});
-
 test("reuses the last verdict only when nothing that fed it moved", {
   skip: !database,
 }, async () => {
@@ -394,9 +384,7 @@ test("reuses the last verdict only when nothing that fed it moved", {
   const sessions = hashes.map((candidateHash) => ({ candidateHash }));
 
   // Nothing was ever analysed for this pull request.
-  const octokit = { listed: 0 } as unknown as Parameters<typeof reusableAnalysis>[0];
-  const noop = { info: () => undefined } as unknown as Parameters<typeof reusableAnalysis>[3];
-  assert.equal(await reusableAnalysis(octokit, payloadFor, sessions, noop, {}), undefined);
+  assert.equal(await reusableAnalysis(payloadFor, sessions), undefined);
 
   await prisma.analysis.create({
     data: {
@@ -407,21 +395,23 @@ test("reuses the last verdict only when nothing that fed it moved", {
       candidateHash: digest,
       stage: "pro",
       outcome: "published",
-      // No files, so the run needs no GitHub call to know nothing invalidated it.
       signals: [{ category: "known_gap", files: [], title: "t", body: "b" }],
     },
   });
 
-  const reused = await reusableAnalysis(octokit, payloadFor, sessions, noop, {});
+  const reused = await reusableAnalysis(payloadFor, sessions);
   assert.equal(reused?.candidateHash, digest);
+
+  // A push with the same transcripts: stage 2 reads the diff, so it must run again.
+  assert.equal(await reusableAnalysis({ ...payloadFor, prHeadSha: sha("e") }, sessions), undefined);
 
   // One session's heuristics moved: there is new work, so it must run again.
   const moved = [{ candidateHash: "sha256:aa" }, { candidateHash: "sha256:cc" }];
-  assert.equal(await reusableAnalysis(octokit, payloadFor, moved, noop, {}), undefined);
+  assert.equal(await reusableAnalysis(payloadFor, moved), undefined);
 
   // A session whose stage 0 has not run yet cannot vouch for anything.
   const pending = [{ candidateHash: "sha256:aa" }, { candidateHash: null }];
-  assert.equal(await reusableAnalysis(octokit, payloadFor, pending, noop, {}), undefined);
+  assert.equal(await reusableAnalysis(payloadFor, pending), undefined);
 
   await prisma.analysis.deleteMany({ where: { repoFullName: REPO, prNumber } });
 });

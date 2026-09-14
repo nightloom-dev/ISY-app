@@ -66,27 +66,6 @@ export async function prCommitShas(
 }
 
 /**
- * Paths the pull request touches, without the patch bodies a full diff carries.
- * Used to tell whether a verdict computed earlier can still stand: signals are
- * about files, so a push that touches none of them cannot change one.
- */
-export async function prChangedFiles(
-  octokit: Octokit,
-  repoFullName: string,
-  prNumber: number,
-): Promise<string[]> {
-  const [owner, repo] = splitRepo(repoFullName);
-
-  const files = await octokit.paginate(octokit.rest.pulls.listFiles, {
-    owner,
-    repo,
-    pull_number: prNumber,
-    per_page: 100,
-  });
-  return files.map((file) => file.filename);
-}
-
-/**
  * Whether this GitHub account works on the repository: a direct collaborator, or
  * anyone who can push to it — an owner, a member through a team or the
  * organisation's base permission. Asked with the installation's own token, which

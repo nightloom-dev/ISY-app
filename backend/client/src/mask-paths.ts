@@ -13,8 +13,8 @@
  *   anywhere else                 → left alone
  *
  * The repository-relative form is not a compromise, it is the form the rest of
- * ISY already wants: `queue.ts:touchesSignalFiles`, `context.ts:wasRead` and
- * `detectors.ts:samePath` all compare by suffix precisely because a transcript
+ * ISY already wants: `context.ts:wasRead` and `detectors.ts:samePath` both
+ * compare by suffix precisely because a transcript
  * is absolute and GitHub is not, and `report.ts:fileAnchor` hashes the path
  * GitHub uses. Masking makes those comparisons exact instead of lucky.
  *

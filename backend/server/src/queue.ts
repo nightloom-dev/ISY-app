@@ -14,7 +14,6 @@ import {
   installationOctokit,
   isCollaborator,
   isDiffUnavailable,
-  prChangedFiles,
   prCommitShas,
   prDiff,
 } from "./github.js";
@@ -424,35 +423,21 @@ async function settle(
 }
 
 /**
- * Does a push touch a file one of these signals is about? Signals carry
- * `survivedToDiff`, so an edit that a later push reverted changes the verdict
- * even when the transcript behind it did not move.
- *
- * Compared by suffix: the model writes the paths it saw in the transcript,
- * which are usually absolute, while GitHub lists them relative to the root. A
- * loose match errs towards running the analysis again, which is the safe way to
- * be wrong.
- */
-export function touchesSignalFiles(signalFiles: readonly string[], changed: readonly string[]): boolean {
-  return changed.some((file) =>
-    signalFiles.some((signal) => signal.endsWith(file) || file.endsWith(signal)),
-  );
-}
-
-/**
  * The verdict of the last successful run for this pull request, when nothing
  * has happened since that could change it — otherwise undefined, and the
  * cascade runs as usual.
  *
- * This is the whole point of storing stage 0 (`backfillDigests`): ten pushes
- * into one pull request used to be ten full analyses of the same transcripts.
+ * This is the whole point of storing stage 0 (`backfillDigests`): re-uploads of
+ * a growing session, a sweep and a repeated webhook used to be full analyses of
+ * the same transcripts at the same commit. The commit is part of the key because
+ * stage 2 reads the diff: a session analysed before its work was committed would
+ * otherwise keep a verdict about a diff without that work, and a pull request
+ * with no signals would never be read again, whatever was pushed into it.
+ * Every push with new code is a new run; `runsPerPr` caps what that costs.
  */
 export async function reusableAnalysis(
-  octokit: Octokit,
   payload: AnalyzePrPayload,
   sessions: readonly { candidateHash: string | null }[],
-  log: FastifyBaseLogger,
-  context: Record<string, unknown>,
 ): Promise<{ id: string; candidateHash: string; signals: Signal[] } | undefined> {
   const digests = sessions.map((session) => session.candidateHash);
   // A session whose stage 0 could not run — its transcript was unreadable —
@@ -465,6 +450,7 @@ export async function reusableAnalysis(
     where: {
       repoFullName: payload.repoFullName,
       prNumber: payload.prNumber,
+      prHeadSha: payload.prHeadSha,
       // An errored run computed nothing worth reusing.
       outcome: { in: ["published", "silent"] },
       candidateHash,
@@ -474,18 +460,7 @@ export async function reusableAnalysis(
   });
   if (!last) return undefined;
 
-  const signals = (last.signals ?? []) as unknown as Signal[];
-  const files = signals.flatMap((signal) => signal.files ?? []);
-
-  if (files.length > 0) {
-    const changed = await prChangedFiles(octokit, payload.repoFullName, payload.prNumber);
-    if (touchesSignalFiles(files, changed)) {
-      log.info({ ...context, analysisId: last.id }, "pushes since the last run touch its signals");
-      return undefined;
-    }
-  }
-
-  return { id: last.id, candidateHash, signals };
+  return { id: last.id, candidateHash, signals: (last.signals ?? []) as unknown as Signal[] };
 }
 
 /**
@@ -674,7 +649,7 @@ async function analyzePr(
     return;
   }
 
-  const reusable = await reusableAnalysis(octokit, payload, sessions, log, context);
+  const reusable = await reusableAnalysis(payload, sessions);
   if (reusable) {
     // The comment already holds this verdict, so there is nothing to write to
     // GitHub. The row is what keeps a webhook that did nothing distinguishable

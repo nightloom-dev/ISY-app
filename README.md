@@ -61,7 +61,8 @@ block stays at a few thousand characters instead of pulling in every related fil
 
 Three shortcuts keep a re-run cheap. Stage 1 is skipped when the stage 0 weights already clear
 `ISY_DEEP_WEIGHT_FLOOR`. A session that touched no files never enters the analysis at all. And a
-pull request whose stage 0 digest has not moved settles as `reused`, without a single model call.
+pull request whose head commit and stage 0 digest have not moved settles as `reused`, without a
+single model call. A push with new code always runs again, because stage 2 reads the diff.
 
 Ten categories: `abandoned_approach`, `unverified_assumption`, `known_gap`,
 `test_modified_to_pass`, `external_dependency`, `unverified_fix`, `error_suppressed`,
