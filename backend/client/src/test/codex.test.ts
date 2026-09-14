@@ -277,6 +277,31 @@ test("a script that outran its yield takes its exit code from the wait that fini
   assert.match(session.toolUses[0]?.result?.text ?? "", /1 failed/);
 });
 
+test("a command that outran its yield takes its exit code from the write_stdin poll that finished it", () => {
+  const output = (body: object) => `Script completed\nWall time 5.0 seconds\nOutput:\n\n${json(body)}`;
+  const session = convert([
+    META,
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-1", input: 'text(await tools.exec_command({cmd:"npm test", yield_time_ms:1000}));' }),
+    item({ type: "custom_tool_call_output", call_id: "call-1", output: output({ session_id: 20794, output: "running" }) }),
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-2", input: 'text(await tools.write_stdin({session_id:20794,chars:"","yield_time_ms":1000}));' }),
+    item({ type: "custom_tool_call_output", call_id: "call-2", output: output({ session_id: 20794, output: "" }) }),
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-3", input: 'text(await tools.write_stdin({session_id:20794,chars:""}));' }),
+    item({ type: "custom_tool_call_output", call_id: "call-3", output: output({ exit_code: 1, output: "1 failed" }) }),
+  ]);
+
+  // The polls are how the result arrived, not tools of their own.
+  assert.deepEqual(session.toolUses.map((use) => use.name), ["Bash"]);
+  assert.equal(session.toolUses[0]?.result?.isError, true);
+  assert.match(session.toolUses[0]?.result?.text ?? "", /1 failed/);
+
+  // A shell this rollout never started has nothing to fold into.
+  const unknown = convert([
+    META,
+    item({ type: "custom_tool_call", name: "exec", call_id: "call-1", input: 'text(await tools.write_stdin({session_id:7,chars:""}));' }),
+  ]);
+  assert.deepEqual(unknown.toolUses.map((use) => use.name), ["exec"]);
+});
+
 test("a wait on a cell the rollout never started stays a tool that edits nothing", () => {
   const session = convert([
     META,

@@ -297,6 +297,15 @@ const VERB: Record<string, string> = {
   WebFetch: "Fetching",
 };
 
+/** Bookkeeping whose tool name is the harness's word rather than the reader's. */
+const NAMED: Record<string, string> = {
+  TodoWrite: "Updating todo list",
+  // Codex asking the person at the terminal. The question is left out of the
+  // label, the way a message's text is.
+  request_user_input: "Asking the user",
+  request_user_input_async: "Asking the user",
+};
+
 /**
  * A path as the reader would say it.
  *
@@ -332,7 +341,8 @@ function labelOfTool(use: ToolUse): string {
   if (kind === "write") return detail ? `Editing ${detail}` : `${use.name}`;
   if (kind === "exec") return detail || use.name;
   if (kind === "delegate") return detail ? `Delegating: ${detail}` : "Delegating to subagent";
-  if (use.name === "TodoWrite") return "Updating todo list";
+  const named = NAMED[use.name];
+  if (named) return named;
   return detail ? `${use.name} ${detail}` : use.name;
 }
 

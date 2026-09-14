@@ -199,6 +199,7 @@ export function TranscriptMessage({
   failed,
   code,
 }: TranscriptMessageProps) {
+  const preview = command?.trim().split("\n", 1)[0]
   const border =
     isAnchor && anchorSeverity
       ? SEVERITY_CLASS[anchorSeverity].selectedBorder
@@ -217,15 +218,23 @@ export function TranscriptMessage({
 
       {role === "tool" ? (
         <Collapsible defaultOpen={defaultOpen} className="flex flex-col gap-1">
-          <CollapsibleTrigger className="group/tool flex w-fit cursor-pointer items-center gap-1.5 rounded-sm bg-raised px-2 py-1 transition-[background-color] duration-fast ease-isy hover:bg-hover">
+          <CollapsibleTrigger className="group/tool flex w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-sm bg-raised px-2 py-1 transition-[background-color] duration-fast ease-isy hover:bg-hover">
             <ChevronRight
               aria-hidden
               className="size-2.75 shrink-0 text-fg-muted transition-transform duration-base ease-isy group-data-[panel-open]/tool:rotate-90"
             />
-            <span className="tabular font-mono text-meta text-fg-muted">
-              {toolName ?? "tool"}
-              {lines !== undefined ? ` · ${lines} lines` : ""}
-            </span>
+            <span className="shrink-0 font-mono text-meta text-fg-muted">{toolName ?? "tool"}</span>
+            {/* Closed, a call read as nothing but its tool's name, and a drawer of
+                them as though the agent had done nothing. The command's first line
+                is what tells one apart from the next; it gives way before the count. */}
+            {preview ? (
+              <span className="min-w-0 truncate font-mono text-meta text-fg">{preview}</span>
+            ) : null}
+            {lines !== undefined ? (
+              <span className="tabular shrink-0 font-mono text-meta text-fg-muted">
+                · {lines} lines
+              </span>
+            ) : null}
           </CollapsibleTrigger>
           <CollapsibleContent className="h-[var(--collapsible-panel-height)] overflow-hidden transition-[height] duration-base ease-isy data-ending-style:h-0 data-starting-style:h-0">
             {command !== undefined ? (

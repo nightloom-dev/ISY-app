@@ -26,6 +26,8 @@ const ANY_HARNESS_CALL = /tools\.([A-Za-z0-9_]+)\s*\(/g;
 const READ_ONLY_HARNESS = new Set(["web__run", "view_image", "image_gen__imagegen"]);
 /** An `exec` script that outran its yield; a later `wait` names this cell. */
 const RUNNING_CELL = /^Script running with cell ID (\S+)/;
+/** A command that outran its yield leaves its shell session's id in the result. */
+const EXEC_SESSION = /"session_id"\s*:\s*(\d+)/g;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -224,6 +226,19 @@ function harnessCalls(script: string): { calls: PatchEdit[]; opaque: boolean } {
   return { calls, opaque };
 }
 
+/**
+ * The shell session a script does nothing but poll: one `tools.write_stdin`
+ * that types nothing. It is how Codex waits on a command that outran its
+ * yield, as `wait` is for a script. Typing into the shell is an act of its own,
+ * and stays a tool.
+ */
+function polledSession(script: string): string | undefined {
+  const used = [...script.matchAll(ANY_HARNESS_CALL)];
+  if (used.length !== 1 || used[0]![1] !== "write_stdin") return undefined;
+  if (!/\bchars"?\s*:\s*""/.test(script)) return undefined;
+  return /\bsession_id"?\s*:\s*(\d+)/.exec(script)?.[1];
+}
+
 /** JSON arguments, whether Codex sent an object or a serialised string. */
 function toolArguments(payload: Record<string, unknown>): Record<string, unknown> {
   const raw = payload.arguments ?? payload.input;
@@ -376,6 +391,8 @@ export function toClaudeRecords(rollout: Iterable<string>, options: CodexOptions
   const cells = new Map<string, string>();
   /** A `wait` on a known cell, to that script's call id. */
   const waits = new Map<string, string>();
+  /** A shell session still running, by its id, to the script that started it. */
+  const shells = new Map<string, string>();
 
   const emit = (record: Record<string, unknown>): void => {
     const uuid = `codex-${index}`;
@@ -454,7 +471,16 @@ export function toClaudeRecords(rollout: Iterable<string>, options: CodexOptions
 
     if (kind === "function_call" || kind === "custom_tool_call" || kind === "local_shell_call") {
       const callId = asString(payload.call_id);
-      if (callId && payload.name === "exec") scripts.add(callId);
+      if (callId && payload.name === "exec") {
+        // A poll on a shell this rollout started folds into the script that
+        // started it, for the same reason a `wait` does below.
+        const polled = shells.get(polledSession(asString(payload.input) ?? "") ?? "");
+        if (polled) {
+          waits.set(callId, polled);
+          continue;
+        }
+        scripts.add(callId);
+      }
       // `wait` polls a script that outran its yield. The script is the tool use
       // and the wait only how its result arrived, so the result goes back to the
       // script, where the failure detectors read its exit code. A wait on a cell
@@ -480,6 +506,9 @@ export function toClaudeRecords(rollout: Iterable<string>, options: CodexOptions
 
       const running = scripts.has(callId) ? RUNNING_CELL.exec(text) : null;
       if (running) cells.set(running[1]!, callId);
+      if (scripts.has(callId)) {
+        for (const shell of text.matchAll(EXEC_SESSION)) if (!shells.has(shell[1]!)) shells.set(shell[1]!, callId);
+      }
       // Each poll replaces the result before it — the parser keeps a tool's last
       // one — so the script ends up carrying its final exit code.
       // ponytail: earlier polls' output is replaced, not joined; join them when

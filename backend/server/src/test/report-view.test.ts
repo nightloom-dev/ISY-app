@@ -86,6 +86,20 @@ const LINES = [
   toolResult("r2", 44, "t6", "ok"),
 ];
 
+test("a question to the user is named for what it is, and its text stays out", () => {
+  const session = parseLines([
+    assistant("q1", 1, [
+      use("t1", "request_user_input_async", {
+        questions: [{ title: "Send the traceback" }],
+      }),
+    ]),
+  ]);
+  assert.deepEqual(
+    feedNodes(session, Date.parse(START)).map((node) => node.label),
+    ["Asking the user"],
+  );
+});
+
 test("an absolute path is shown relative to where the agent worked", () => {
   const cwd = "/home/main/Documents/Code/Team/isy-test";
   const line = (
