@@ -355,14 +355,14 @@ test("reports a directory that is not a repository rather than creating one", as
   assert.equal(await gitHookInstalled(plain), false);
 });
 
-test("prints new signals once and stays quiet on the next commit", async () => {
+test("prints possible signals once and stays quiet on the next commit", async () => {
   const cwd = await newRepo("isy-commit-signals-");
   await writeSession(cwd, "sess-a", "left-pad");
 
   const first = await runCommit({ noUpload: true }, cwd);
   assert.equal(first.candidates.length > 0, true);
   const rendered = formatCommit(first);
-  assert.match(rendered!, /new signal/);
+  assert.match(rendered!, /possible signal/);
   assert.match(rendered!, /external_dependency/);
 
   // Same transcript, second commit: the finding was already shown, so silence.

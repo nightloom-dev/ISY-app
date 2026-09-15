@@ -103,6 +103,8 @@ test("the provider sends the schema and surfaces an error status", async () => {
 
   process.env.ISY_LLM_KEY = "test-key";
   process.env.ISY_LLM_URL = "https://example.test/v1/chat/completions";
+  // The schema travels as a parameter only in strict mode, which is opt-in.
+  process.env.ISY_LLM_RESPONSE_FORMAT = "json_schema";
 
   try {
     await assert.rejects(
@@ -119,6 +121,7 @@ test("the provider sends the schema and surfaces an error status", async () => {
   } finally {
     globalThis.fetch = original;
     delete process.env.ISY_LLM_URL;
+    delete process.env.ISY_LLM_RESPONSE_FORMAT;
     resetNegotiatedFormat();
   }
 
@@ -213,6 +216,48 @@ test("loggingProvider dumps a failed call and rethrows it", async () => {
   }
 });
 
+test("asks for json_object by default, with the schema in the prompt", async () => {
+  const original = globalThis.fetch;
+  const sent: Record<string, unknown>[] = [];
+
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }),
+    );
+  }) as typeof fetch;
+
+  process.env.ISY_LLM_KEY = "test-key";
+  process.env.ISY_LLM_URL = "https://example.test/v1/chat/completions";
+  delete process.env.ISY_LLM_RESPONSE_FORMAT;
+
+  try {
+    const answer = await gatewayProvider().complete({
+      model: "meta/muse-spark-1.3-contributor",
+      system: "system",
+      user: "user",
+      responseSchema: {
+        type: "object",
+        properties: { ok: { type: "boolean" } },
+      },
+      maxTokens: 100,
+    });
+    assert.deepEqual(answer.json, { ok: true });
+
+    assert.equal(sent.length, 1);
+    assert.equal(
+      (sent[0]?.response_format as { type: string }).type,
+      "json_object",
+    );
+    const messages = sent[0]?.messages as { role: string; content: string }[];
+    assert.match(messages[0]!.content, /must match this JSON Schema exactly/);
+  } finally {
+    globalThis.fetch = original;
+    delete process.env.ISY_LLM_URL;
+    resetNegotiatedFormat();
+  }
+});
+
 test("steps down to a weaker response_format when the gateway refuses the strong one", async () => {
   const original = globalThis.fetch;
   const sent: Record<string, unknown>[] = [];
@@ -237,7 +282,8 @@ test("steps down to a weaker response_format when the gateway refuses the strong
 
   process.env.ISY_LLM_KEY = "test-key";
   process.env.ISY_LLM_URL = "https://example.test/v1/chat/completions";
-  delete process.env.ISY_LLM_RESPONSE_FORMAT;
+  // Opted in: the strict mode is no longer the default.
+  process.env.ISY_LLM_RESPONSE_FORMAT = "json_schema";
 
   try {
     const first = await gatewayProvider().complete({
@@ -281,6 +327,7 @@ test("steps down to a weaker response_format when the gateway refuses the strong
   } finally {
     globalThis.fetch = original;
     delete process.env.ISY_LLM_URL;
+    delete process.env.ISY_LLM_RESPONSE_FORMAT;
     resetNegotiatedFormat();
   }
 });

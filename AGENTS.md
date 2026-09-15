@@ -365,6 +365,11 @@ ISY (I See Ya) анализирует **процесс** работы AI-аге�
   id, который шлюз отдаст как 400 «модель не поддерживается». Прайс-лист в
   `llm.ts:PRICE_PER_MTOK` перечисляет только те модели, на которые контур реально
   наведён: незнакомая модель стоит 0 и `Analysis.costUsd` занижает.
+  JSON у шлюза просится как `json_object` со схемой текстом в промпте, а не строгим
+  `json_schema` (`llm.ts:configuredFormat`, override — `ISY_LLM_RESPONSE_FORMAT`): за
+  OpenRouter строгая схема стадии 2 возвращала пустой `signals` на всех 17 прогонах подряд,
+  пустой массив проходит валидацию, и замечания пропадали молча. Форму ответа всё равно
+  проверяет Ajv, а кривой ответ очередь повторяет.
 - **Команд CLI больше**, чем в ТЗ: кроме `init`, `status`, `upload`, `logout`, `analyze`
   есть `check`, `health`, `commit`, `notes`, `settings`, `sweep`. Плюс два git-хука,
   `post-commit` (`npx isy commit --hook || true`) и `pre-push` (`GIT_HOOKS` в `githook.ts`),

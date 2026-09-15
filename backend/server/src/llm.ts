@@ -156,9 +156,21 @@ export function isPermanentLlmFailure(cause: unknown): boolean {
   return false;
 }
 
+/**
+ * The default is `json_object`, not the strongest mode, because a guaranteed
+ * shape is not a guaranteed answer. Behind OpenRouter, the Meta endpoint took
+ * the strict stage 2 schema and answered `{"signals": []}` on every one of 17
+ * runs while reasoning for thousands of tokens; the same session and diff got a
+ * published note the first time the schema went in as text. Triage's flat
+ * schema came back filled in strict mode all along, so what the endpoint loses
+ * is the nested, nullable signal object. An empty array passes validation and
+ * reads as a clean pull request, so that failure is silent; a malformed
+ * `json_object` answer fails Ajv and is retried, which costs a call, not the
+ * finding. `ISY_LLM_RESPONSE_FORMAT=json_schema` opts back in per gateway.
+ */
 function configuredFormat(): ResponseFormat {
   const chosen = process.env.ISY_LLM_RESPONSE_FORMAT;
-  return FORMATS.includes(chosen as ResponseFormat) ? (chosen as ResponseFormat) : "json_schema";
+  return FORMATS.includes(chosen as ResponseFormat) ? (chosen as ResponseFormat) : "json_object";
 }
 
 /**

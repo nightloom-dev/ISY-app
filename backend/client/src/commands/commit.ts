@@ -156,7 +156,10 @@ export function formatCommit(report: CommitReport): string | undefined {
   }
 
   const count = report.candidates.length;
-  return [`ISY: ${count} new signal${count === 1 ? "" : "s"} in this session`, ...lines].join("\n");
+  // "Possible": these are stage 0 candidates, and the pull request comment keeps
+  // only what stage 2 confirms. Calling them signals promised a note that often
+  // never came.
+  return [`ISY: ${count} possible signal${count === 1 ? "" : "s"} in this session`, ...lines].join("\n");
 }
 
 export async function runCommitCommand(

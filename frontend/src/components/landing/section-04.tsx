@@ -2,7 +2,7 @@ import { Caption, Claim, Section, Split } from "./chrome"
 
 /**
  * `commands/commit.ts:formatCommit` — prompt is muted, user input is strong,
- * program output is base fg. Replica matches `ISY: 3 new signals…` — the
+ * program output is base fg. Replica matches `ISY: 3 possible signals…` — the
  * three stage 0 candidates of session 1, in the categories stage 0 can reach.
  *
  * The terminal is the moment of the commit; the pull request beside it is the
@@ -40,7 +40,7 @@ export function Section04() {
           <pre className="flex-1 px-4 py-3 font-mono text-l-code-sm whitespace-pre-wrap break-words tabular md:text-l-code">
             <span className="text-fg-muted">$</span><span className="text-fg-strong"> git commit -m &quot;reset the local database and re-seed it&quot;</span>
             {"\n\n"}
-            <span className="text-fg">ISY: 3 new signals in this session</span>
+            <span className="text-fg">ISY: 3 possible signals in this session</span>
             {"\n\n"}
             <span className="text-critical">destructive_command</span><span className="text-fg"> · a database object was dropped</span>
             {"\n"}
