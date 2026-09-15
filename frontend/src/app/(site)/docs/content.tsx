@@ -91,13 +91,11 @@ function Rows({
 }
 
 /**
- * The CLI is not on npm yet, so beta installs build it from the source checkout
- * (`README.md` quick start). The clone URL is left out: the repository is not
- * public, and a command that answers a stranger with a 404 is not an install.
+ * npx, not a global install. The hooks are written the same way, so a machine
+ * that never installed anything globally stays wired; `npm install -g` is the
+ * optional shortcut, not the instruction.
  */
-const INSTALL = `cd ISY
-npm install && npm run build -w isy
-npm link -w isy`
+const INSTALL = "npx @nightloom/isy init"
 
 /** `index.ts:USAGE`, one row per command a user runs, in that order. */
 const COMMANDS = [
@@ -226,17 +224,17 @@ const HOOK_ROWS = [
   {
     term: "SessionEnd",
     what: "Uploads the session that just ended.",
-    note: "npx isy upload --hook --agent <id>",
+    note: "npx @nightloom/isy upload --hook --agent <id>",
   },
   {
     term: "SessionStart",
     what: "Checks the setup and prints anything wrong or waiting — including a line from an upload that had nowhere to print — then sweeps, in the background, whatever changed on the machine since.",
-    note: "npx isy check --hook --agent <id>",
+    note: "npx @nightloom/isy check --hook --agent <id>",
   },
   {
     term: "post-commit",
     what: "Ties the commit to the session behind it.",
-    note: "npx isy commit --hook || true",
+    note: "npx @nightloom/isy commit --hook || true",
   },
   {
     term: "pre-push",
@@ -334,15 +332,17 @@ export const DOCS: Doc[] = [
         body: (
           <>
             <P>
-              The CLI is not on npm yet. During the beta it is built from the source checkout:
+              The CLI is <C>@nightloom/isy</C> on npm, MIT, and needs nothing installed
+              first. Inside the project you work in:
             </P>
-            <Raw label="in the checkout" action={<CopyButton text={INSTALL} />}>
+            <Raw label="in your project" action={<CopyButton text={INSTALL} />}>
               {INSTALL}
             </Raw>
-            <P>Then, inside the project you work in:</P>
-            <Raw label="in your project" action={<CopyButton text="isy init" />}>
-              isy init
-            </Raw>
+            <P>
+              <C>npm install -g @nightloom/isy</C> puts <C>isy</C> on PATH and saves the npx
+              round trip. Nothing depends on it: every hook is written as{" "}
+              <C>npx @nightloom/isy …</C>.
+            </P>
           </>
         ),
       },
@@ -919,9 +919,9 @@ isy settings unset categories                       # back to defaults`}
             </P>
             <Raw
               label="in the checkout"
-              action={<CopyButton text="git pull && npm install && npm run build -w isy" />}
+              action={<CopyButton text="git pull && npm install && npm run build" />}
             >
-              git pull &amp;&amp; npm install &amp;&amp; npm run build -w isy
+              git pull &amp;&amp; npm install &amp;&amp; npm run build
             </Raw>
           </>
         ),

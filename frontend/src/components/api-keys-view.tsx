@@ -25,7 +25,7 @@ export interface ApiKeysViewProps {
 }
 
 /** The command a key exists for. */
-const initCommand = (token: string) => `npx isy init --token ${token}`
+const initCommand = (token: string) => `npx @nightloom/isy init --token ${token}`
 
 type Status = "idle" | "working" | "error"
 
@@ -204,7 +204,7 @@ export function ApiKeysView({
                 <p className="text-[12px] leading-[1.55] text-[rgba(255,255,255,0.6)]">
                   A key is what a machine signs with.{" "}
                   <code className="font-mono text-[12px] text-white">
-                    npx isy init
+                    npx @nightloom/isy init
                   </code>{" "}
                   on that machine opens this page and takes the key it makes
                   here straight back to the terminal that is waiting; nothing
@@ -300,7 +300,9 @@ export function ApiKeysView({
           <ol className="flex flex-col gap-2 text-meta text-fg-muted">
             <Step n={1}>
               Run{" "}
-              <code className="font-mono text-code text-fg">npx isy init</code>{" "}
+              <code className="font-mono text-code text-fg">
+                npx @nightloom/isy init
+              </code>{" "}
               in any repository on that machine. It opens this page with a code
               and holds the line.
             </Step>
@@ -408,7 +410,9 @@ function ConnectPanel({
                 That terminal is no longer waiting — the code was used, or the
                 ten minutes ran out. Make a key here and paste it into the
                 terminal, or run{" "}
-                <code className="font-mono text-code text-fg">npx isy init</code>{" "}
+                <code className="font-mono text-code text-fg">
+                  npx @nightloom/isy init
+                </code>{" "}
                 again for a fresh code.
               </>
             ) : full ? (

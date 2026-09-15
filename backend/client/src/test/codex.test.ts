@@ -573,12 +573,15 @@ test("writes its hooks into hooks.json and takes them out again", async () => {
   const contents = JSON.parse(await readFile(codexHooksPath(), "utf8")) as {
     hooks: Record<string, { hooks: { type: string; command: string }[] }[]>;
   };
-  assert.equal(contents.hooks.SessionStart?.[0]?.hooks[0]?.command, "npx isy check --hook --agent codex");
+  assert.equal(
+    contents.hooks.SessionStart?.[0]?.hooks[0]?.command,
+    "npx @nightloom/isy check --hook --agent codex",
+  );
   // Detached, because Codex is closing the session and the hook shell must not
   // wait; the payload goes over fd 3, because a background job's stdin is /dev/null.
   assert.match(
     contents.hooks.SessionEnd?.[0]?.hooks[0]?.command ?? "",
-    /^exec 3<&0; nohup npx isy upload --hook --agent codex <&3 .*&$/,
+    /^exec 3<&0; nohup npx @nightloom\/isy upload --hook --agent codex <&3 .*&$/,
   );
 
   assert.deepEqual(await codexAgent.hooksInstalled(), ["SessionStart", "SessionEnd"]);
@@ -593,6 +596,8 @@ test("replaces an older isy command rather than stacking a second one", async ()
     "npx isy upload --hook --agent codex",
     // Detached, but blind to the payload: it guessed the newest rollout in the cwd.
     "nohup npx isy upload --hook --agent codex >/dev/null 2>&1 </dev/null &",
+    // Same command, back when it was reached through npx.
+    "exec 3<&0; nohup npx isy upload --hook --agent codex <&3 >/dev/null 2>&1 &",
   ]) {
     await writeFile(
       codexHooksPath(),

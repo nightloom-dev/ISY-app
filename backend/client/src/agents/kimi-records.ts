@@ -7,8 +7,8 @@ import { EDIT_TOOLS } from "../parser.js";
  * record rather than a wrong one.
  *
  * Output is Claude-Code-record-shaped JSONL, because the server re-parses the
- * uploaded transcript with the same parseLines the client uses
- * (backend/server/src/cascade.ts). One shape downstream, one adapter here.
+ * uploaded transcript with the same parseLines this package exports. One shape
+ * downstream, one adapter here.
  */
 
 /** Kimi's own bookkeeping roles, which are not conversation turns. */

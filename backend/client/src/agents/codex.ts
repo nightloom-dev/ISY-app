@@ -41,7 +41,11 @@ function codexHooks(): AgentHook[] {
   // Codex's hook payload is field-for-field Claude Code's, so the agent cannot
   // be told from the payload: these say which CLI they belong to outright.
   return [
-    { event: "SessionStart", command: "npx isy check --hook --agent codex" },
+    {
+      event: "SessionStart",
+      command: "npx @nightloom/isy check --hook --agent codex",
+      superseded: ["npx isy check --hook --agent codex"],
+    },
     {
       event: "SessionEnd",
       // Detached on purpose. An upload has a 30s budget of its own, and Codex
@@ -53,10 +57,11 @@ function codexHooks(): AgentHook[] {
       //
       // ponytail: POSIX `&`, so no Windows. Codex's own `commandWindows`
       // override is the way up if anyone runs ISY there.
-      command: "exec 3<&0; nohup npx isy upload --hook --agent codex <&3 >/dev/null 2>&1 &",
+      command: "exec 3<&0; nohup npx @nightloom/isy upload --hook --agent codex <&3 >/dev/null 2>&1 &",
       superseded: [
         "npx isy upload --hook --agent codex",
         "nohup npx isy upload --hook --agent codex >/dev/null 2>&1 </dev/null &",
+        "exec 3<&0; nohup npx isy upload --hook --agent codex <&3 >/dev/null 2>&1 &",
       ],
     },
   ];

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "//": "The `isy` dependency is `@nightloom/isy` on npm; the path spelling keeps the import specifier `isy/...` resolving to the workspace until the published package takes over.",
   "scripts": {
     "build": "tsc",
     "dev": "tsx watch src/index.ts",
@@ -32,7 +33,7 @@
     "diff": "^8.0.4",
     "dotenv": "^17.4.2",
     "fastify": "^5",
-    "isy": "*",
+    "isy": "file:../client",
     "pg": "^8.23.0",
     "yaml": "^2.9.0"
   },

@@ -73,17 +73,19 @@ them by severity and confidence. An empty list is a normal answer.
 
 ## Quick start
 
-The CLI is not published yet, so it is installed from a checkout:
+The CLI is published as [`@nightloom/isy`](https://www.npmjs.com/package/@nightloom/isy),
+MIT, and is the only public part of this repository:
 
 ```bash
-git clone https://github.com/nightloom-dev/ISY && cd ISY
-npm install && npm run build -w isy
-npm link -w isy          # puts `isy` on PATH
-
 cd /path/to/your/project
-isy init                 # open the keys page in a browser, install hooks into every CLI found
-isy check                # token, hooks, queue, all in one place
+npx @nightloom/isy init   # open the keys page in a browser, install hooks into every CLI found
+npx @nightloom/isy check  # token, hooks, queue, all in one place
 ```
+
+`npm install -g @nightloom/isy` puts `isy` on PATH and saves the npx round trip, but nothing
+requires it: the hooks are written as `npx @nightloom/isy …` so a machine that never installed
+anything globally keeps working. Working on the CLI itself is a checkout instead —
+`npm install && npm run build -w @nightloom/isy`, then `npm link -w @nightloom/isy`.
 
 `isy init` opens `/settings/api_keys` and holds the line, printing a code the page shows
 back. Create a key there — sign-in comes with it, the page is behind the session — and it
@@ -118,7 +120,7 @@ Codex hooks pass `--agent codex` explicitly. Codex also asks you to approve a ne
 next run, and does not execute it before you do.
 
 Alongside the session hooks, `isy init` installs two git hooks that respect `core.hooksPath`:
-`post-commit` (`npx isy commit --hook`), the first moment a transcript and the SHA it belongs
+`post-commit` (`npx @nightloom/isy commit --hook`), the first moment a transcript and the SHA
 to both exist, and `pre-push`, the moment the analysis is actually waiting for — a pull request
 opens seconds later and sessions are matched by SHA. The push hook is backgrounded, so git
 never waits on the network. `isy init` is once per machine: every repository a session later
@@ -166,9 +168,11 @@ frontend/    Next.js 16 dashboard (App Router, Tailwind v4, shadcn/ui)
 fixtures/    induced sessions and snapshots that keep stage 0 calibrated
 ```
 
-A directory name is not a package name. `npm run build -w isy` builds the CLI, the server is
-`-w isy-server`. The server imports `isy/parser`, `isy/stage0` and `isy/types` through the
-workspace symlink, which resolves to `backend/client/dist`, so the client always builds first.
+A directory name is not a package name. `npm run build -w @nightloom/isy` builds the CLI, the
+server is `-w isy-server`. The server imports `isy/parser`, `isy/stage0` and `isy/types` under
+the short name still: the dependency is spelled `file:../client`, so the specifier resolves to
+`backend/client/dist` and the client always builds first. After the CLI moves to its own
+repository the same dependency becomes `npm:@nightloom/isy@…` and not one import changes.
 
 ## Configuration
 
@@ -251,7 +255,7 @@ Migrations are already in the repository, there is no need to create them again.
 change: `npm run db:migrate -w isy-server -- --name <name>`.
 
 ```bash
-npm run dev -w isy                      # CLI
+npm run dev -w @nightloom/isy           # CLI
 npm run dev -w isy-server               # API on http://localhost:3000
 npm run dev -w frontend                 # Web on http://localhost:3001, proxies /api and /auth
 npm run build                           # tsc across all workspaces

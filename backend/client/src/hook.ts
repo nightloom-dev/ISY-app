@@ -4,13 +4,27 @@ import type { AgentHook } from "./agents/types.js";
 import { claudeConfigDir, claudeSettingsPath } from "./paths.js";
 
 export const HOOK_EVENT = "SessionEnd";
-export const HOOK_COMMAND = "npx isy upload --hook";
+export const HOOK_COMMAND = "npx @nightloom/isy upload --hook";
 export const START_HOOK_EVENT = "SessionStart";
-export const START_HOOK_COMMAND = "npx isy check --hook";
+export const START_HOOK_COMMAND = "npx @nightloom/isy check --hook";
 
+/**
+ * The scope is spelled out, and npx stays. npx resolves a bare name against the
+ * registry rather than against PATH, and the registry's `isy` is an unrelated
+ * package — this one publishes as `@nightloom/isy`, so a hook saying `npx isy`
+ * would fetch a stranger. Keeping npx is what lets a machine that was set up
+ * with `npx @nightloom/isy init` and never installed anything globally keep
+ * working. Every command an older isy wrote is listed as superseded, so
+ * installing over it rewrites that line in place instead of leaving two hooks
+ * to fire.
+ */
 export const ISY_HOOKS: { event: string; command: string; superseded: string[] }[] = [
-  { event: HOOK_EVENT, command: HOOK_COMMAND, superseded: ["npx isy upload --silent"] },
-  { event: START_HOOK_EVENT, command: START_HOOK_COMMAND, superseded: [] },
+  {
+    event: HOOK_EVENT,
+    command: HOOK_COMMAND,
+    superseded: ["npx isy upload --silent", "npx isy upload --hook"],
+  },
+  { event: START_HOOK_EVENT, command: START_HOOK_COMMAND, superseded: ["npx isy check --hook"] },
 ];
 
 /**

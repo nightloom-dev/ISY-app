@@ -18,7 +18,10 @@ test("a version is newer only when it really is", () => {
 });
 
 test("the command to run depends on how this client was installed", () => {
-  assert.match(updateCommand("/home/dev/.nvm/versions/node/v22/lib/node_modules/isy/dist"), /npm install -g isy/);
+  assert.match(
+    updateCommand("/home/dev/.nvm/versions/node/v22/lib/node_modules/isy/dist"),
+    /npm install -g @nightloom\/isy/,
+  );
   assert.match(updateCommand("/home/dev/src/isy/backend/client/dist"), /^git pull/);
 });
 

@@ -227,7 +227,7 @@ function escapeHtml(value: string): string {
 }
 
 function successPage(login: string, token: string, keysUrl: string): string {
-  const command = `npx isy init --token ${token}`;
+  const command = `npx @nightloom/isy init --token ${token}`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -246,7 +246,7 @@ function successPage(login: string, token: string, keysUrl: string): string {
 <p>Run this in your terminal to finish the setup:</p>
 <pre><code>${escapeHtml(command)}</code></pre>
 <p class="warn">This token is shown once and grants upload access to your account. Store it in
-<code>~/.isy/config.json</code> and nowhere else. Run <code>npx isy logout</code> to revoke it.</p>
+<code>~/.isy/config.json</code> and nowhere else. Run <code>npx @nightloom/isy logout</code> to revoke it.</p>
 <p>Lost it, or setting up a second machine? Every key this account has is at
 <a href="${escapeHtml(keysUrl)}">${escapeHtml(keysUrl)}</a> — make one there, revoke one there.</p>
 </body>

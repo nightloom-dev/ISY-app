@@ -4,8 +4,8 @@
  * `type: "response_item"` lines; everything else is bookkeeping.
  *
  * Output is Claude-Code-record-shaped JSONL, because the server re-parses the
- * uploaded transcript with the same parseLines the client uses
- * (backend/server/src/cascade.ts). One shape downstream, one adapter here.
+ * uploaded transcript with the same parseLines this package exports. One shape
+ * downstream, one adapter here.
  *
  * Everything here is deliberately tolerant: an unrecognised shape yields no
  * record rather than a wrong one.

@@ -15,11 +15,11 @@ const END = "# isy:end";
  * already happened. It is about the user's own script: a hook running under
  * `set -e` must not abort at our line.
  */
-export const COMMIT_COMMAND = "npx isy commit --hook || true";
+export const COMMIT_COMMAND = "npx @nightloom/isy commit --hook || true";
 
 /**
  * The push is the moment the analysis is actually waiting for: a pull request
- * is opened or updated seconds later, and matching is by commit SHA (§6.3). The
+ * is opened or updated seconds later, and matching is by commit SHA. The
  * commit hook alone leaves a gap — a session that kept working after the last
  * commit, or a commit made before isy was installed in this repository.
  *
@@ -33,7 +33,7 @@ export const COMMIT_COMMAND = "npx isy commit --hook || true";
  * someone else's pre-push it would hand git a 0 for a push their own hook had
  * just rejected.
  */
-export const PUSH_COMMAND = "npx isy upload --silent --all >/dev/null 2>&1 </dev/null &";
+export const PUSH_COMMAND = "npx @nightloom/isy upload --silent --all >/dev/null 2>&1 </dev/null &";
 
 /**
  * The repository-side hooks, both written into the same managed block format.

@@ -389,7 +389,8 @@ test("an out-of-date client hears about it as the session ends", () => {
     abandoned: 0,
     drained: 0,
     deduplicated: false,
-    updateNotice: "isy 0.9.0 is available (you have 0.1.0) — update: npm install -g isy@latest",
+    updateNotice:
+      "isy 0.9.0 is available (you have 0.1.0) — update: npm install -g @nightloom/isy@latest",
   };
 
   assert.match(formatUploadAlert(report) ?? "", / · isy 0\.9\.0 is available /);

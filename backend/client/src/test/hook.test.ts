@@ -158,15 +158,17 @@ test("removes both hooks and leaves settings.json clean", async () => {
 });
 
 test("replaces the hook an older isy wrote instead of stacking a second one", async () => {
-  await writeSettings({
-    hooks: { SessionEnd: [{ hooks: [{ type: "command", command: "npx isy upload --silent" }] }] },
-  });
+  for (const older of ["npx isy upload --silent", "npx isy upload --hook"]) {
+    await writeSettings({
+      hooks: { SessionEnd: [{ hooks: [{ type: "command", command: older }] }] },
+    });
 
-  assert.equal(await installHook(), "installed");
-  const hooks = (await settings()).hooks as Record<string, { hooks: { command: string }[] }[]>;
+    assert.equal(await installHook(), "installed");
+    const hooks = (await settings()).hooks as Record<string, { hooks: { command: string }[] }[]>;
 
-  assert.equal(hooks.SessionEnd?.length, 1);
-  assert.equal(hooks.SessionEnd?.[0]?.hooks[0]?.command, HOOK_COMMAND);
+    assert.equal(hooks.SessionEnd?.length, 1);
+    assert.equal(hooks.SessionEnd?.[0]?.hooks[0]?.command, HOOK_COMMAND);
+  }
 });
 
 test("removes a hook left behind by an older isy", async () => {

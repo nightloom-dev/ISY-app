@@ -291,7 +291,7 @@ test("adds its hook block to config.toml once, and can take it back out", async 
   assert.match(contents, /\[model\]/); // the user's own settings survive
   assert.equal(contents.match(/\[\[hooks\]\]/g)?.length, 3);
   assert.match(contents, /event = "SessionEnd"/);
-  assert.match(contents, /npx isy upload --hook/);
+  assert.match(contents, /command = 'npx @nightloom\/isy upload --hook --agent kimi'/);
 
   assert.deepEqual(await kimiAgent.hooksInstalled(), [
     "SessionStart",

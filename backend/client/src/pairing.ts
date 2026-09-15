@@ -7,8 +7,9 @@ import { errorMessage, logLine } from "./log.js";
  * the reader to carry it back across the screen — or, if they closed the page,
  * to run a second command with it. The terminal is still open, so it can wait
  * to be told: this opens a pairing on the server, sends the browser to the keys
- * screen with the half of it a human reads, and polls for the answer
- * (`backend/server/src/pairing.ts` for the two codes and why they are two).
+ * screen with the half of it a human reads, and polls for the answer with the
+ * half that never left this machine — so the key is handed back to something
+ * no browser, and no one reading over a shoulder, could have seen.
  *
  * Every failure here is soft. The paste is still on offer the whole time, so a
  * server too old to know this route, a browser on another machine, and a

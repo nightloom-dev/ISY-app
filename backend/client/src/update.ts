@@ -35,8 +35,8 @@ export function isNewer(latest: string | undefined, current: string): boolean {
  */
 export function updateCommand(dir: string = import.meta.dirname): string {
   return dir.includes(`${sep}node_modules${sep}`)
-    ? "npm install -g isy@latest"
-    : "git pull && npm install && npm run build -w isy";
+    ? "npm install -g @nightloom/isy@latest"
+    : "git pull && npm install && npm run build";
 }
 
 /** The one line the user sees when their client is behind. */

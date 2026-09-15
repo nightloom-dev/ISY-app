@@ -199,7 +199,7 @@ async function changedSessions(cwd: string, state: ClientState): Promise<Target[
  * session it has never seen reads as changed — so without a window the first
  * one on a machine would upload years of transcripts from every directory the
  * CLI was ever used in. Nothing older than this can reach an analysis anyway:
- * sessions are matched to a pull request by commit SHA (§6.3), and a transcript
+ * sessions are matched to a pull request by commit SHA, and a transcript
  * untouched for a fortnight belongs to commits that were pushed long ago.
  *
  * ponytail: a fixed window, not a high-water mark. A machine that was offline
@@ -235,7 +235,7 @@ async function sweptSessions(state: ClientState, report: UploadReport): Promise<
 
       // A session whose directory cannot be read is one nothing can be said
       // about: without it there is no repository, no branch and no root to make
-      // the transcript's paths relative to (§8). Kimi's listing already knows.
+      // the transcript's paths relative to. Kimi's listing already knows.
       const cwd = file.cwd ?? (await agent.cwdOf(file.path));
       if (!cwd) {
         rootless += 1;
@@ -284,7 +284,7 @@ async function sendOne(
     {
       extraPatterns: config.extraRedactPatterns,
       // A swept session ran where the transcript says it ran, not where this
-      // process happens to stand: masking is rooted on it (§8).
+      // process happens to stand: masking is rooted on it.
       cwd: target.cwd ?? workingDir,
       commits: state[target.path]?.commits,
     },

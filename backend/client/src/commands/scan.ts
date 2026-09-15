@@ -72,7 +72,7 @@ export interface ScanReport {
 /**
  * Paths are printed with the home directory folded to `~`, the same rewrite
  * `isy/mask-paths` applies to a transcript. This output exists to be pasted
- * into an issue — the layout is the answer, the account name is not (§8).
+ * into an issue — the layout is the answer, the account name is not.
  */
 function short(path: string): string {
   return maskPath(path, { home: homedir() });

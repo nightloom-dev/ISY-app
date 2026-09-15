@@ -176,14 +176,22 @@ function drainCommand(): string {
 
 function kimiHooks(): AgentHook[] {
   return [
-    { event: "SessionStart", command: "npx isy check --hook --agent kimi" },
+    {
+      event: "SessionStart",
+      command: "npx @nightloom/isy check --hook --agent kimi",
+      superseded: ["npx isy check --hook --agent kimi"],
+    },
     // Kimi 0.38 sends no `client_type`, so the hook says who fired it.
-    { event: "SessionEnd", command: "npx isy upload --hook --agent kimi", superseded: ["npx isy upload --hook"] },
+    {
+      event: "SessionEnd",
+      command: "npx @nightloom/isy upload --hook --agent kimi",
+      superseded: ["npx isy upload --hook", "npx isy upload --hook --agent kimi"],
+    },
     // SessionStart and SessionEnd are observation-only in Kimi and their stdout
     // is discarded, so an alert that could not reach the terminal directly is
     // parked in a file. UserPromptSubmit *is* blockable, so its stdout is shown:
     // this drains the backlog. Kept as shell — it runs on every prompt, and
-    // `npx isy` would add ~380ms of node startup to each one.
+    // `npx @nightloom/isy` would add ~380ms of node startup to each one.
     { event: "UserPromptSubmit", command: drainCommand() },
   ];
 }

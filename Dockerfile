@@ -16,7 +16,7 @@ RUN npm ci
 COPY backend/client backend/client
 # isy (backend/client) must be built first: isy-server imports isy/parser etc.,
 # which resolve to backend/client/dist via the workspace symlink.
-RUN npm run build -w isy
+RUN npm run build -w @nightloom/isy
 
 COPY backend/server backend/server
 # prisma.config.ts resolves DATABASE_URL eagerly, but `generate` never connects —

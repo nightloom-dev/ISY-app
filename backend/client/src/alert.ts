@@ -9,7 +9,7 @@ import { isyHome, pendingAlertPath } from "./paths.js";
  * watching its stdout. A parked line is shown at the next SessionStart, which
  * is the next time this developer is looking at a CLI rather than mid-thought.
  *
- * Never throws: an alert is not worth breaking a session over (§4.2).
+ * Never throws: an alert is not worth breaking a session over.
  */
 export async function parkAlert(message: string): Promise<void> {
   try {
