@@ -84,8 +84,8 @@ npx @nightloom/isy check  # token, hooks, queue, all in one place
 
 `npm install -g @nightloom/isy` puts `isy` on PATH and saves the npx round trip, but nothing
 requires it: the hooks are written as `npx @nightloom/isy …` so a machine that never installed
-anything globally keeps working. Working on the CLI itself is a checkout instead —
-`npm install && npm run build -w @nightloom/isy`, then `npm link -w @nightloom/isy`.
+anything globally keeps working. The CLI is developed in its own repository,
+[nightloom-dev/ISY-cli](https://github.com/nightloom-dev/ISY-cli); this one consumes it from npm.
 
 `isy init` opens `/settings/api_keys` and holds the line, printing a code the page shows
 back. Create a key there — sign-in comes with it, the page is behind the session — and it
@@ -111,7 +111,7 @@ isy notes | claude -p -  # hand them straight back to an agent
 | Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `~/.codex/hooks.json` |
 
 The transcript formats differ, everything after parsing is shared: adapters in
-[`backend/client/src/agents/`](backend/client/src/agents/) reduce a record to one shape, and
+[`src/agents/`](https://github.com/nightloom-dev/ISY-cli/tree/main/src/agents) reduce a record to one shape, and
 detectors, redaction and upload know nothing about the specific CLI. What each adapter loses,
 and why, is in [`fixtures/CALIBRATION.md`](fixtures/CALIBRATION.md).
 
@@ -162,17 +162,23 @@ adapter reads, that output says where they are and what shape they are in.
 
 ```
 backend/
-  client/    npm package `isy`: CLI, hooks, transcript parsers, redaction, stage 0
   server/    npm package `isy-server`: Fastify API, Prisma, Postgres, queue, cascade
 frontend/    Next.js 16 dashboard (App Router, Tailwind v4, shadcn/ui)
 fixtures/    induced sessions and snapshots that keep stage 0 calibrated
+             (the CLI they calibrate is `@nightloom/isy`, a dependency)
 ```
 
-A directory name is not a package name. `npm run build -w @nightloom/isy` builds the CLI, the
-server is `-w isy-server`. The server imports `isy/parser`, `isy/stage0` and `isy/types` under
-the short name still: the dependency is spelled `file:../client`, so the specifier resolves to
-`backend/client/dist` and the client always builds first. After the CLI moves to its own
-repository the same dependency becomes `npm:@nightloom/isy@…` and not one import changes.
+A directory name is not a package name: the server is `-w isy-server`. The CLI is no longer
+here at all — it lives in [nightloom-dev/ISY-cli](https://github.com/nightloom-dev/ISY-cli),
+MIT and public, and ships as [`@nightloom/isy`](https://www.npmjs.com/package/@nightloom/isy).
+The server still imports `isy/parser`, `isy/stage0`, `isy/types` and `isy/mask-paths` under the
+short name, because the
+dependency is an alias (`"isy": "npm:@nightloom/isy@^1.0.0"`): the published package exports
+exactly the stage 0 the server runs, so it is shared rather than copied, and not one import
+statement changed when it moved.
+
+A detector change is therefore made there, published to the `next` tag, and calibrated here
+against the fixtures before `latest` moves to it.
 
 ## Configuration
 
@@ -255,7 +261,6 @@ Migrations are already in the repository, there is no need to create them again.
 change: `npm run db:migrate -w isy-server -- --name <name>`.
 
 ```bash
-npm run dev -w @nightloom/isy           # CLI
 npm run dev -w isy-server               # API on http://localhost:3000
 npm run dev -w frontend                 # Web on http://localhost:3001, proxies /api and /auth
 npm run build                           # tsc across all workspaces
@@ -364,7 +369,7 @@ and with `header_up -Cookie` so a signed-in visitor's `isy_token` does not ride 
 `next.config.ts` proxies it, which also means a frontend run without Caddy has no analytics at all.
 
 The domain is **iseeyaai.com**, proxied by Cloudflare, and the CLI uploads there by default
-(`backend/client/src/api.ts`). Cloudflare reaches the origin over HTTPS, so its SSL mode is
+([`src/api.ts`](https://github.com/nightloom-dev/ISY-cli/blob/main/src/api.ts)). Cloudflare reaches the origin over HTTPS, so its SSL mode is
 **Full (strict)**, and Caddy takes a Let's Encrypt certificate for the named site in `Caddyfile`
 by itself over HTTP-01 through the proxy; keep Cloudflare's "Always Use HTTPS" off until that first
 certificate exists, or the challenge is redirected to an origin with nothing to answer on 443.

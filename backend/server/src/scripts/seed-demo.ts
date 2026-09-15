@@ -135,7 +135,7 @@ async function main(): Promise<void> {
       state: "merged",
       signals: [
         signal("high", "Floor is read once at import time", "backend/server/src/cascade.ts"),
-        signal("low", "Assumed weights are additive", "backend/client/src/detectors.ts"),
+        signal("low", "Assumed weights are additive", "backend/server/src/gate.ts"),
       ],
     },
     {

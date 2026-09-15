@@ -6,7 +6,6 @@
 FROM node:22-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
-COPY backend/client/package.json backend/client/
 COPY backend/server/package.json backend/server/
 COPY frontend/package.json frontend/
 RUN npm ci
@@ -15,7 +14,6 @@ FROM node:22-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
 COPY package.json package-lock.json tsconfig.base.json ./
-COPY backend/client/package.json backend/client/
 COPY backend/server/package.json backend/server/
 COPY frontend frontend
 # next.config.ts читает API_URL на верхнем уровне модуля, а rewrites запекаются

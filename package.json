@@ -13,10 +13,9 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "dev:web": "npm run dev -w frontend",
     "fixtures": "node fixtures/build.mjs",
-    "calibrate": "tsx backend/client/src/index.ts analyze fixtures/induced --expect fixtures/expected",
+    "calibrate": "node node_modules/isy/dist/index.js analyze fixtures/induced --expect fixtures/expected",
     "calibrate:adapters": "node fixtures/compare.mjs",
-    "calibrate:update": "tsx backend/client/src/index.ts analyze fixtures/induced --expect fixtures/expected --update",
-    "calibrate:corpus": "tsx backend/client/src/index.ts analyze \"$HOME/.claude/projects\"",
+    "calibrate:update": "node node_modules/isy/dist/index.js analyze fixtures/induced --expect fixtures/expected --update",
     "eval:triage": "npm run eval:triage -w isy-server --",
     "eval:stage2": "npm run eval:stage2 -w isy-server --",
     "measure:stage2": "npm run measure:stage2 -w isy-server --"

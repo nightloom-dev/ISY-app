@@ -9,14 +9,10 @@ WORKDIR /app
 
 # Workspace manifests first, so `npm ci` is cached until deps change.
 COPY package.json package-lock.json tsconfig.base.json ./
-COPY backend/client/package.json backend/client/
 COPY backend/server/package.json backend/server/
+# isy/parser, isy/stage0 and the rest come from @nightloom/isy on npm, so npm ci
+# is the whole of it — there is no client left in this repository to build.
 RUN npm ci
-
-COPY backend/client backend/client
-# isy (backend/client) must be built first: isy-server imports isy/parser etc.,
-# which resolve to backend/client/dist via the workspace symlink.
-RUN npm run build -w @nightloom/isy
 
 COPY backend/server backend/server
 # prisma.config.ts resolves DATABASE_URL eagerly, but `generate` never connects —

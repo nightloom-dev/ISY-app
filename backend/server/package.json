@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "//": "The `isy` dependency is `@nightloom/isy` on npm; the path spelling keeps the import specifier `isy/...` resolving to the workspace until the published package takes over.",
+  "//": "`isy` is an alias for `@nightloom/isy` (github.com/nightloom-dev/ISY-cli): the published CLI exports the parser, the stage 0 detectors and the masking the server runs, and the alias keeps the import specifier `isy/...` unchanged.",
   "scripts": {
     "build": "tsc",
     "dev": "tsx watch src/index.ts",
@@ -33,7 +33,7 @@
     "diff": "^8.0.4",
     "dotenv": "^17.4.2",
     "fastify": "^5",
-    "isy": "file:../client",
+    "isy": "npm:@nightloom/isy@^1.0.0",
     "pg": "^8.23.0",
     "yaml": "^2.9.0"
   },

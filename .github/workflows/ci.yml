@@ -46,11 +46,6 @@ jobs:
 
       - run: npm ci
 
-      # isy-server imports isy's dist output (isy/parser, isy/stage0, ...) via
-      # the workspace symlink, so it must be built before server steps run.
-      - name: Build isy client
-        run: npm run build -w @nightloom/isy
-
       - name: Generate Prisma client
         run: npm run db:generate -w isy-server
 
@@ -59,15 +54,10 @@ jobs:
         run: npx prisma migrate deploy
 
       - name: Typecheck
-        run: |
-          npm run typecheck -w @nightloom/isy
-          npm run typecheck -w isy-server
+        run: npm run typecheck -w isy-server
 
       - name: Build server
         run: npm run build -w isy-server
-
-      - name: Test isy client
-        run: npm run test -w @nightloom/isy
 
       - name: Test server
         run: npm run test -w isy-server

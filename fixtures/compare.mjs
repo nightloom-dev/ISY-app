@@ -14,9 +14,11 @@ const run = promisify(execFile);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 async function analyse(dir) {
+  // The installed CLI, not a source tree: it lives in its own repository now,
+  // so what is calibrated here is the build that was actually published.
   const { stdout } = await run(
-    "npx",
-    ["tsx", join(ROOT, "backend/client/src/index.ts"), "analyze", join(ROOT, "fixtures", dir), "--json"],
+    process.execPath,
+    [join(ROOT, "node_modules/isy/dist/index.js"), "analyze", join(ROOT, "fixtures", dir), "--json"],
     { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 },
   );
 
