@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { ChevronDown, FileCode, X } from "lucide-react"
 
+import { capture } from "@/components/posthog"
 import { cn } from "@/lib/utils"
 import {
   AGENT_LABEL,
@@ -258,7 +259,12 @@ export function HistoryFilters({
   onChange,
   onClear,
 }: HistoryFiltersProps) {
-  const set = (key: FilterKey) => (value: string | undefined) => onChange(key, value)
+  const set = (key: FilterKey) => (value: string | undefined) => {
+    // Which chips get used, not what was typed into them: `key` is one of a
+    // closed list, and the value can be a repository or a file path.
+    if (value !== undefined) capture("history filter applied", { filter: key, mode })
+    onChange(key, value)
+  }
   const active = Object.entries(filters).filter(
     ([key, value]) => key !== "repo" && value !== undefined,
   ).length

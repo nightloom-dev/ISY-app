@@ -9,6 +9,7 @@ import { Drawer } from "@/components/drawer"
 import { Feed, FeedEmpty } from "@/components/feed"
 import { SessionDivider, SessionEndMark } from "@/components/session-divider"
 import { SessionStartProvider } from "@/components/session-context"
+import { capture } from "@/components/posthog"
 import { SummaryPanel, type Finding } from "@/components/summary-panel"
 
 /** `sessionId` rides along so the drawer names the session that was clicked. */
@@ -90,6 +91,18 @@ export function ReportView({
     for (const finding of findings) base[finding.severity] += 1
     return base
   }, [findings])
+
+  // What the report was, never what is in it: counts, a band and the agents
+  // that wrote it. No title, no repository, no path — the id in the URL is
+  // already a secret, and a property is a second copy of one.
+  useEffect(() => {
+    capture("report opened", {
+      score: friction.score,
+      findings: findings.length,
+      sessions: sessions.length,
+      agents: [...new Set(sessions.map((session) => session.agent))].sort().join(","),
+    })
+  }, [friction.score, findings, sessions])
 
   // A filtered-out severity renders no card, so it is not a place to jump to.
   const listed = useMemo(

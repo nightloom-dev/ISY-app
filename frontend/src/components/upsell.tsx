@@ -1,19 +1,47 @@
-import type { ReactNode } from "react"
+"use client"
+
+import { useEffect, type ReactNode } from "react"
 import Link from "next/link"
 import { Lock } from "lucide-react"
 
+import { capture } from "@/components/posthog"
 import { PRICING_PATH } from "@/lib/routes"
 import { cn } from "@/lib/utils"
+
+/**
+ * Both halves of the only funnel this product has — a plan stopping someone,
+ * and them going to look at the plans. `surface` says which wall they hit; the
+ * click alone would arrive at `/pricing` from four other places too.
+ *
+ * This is why the file is a client component: `shown` is the half that has to
+ * be counted where it happens, and a link's own navigation cannot report the
+ * wall it was standing in front of.
+ */
+function useUpsell(surface: string): () => void {
+  useEffect(() => {
+    capture("upsell shown", { surface })
+  }, [surface])
+  return () => capture("upsell clicked", { surface })
+}
 
 /** The note under the blurred rows of the repository switcher. */
 const LINE = "Unlock all ISY potential with Solo or higher plan"
 
-export function UpsellNote({ className }: { className?: string }) {
+export function UpsellNote({
+  surface = "repos",
+  className,
+}: {
+  surface?: string
+  className?: string
+}) {
+  const clicked = useUpsell(surface)
+
   return (
     <div className={cn("flex flex-col items-center gap-3 text-center", className)}>
       <p className="text-body text-fg">{LINE}</p>
       <Link
         href={PRICING_PATH}
+        onClick={clicked}
         className="rounded-sm bg-fg-strong px-3 py-1.5 text-meta text-canvas transition-opacity hover:opacity-90"
       >
         See plans
@@ -40,11 +68,15 @@ export function LockedPreview({
   children,
   title,
   features,
+  surface = "history",
 }: {
   children: ReactNode
   title: string
   features: string[]
+  surface?: string
 }) {
+  const clicked = useUpsell(surface)
+
   return (
     <div className="relative h-full overflow-hidden">
       <div inert aria-hidden className="pointer-events-none select-none">
@@ -65,6 +97,7 @@ export function LockedPreview({
           </ul>
           <Link
             href={PRICING_PATH}
+            onClick={clicked}
             className={cn(
               "rounded-sm bg-fg-strong px-3 py-2 text-center text-body font-medium text-canvas",
               "transition-opacity duration-fast ease-isy hover:opacity-90"

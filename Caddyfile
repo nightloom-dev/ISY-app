@@ -28,6 +28,30 @@
 		reverse_proxy backend:3000
 	}
 
+	# Аналитика публичных страниц. Umami живёт в compose-сети, браузеру туда не
+	# дойти, так что прокси — единственная дорога; скрипт берёт адрес приёма из
+	# своего же src, поэтому пути парные. Ровно два точных пути, а не /um/*:
+	# префикс вместе с ними открыл бы наружу /api/auth/login дашборда.
+	#
+	# Здесь, а не в rewrites фронта, по двум причинам. Cookie: isy_token стоит на
+	# Path=/, эти запросы — свой origin, и браузер шлёт токен сессии на каждый
+	# просмотр публичной страницы; контейнеру аналитики он не нужен, а `header_up
+	# -Cookie` его срезает. Адрес: destination в rewrites запекается на сборке из
+	# build-arg, то есть repo variable решала бы, чей JS выполняется на своём
+	# origin, — правка переменной без коммита и ревью. Здесь адрес лежит в файле.
+	handle /um/script.js {
+		rewrite * /script.js
+		reverse_proxy umami:3000 {
+			header_up -Cookie
+		}
+	}
+	handle /um/api/send {
+		rewrite * /api/send
+		reverse_proxy umami:3000 {
+			header_up -Cookie
+		}
+	}
+
 	# Всё остальное — фронту, он сам проксирует /api, /auth, /healthz и /r.
 	handle {
 		reverse_proxy frontend:3001

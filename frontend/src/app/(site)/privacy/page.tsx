@@ -116,11 +116,15 @@ const COLLECTED = [
     term: "Cookies",
     what: (
       <>
-        Two, both strictly necessary. <C>isy_token</C> is your browser session —
+        Two are strictly necessary. <C>isy_token</C> is your browser session —
         HttpOnly, SameSite=Lax, thirty days — and <C>isy_oauth_state</C> exists
         only for the few minutes a sign-in is in flight, to prove the round
-        started in your browser. No analytics, no advertising, no third-party
-        scripts, and no fonts fetched from anyone else&rsquo;s server.
+        started in your browser. The rest are PostHog&rsquo;s, and only once you
+        are signed in: the product screens count how the product is used, and
+        nothing sets them before you have an account. The public pages set no
+        cookie at all — the analytics there is Umami, which runs on our own
+        server and does not use them. No advertising anywhere, and no fonts
+        fetched from anyone else&rsquo;s server.
       </>
     ),
   },
@@ -178,6 +182,19 @@ const PROCESSORS = [
       <>
         Our payment provider, for when checkout opens. Payment details go to them
         and never to us. Nothing is charged today.
+      </>
+    ),
+  },
+  {
+    term: "PostHog",
+    what: (
+      <>
+        Product analytics on the screens behind sign-in, tied to your account id.
+        It records which screens you open and a handful of named actions with
+        counts — never a repository name, a file path, a note or a transcript.
+        Autocapture and session recording are off, so nothing on the page is
+        collected by being on the page, and the address of the page is trimmed
+        to the screen before it is sent, so nothing in a link is either.
       </>
     ),
   },
@@ -322,10 +339,16 @@ const SECTIONS: readonly LegalSection[] = [
       <>
         <Rows sans rows={PROCESSORS} />
         <P>
-          That is the whole list. We do not sell data, we do not share it for
-          advertising, and there is no analytics vendor on the site. These
-          providers operate internationally, so your data may be processed outside
-          the country you are in.
+          That is the whole list. We do not sell data and we do not share it for
+          advertising. The one analytics vendor on it is PostHog, and what it is
+          sent is the shape of a screen — <C>/pr/[id]</C>, <C>/dashboard</C> —
+          with the address stripped of the parts that identify anything: never
+          the id in a report link, never a repository name or a file path out of
+          a filter, and never a transcript, a diff or a note. The public pages
+          are counted by Umami running on our own server, so those visits reach
+          nobody else at all — no cookies, no cross-site profile, a visitor is a
+          daily hash and not a person. These providers operate internationally,
+          so your data may be processed outside the country you are in.
         </P>
       </>
     ),

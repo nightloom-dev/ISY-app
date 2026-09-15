@@ -4,6 +4,7 @@ import { Check, Copy, KeyRound, Terminal, TriangleAlert } from "lucide-react"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 
+import { capture } from "@/components/posthog"
 import { SettingsNav } from "@/components/settings-nav"
 import { Separator } from "@/components/ui/separator"
 import { absolute, ago } from "@/lib/format"
@@ -109,6 +110,10 @@ export function ApiKeysView({
         throw new Error(body.error ?? `the server answered ${response.status}`)
       }
       if (handingOver) setHandoff(body.delivered === true ? "sent" : "off")
+      // The nearest thing to "the CLI got installed" that this side can see.
+      // `handingOver` separates the two doors: a key the terminal asked for by
+      // itself is a finished `isy init`, one copied by hand may not be.
+      capture("api key created", { paired: handingOver })
       setFresh({ token: body.token, key: body.key })
       setKeys((current) => [body.key!, ...current])
       setName("")

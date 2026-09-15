@@ -23,6 +23,14 @@ COPY frontend frontend
 # менять адрес бэкенда без пересборки образа нельзя.
 ARG API_URL=http://backend:3000
 ENV API_URL=$API_URL
+# Почти все публичные страницы пререндерятся, поэтому тег Umami запекается в
+# статику на этом шаге (components/umami.tsx). Значение — uuid сайта из дашборда
+# Umami, а не домен. Пустое — тега нет: так собираются превью и локальные образы.
+# Ключ PostHog сюда не попадает, он рантаймовый — продуктовые экраны и так
+# динамические. Тот же ARG объявлен ниже в runner: /signin читает searchParams
+# и потому рендерится по запросу, а не на сборке (в выводе next build он `ƒ`).
+ARG UMAMI_WEBSITE_ID=
+ENV UMAMI_WEBSITE_ID=$UMAMI_WEBSITE_ID
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build -w frontend
 
@@ -33,6 +41,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # next start по умолчанию занимает 3000 — тот же порт, что и бэкенд.
 ENV PORT=3001
 ENV HOSTNAME=0.0.0.0
+# Тот же build-arg, второй раз: этой стадии переменные builder'а не достаются,
+# а `ƒ /signin` из той же route-группы читает её уже в рантайме контейнера.
+# Значение одно и то же, источник — один --build-arg на всю сборку.
+ARG UMAMI_WEBSITE_ID=
+ENV UMAMI_WEBSITE_ID=$UMAMI_WEBSITE_ID
 RUN groupadd -r nodejs && useradd -r -g nodejs nextjs
 # В монорепо standalone сохраняет структуру workspace: server.js лежит
 # в frontend/, общие зависимости — в корневом node_modules.

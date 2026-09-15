@@ -301,7 +301,63 @@ for it is on `/settings`.
 
 Production is a VPS: `.github/workflows/deploy.yml` builds `ghcr.io/nightloom-dev/isy-{backend,frontend}`
 and calls `/opt/isy/deploy.sh` over SSH, which brings `docker-compose.prod.yml` up with
-`--env-file /opt/isy/.env` — Postgres, backend, frontend and Caddy in front of them.
+`--env-file /opt/isy/.env` — Postgres, backend, frontend, Umami and Caddy in front of them.
+
+Umami counts the public pages and is ours, not a vendor's: it keeps its data in the same
+Postgres as everything else, in a database named `umami`, which is why there is no ClickHouse
+here. Four things about it are manual, once, and the service will not start until the first two
+are done.
+
+**1. Two secrets in `/opt/isy/.env`.** `UMAMI_APP_SECRET` signs its dashboard sessions and
+`UMAMI_DB_PASSWORD` is the password of the role created in step 2. Compose refuses to start the
+service if either is missing rather than substituting an empty string.
+
+```bash
+openssl rand -hex 32   # once for each
+```
+
+**2. A role and a database.** `POSTGRES_DB` creates one database and the volume is no longer
+empty, so `docker-entrypoint-initdb.d` will not run on it. The role is Umami's own and owns only
+its own database — sharing `POSTGRES_USER` would hand the analytics container a superuser on the
+ISY database, where the API token hashes live. Its own schema the container migrates at start.
+
+Open a psql inside the container — the `sh -c` is load-bearing, because `POSTGRES_USER` lives in
+`/opt/isy/.env`, which your own shell has not sourced, and would otherwise expand to nothing:
+
+```bash
+docker compose -p isy exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+and run three statements in it:
+
+```sql
+CREATE ROLE umami LOGIN PASSWORD 'the UMAMI_DB_PASSWORD from step 1';
+CREATE DATABASE umami OWNER umami;
+REVOKE CONNECT ON DATABASE isy FROM umami;   -- i.e. POSTGRES_DB, the ISY database
+```
+
+**3. The dashboard, over SSH.** It is bound to the loopback on the host, so there is no login form
+on the public domain.
+
+```bash
+ssh -L 8081:127.0.0.1:8081 <deploy-host>   # then http://127.0.0.1:8081
+```
+
+**4. Change the default login.** The image ships `admin` / `umami`. The loopback binding keeps that
+off the internet but not off the compose network, where `frontend`, `backend` and `caddy` can all
+reach `http://umami:3000/api/auth/login`. Change it in the dashboard on first sign-in, then confirm
+the old password fails.
+
+Finally, create the site in that dashboard and put the website uuid it mints into the
+`UMAMI_WEBSITE_ID` repository variable. It takes a frontend rebuild to appear: the tag is
+prerendered into the public pages, and `frontend/Dockerfile` declares the same build arg twice
+because `/signin` renders per request and reads it from the container environment instead. Unset
+means no tag at all, which is what a preview and a local image get.
+
+The browser reaches Umami through `/um/script.js` and `/um/api/send`, which `Caddyfile` maps onto
+the container — two exact paths rather than a prefix, so the dashboard's own API stays unreachable,
+and with `header_up -Cookie` so a signed-in visitor's `isy_token` does not ride along. Nothing in
+`next.config.ts` proxies it, which also means a frontend run without Caddy has no analytics at all.
 
 The domain is **iseeyaai.com**, proxied by Cloudflare, and the CLI uploads there by default
 (`backend/client/src/api.ts`). Cloudflare reaches the origin over HTTPS, so its SSL mode is

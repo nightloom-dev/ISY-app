@@ -508,6 +508,13 @@ export const HOT_SPOT_PERIODS: readonly HotSpotPeriodOption[] = [
 ] as const
 
 export type SystemStatusData = {
+  /**
+   * Who is reading. The account id rather than the GitHub login, which can be
+   * renamed out from under the history behind it. The only consumer is the
+   * product analytics the `(app)` shell starts, and it is also the switch: no
+   * id means a signed-out reader of a report, and nothing starts.
+   */
+  userId: string
   webhook: "live" | "degraded" | "down"
   /** ISO, or null when no webhook has ever arrived. Formatted for display by the page. */
   lastSyncAt: string | null

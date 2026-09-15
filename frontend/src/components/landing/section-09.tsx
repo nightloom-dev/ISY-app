@@ -51,10 +51,15 @@ export function Section09() {
               Pick the repositories in one click. Read-only on pull requests, plus
               the right to leave a single comment.
             </Caption>
+            {/* The other half of what the landing counts, next to the copied
+                install command. An attribute rather than an `onClick` because
+                the click leaves the site: Umami reads `data-umami-event` itself
+                and has no outbound-link switch to turn on instead. */}
             <a
               href={INSTALL_URL}
               target="_blank"
               rel="noreferrer"
+              data-umami-event="Install GitHub App"
               className="inline-flex h-9 items-center justify-self-start rounded-full bg-fg-strong px-4 text-l-caption font-semibold text-canvas transition-[background-color,scale] duration-[var(--duration-base)] ease-out hover:bg-white hover:duration-[var(--duration-fast)] active:scale-[0.99] active:duration-[80ms]"
             >
               Install on GitHub ↗

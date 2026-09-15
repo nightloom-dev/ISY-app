@@ -64,6 +64,13 @@ services:
       # компонентов, они ходят в бэкенд напрямую, мимо rewrites. Без неё
       # дашборд падает с ECONNREFUSED на localhost:3000.
       API_URL: http://backend:3000
+      # PostHog читается именно здесь: продуктовые экраны динамические, запекать
+      # нечего. Пустой ключ — аналитика не стартует, экраны работают как раньше.
+      # Uuid сайта Umami сюда не попадает вовсе — он приезжает build-arg'ом и
+      # в статику, и в ENV образа (frontend/Dockerfile), чтобы динамический
+      # /signin считался наравне с пререндеренными страницами.
+      POSTHOG_KEY: ${POSTHOG_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://eu.i.posthog.com}
     depends_on:
       backend:
         condition: service_healthy
@@ -73,6 +80,44 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+    logging: *logging
+
+  # Аналитика публичных страниц. Своя, а не вендорская, и без ClickHouse:
+  # Umami хранит всё в том же Postgres, что и сам ISY, в отдельной базе `umami`
+  # и под собственной ролью. Роль отдельная не для порядка: ${POSTGRES_USER} —
+  # суперпользователь, которого завёл образ postgres, и база в строке
+  # подключения задаёт только точку входа, а не права. С ней контейнер аналитики
+  # дотянулся бы до ApiToken, Payment и User.role в основной базе, то есть самый
+  # мягкий сервис в сети держал бы самый твёрдый пароль. Ролью и базой надо
+  # распорядиться один раз руками — том pgdata на проде уже непустой, так что
+  # docker-entrypoint-initdb.d на нём не отработает; SQL и порядок шагов — в
+  # README, раздел Deployment. Свою схему контейнер мигрирует сам при старте.
+  #
+  # Версия прибита: тег постарше (`postgresql-latest`) на любом пересоздании
+  # затягивал бы непрочитанный релиз в сервис, который сам себе мигрирует базу.
+  # На 3.3.1 указывают и `latest`, и `postgresql-latest` — это тот же дайджест,
+  # так что пин ничего не меняет сегодня и ловит завтрашний апгрейд.
+  umami:
+    image: docker.umami.is/umami-software/umami:3.3.1
+    restart: unless-stopped
+    environment:
+      # `:?` вместо подстановки пустой строки: /opt/isy/.env правится руками, а
+      # deploy.sh идёт по SSH без человека у терминала. Без этого пропущенная
+      # строка даёт WARN, которого никто не прочитает, и сервис поднимается с
+      # пустым секретом подписи сессий.
+      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD:?set UMAMI_DB_PASSWORD in /opt/isy/.env}@postgres:5432/umami
+      APP_SECRET: ${UMAMI_APP_SECRET:?set UMAMI_APP_SECRET in /opt/isy/.env}
+      DISABLE_TELEMETRY: "1"
+    # Наружу не торчит: скрипт и события браузер берёт через /um на Caddy
+    # (Caddyfile), а дашборд — по SSH-туннелю на 8081, поэтому порт связан с
+    # петлёй, а не с 0.0.0.0. Публичный дашборд означал бы форму логина на своём
+    # домене, которую никто не сторожит. Петля закрывает интернет, но не
+    # compose-сеть: логин по умолчанию надо сменить, это шаг 4 в README.
+    ports:
+      - "127.0.0.1:8081:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
     logging: *logging
 
   caddy:

@@ -625,6 +625,12 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
           });
 
     return {
+      // Who is reading, for the product analytics the dashboard shell starts.
+      // The account id and not the GitHub login: a login can be renamed, and
+      // the history behind it would come apart at the rename. It rides here for
+      // the same reason `tier` does — every product screen already asks this
+      // endpoint, and `/api/v1/me` would be a second round trip per render.
+      userId,
       webhook: webhookStatus(webhookHealth.lastAt),
       lastSyncAt: webhookHealth.lastAt?.toISOString() ?? null,
       connectedRepos: repos.length,

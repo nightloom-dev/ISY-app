@@ -60,6 +60,13 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           push: true
+          # Uuid сайта в Umami запекается в статику: публичные страницы
+          # пререндерятся, так что переменной в рантайме контейнера её уже
+          # никто не прочитает. Repo variable, а не секрет — он и так лежит
+          # в HTML каждой публичной страницы; пустая переменная означает
+          # «тега нет», и так собирается backend, которому аргумент неизвестен.
+          build-args: |
+            UMAMI_WEBSITE_ID=${{ vars.UMAMI_WEBSITE_ID }}
           tags: |
             ghcr.io/nightloom-dev/isy-${{ matrix.name }}:sha-${{ github.event.inputs.sha || github.sha }}
             ghcr.io/nightloom-dev/isy-${{ matrix.name }}:main
