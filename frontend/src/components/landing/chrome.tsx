@@ -401,7 +401,7 @@ export function Footer() {
         </ul>
 
         <p className="text-l-caption text-fg-muted tabular">
-          © {new Date().getFullYear()} ISY — Built by Nightloom Development
+          © {new Date().getFullYear()} ISY - Built by Nightloom Development
         </p>
       </div>
     </footer>
