@@ -44,8 +44,8 @@ const FAQ = [
     a: "Twice over. A repository narrows them in .isy.yml on the branch, and an account narrows them further with isy settings. A personal setting can only hide more, never bring back what the repository switched off.",
   },
   {
-    q: "What happens if I cancel?",
-    a: "Billing stops at the end of the period and the account falls back to Free. Comments already published stay in the pull requests where they were left — nothing is retracted.",
+    q: "What happens when the month or year ends?",
+    a: "Nothing renews by itself: a term is paid up front, so there is nothing to cancel. When it ends the account falls back to Free, and comments already published stay in the pull requests where they were left — nothing is retracted.",
   },
 ]
 

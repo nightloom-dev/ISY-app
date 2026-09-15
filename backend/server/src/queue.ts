@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { FastifyBaseLogger } from "fastify";
 import type { Octokit } from "@octokit/rest";
-import { affordableParts, analysesFor } from "./account.js";
+import { OUTPUT_TOKEN_WEIGHT, affordableParts, analysesFor } from "./account.js";
 import { CascadeError, prCandidateDigest, runCascade, sessionDigests } from "./cascade.js";
 import type { CascadeResult, SessionDigest } from "./cascade.js";
 import { collectContext } from "./context.js";
@@ -18,7 +18,13 @@ import {
   prDiff,
 } from "./github.js";
 import { checkQuota, spendCredit } from "./billing.js";
-import { gatewayProvider, isPermanentLlmFailure, llmTimeoutMs, loggingProvider } from "./llm.js";
+import {
+  MAX_OUTPUT_TOKENS,
+  gatewayProvider,
+  isPermanentLlmFailure,
+  llmTimeoutMs,
+  loggingProvider,
+} from "./llm.js";
 import { matchSessions, withRepoAccess } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderFailed, renderNoSignals, renderReport, renderStarted } from "./report.js";
@@ -308,9 +314,9 @@ async function recordAnalysis(
       tokensOut: result.tokensOut,
       costUsd: result.costUsd,
       durationMs: result.durationMs,
-      // By how much the run read, not by run (`account.ts:analysesFor`). Only
-      // rows that called the model are ever summed.
-      charged: analysesFor(result.tokensIn ?? 0),
+      // By how much the run read and wrote, not by run (`account.ts:analysesFor`).
+      // Only rows that called the model are ever summed.
+      charged: analysesFor(result.tokensIn ?? 0, result.tokensOut ?? 0),
       error,
     },
     select: { id: true },
@@ -741,15 +747,17 @@ async function analyzePr(
         // Never more parts than the payer can pay for, each taken at its ceiling:
         // a full request of transcripts and the diff at its cap, at 3.65
         // characters a token (the largest production request, 950k characters
-        // in 260k tokens). Past that the sessions are cut as one request cuts them.
+        // in 260k tokens), and the longest answer the call may write, weighed as
+        // it is billed. Past that the sessions are cut as one request cuts them.
         //
-        // ponytail: one request always runs, and at its ceiling it counts as
-        // three analyses, so a payer with one left can end up two past it. The
-        // plan's margin absorbs that and a credit balance carries it as debt;
-        // cut the request down to the budget if it turns out to matter.
+        // ponytail: one request always runs, and with triage on top it can count
+        // as four analyses, so a payer with one left can end up three past it.
+        // The plan's margin and the credit price are sized on that
+        // (`account.ts:CREDIT_PRICE_USD`), and a credit balance carries it as
+        // debt; cut the request down to the budget if it turns out to matter.
         maxPasses: affordableParts(
           quota.budget,
-          (deepMaxChars() + deepMaxDiffChars()) / 3.65,
+          (deepMaxChars() + deepMaxDiffChars()) / 3.65 + MAX_OUTPUT_TOKENS * OUTPUT_TOKEN_WEIGHT,
           deepMaxPasses(),
         ),
         onParts: async (parts) => {
@@ -788,7 +796,7 @@ async function analyzePr(
     // cycle is spent, or the analyses a long run counted past its last one.
     // Spent here, not at the gate: only now is it known that the model was
     // actually called, and how much it read (`billing.ts:spendCredit`).
-    const owed = analysesFor(result.tokensIn) - quota.planLeft;
+    const owed = analysesFor(result.tokensIn, result.tokensOut) - quota.planLeft;
     if (quota.creditPayerId && result.tokensIn > 0 && owed > 0) {
       await spendCredit(quota.creditPayerId, analysisId, owed);
       log.info({ ...context, payer: quota.creditPayerId, analysisId, credits: owed }, "spent credits on this run");

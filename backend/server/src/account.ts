@@ -255,16 +255,13 @@ export const PLANS: Record<Tier, Plan> = {
 };
 
 /**
- * Input tokens one analysis pays for. A run counts as one analysis per this many
- * tokens it sent to the models, triage and every part of stage 2 together, so a
- * long session takes more of the plan the more of it there is to read.
+ * Tokens one analysis pays for. A run counts as one analysis per this many
+ * tokens it spent, triage and every part of stage 2 together, so a long session
+ * takes more of the plan the more of it there is to read.
  *
  * 150k is the run the plans were sized on: USD 0.186, the 90th percentile, is
  * about 150k input tokens at the deep model's $1.25 a million, so every run up
- * to that one still counts as one. Past it, an analysis carries at most 150k
- * tokens in plus what the model wrote back — about USD 0.27 with a long answer,
- * against the USD 0.36 the cheapest plan (Team, yearly) brings in per analysis.
- * `account.test.ts` holds that line.
+ * to that one still counts as one.
  *
  * ponytail: tokens rather than dollars, so a model missing from
  * `llm.ts:PRICE_PER_MTOK` still bills. A deep model priced far from $1.25 a
@@ -272,9 +269,25 @@ export const PLANS: Record<Tier, Plan> = {
  */
 export const TOKENS_PER_ANALYSIS = 150_000;
 
-/** How many analyses a run that sent `tokensIn` tokens counts as. */
-export function analysesFor(tokensIn: number): number {
-  return Math.max(1, Math.ceil(tokensIn / TOKENS_PER_ANALYSIS));
+/**
+ * What one written token weighs against one read: $4.25 a million against
+ * $1.25 on the deep model.
+ *
+ * Counting what the model wrote is what puts a ceiling on an analysis. Counted
+ * by input alone, a short session whose answer ran long cost whatever the
+ * answer did — up to the output cap on two calls — for the price of one; with
+ * the answer weighed in, no analysis costs the models more than 150k input
+ * tokens do, USD 0.1875, however the tokens split. An ordinary run (about 100k
+ * in and 9k out) still counts as one.
+ */
+export const OUTPUT_TOKEN_WEIGHT = 4.25 / 1.25;
+
+/** How many analyses a run that read `tokensIn` and wrote `tokensOut` counts as. */
+export function analysesFor(tokensIn: number, tokensOut = 0): number {
+  // Rounded before dividing: 3.4 is not exact in binary, and a run that lands
+  // on the boundary must not tip into a second analysis by a rounding error.
+  const weighted = Math.round(tokensIn + tokensOut * OUTPUT_TOKEN_WEIGHT);
+  return Math.max(1, Math.ceil(weighted / TOKENS_PER_ANALYSIS));
 }
 
 /**
@@ -289,14 +302,20 @@ export function affordableParts(budget: number, partTokens: number, maxParts: nu
 /**
  * What one credit sells for.
  *
- * The same sizing rule the table above is built on, read backwards: a plan may
- * spend at most half its price on models, and a paid run costs USD 0.186 at the
- * 90th percentile, so an analysis is sold at `2 * 0.186 / 0.98` — 38 cents,
- * rounded up to the 40 that credits are actually priced at. It is here rather
- * than in `billing.ts` because it is a number, not a row, and because the
- * referral share below is computed from it.
+ * Priced so that no credit can lose money, not so that the average one makes
+ * some. The most an analysis can cost the models is USD 0.1875
+ * (`OUTPUT_TOKEN_WEIGHT`); a buyer who arrived on a link hands a tenth of what
+ * they pay to whoever invited them, as more credits; and the last run before a
+ * balance hits zero can overdraw it by three (`queue.ts`). Ten credits bought at
+ * 50 cents is $4.90 after the fee against at most fourteen analyses' worth of
+ * models, $2.63. The referral share is paid in these credits too, so the price
+ * also sets what a subscription gives away: `account.test.ts` holds that the
+ * worst month of every plan, share and overdraft included, still earns.
+ *
+ * It is here rather than in `billing.ts` because it is a number, not a row, and
+ * because the referral share below is computed from it.
  */
-export const CREDIT_PRICE_USD = 0.4;
+export const CREDIT_PRICE_USD = 0.5;
 
 /**
  * What an account earns on everything the accounts it invited ever pay —
@@ -312,13 +331,101 @@ export const REFERRAL_SHARE = 0.1;
  * number on a screen and nothing else. Credits are spendable the moment they
  * land, and they are the unit the rest of this screen is already in.
  *
- * Rounded to the nearest credit, so a payment under two dollars can round to
- * nothing. That is the honest shape of paying a percentage in a currency whose
- * smallest unit is forty cents.
+ * Rounded down, so a payment under five dollars pays nothing. Rounding to the
+ * nearest paid a credit and a half as two — a third more than the share — and
+ * the credit price above is sized on the share being a tenth at most.
  */
 export function referralShareCredits(amountUsd: number): number {
   if (!Number.isFinite(amountUsd) || amountUsd <= 0) return 0;
-  return Math.round((amountUsd * REFERRAL_SHARE) / CREDIT_PRICE_USD);
+  // The epsilon is for binary fractions: $15 is 1.5000000000000002 dollars of
+  // share, and a share that lands exactly on a credit must not lose it.
+  return Math.floor((amountUsd * REFERRAL_SHARE) / CREDIT_PRICE_USD + 1e-9);
+}
+
+/** A plan somebody can pay for. Free is not sold. */
+export type PaidTier = Exclude<Tier, "free">;
+
+/**
+ * USD a month, per seat on Team: the prices on `/pricing`
+ * (`components/landing/pricing.tsx`), which is where the sizing of `PLANS` came
+ * from, and the only prices a checkout will ask for.
+ */
+export const PLAN_PRICE_USD: Record<PaidTier, number> = { solo: 12, pro: 24, team: 18 };
+
+/** A year is paid at eleven months' price. */
+export const YEARLY_MONTHS = 11;
+
+/**
+ * How long a paid term runs. Thirty days rather than a calendar month: a term
+ * bought on the 31st would otherwise end on a date some months do not have.
+ * The allowance still resets on the calendar month (`cycleWindow`).
+ */
+export const TERM_DAYS = { month: 30, year: 365 } as const;
+export type Term = keyof typeof TERM_DAYS;
+
+/** Team is sold from two seats: one seat is Solo with more keys. */
+export const TEAM_MIN_SEATS = 2;
+/** ponytail: a ceiling on a number typed into a form, not a business rule. More is a message to us. */
+export const TEAM_MAX_SEATS = 100;
+
+/** The credit packs a checkout sells. */
+export const CREDIT_PACKS = [10, 25, 50, 100] as const;
+
+/**
+ * One thing to pay for: a plan for a term, Team seats for a term, or a pack of
+ * credits. `seats` is 1 and `credits` 0 wherever they do not apply, so the
+ * shape is the same for all three and fits in a provider's metadata string.
+ */
+export interface Purchase {
+  item: PaidTier | "credits";
+  term: Term;
+  seats: number;
+  credits: number;
+}
+
+/**
+ * A purchase as a browser or a payment provider sent it, checked. Anything this
+ * does not recognise is `undefined`, never a guess: a guessed purchase is a
+ * price nobody agreed to.
+ */
+export function parsePurchase(raw: unknown): Purchase | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const body = raw as Record<string, unknown>;
+  const term: Term = body.term === "year" ? "year" : "month";
+  if (body.term !== undefined && body.term !== "month" && body.term !== "year") return undefined;
+
+  if (body.item === "credits") {
+    const credits = Number(body.credits);
+    if (!(CREDIT_PACKS as readonly number[]).includes(credits)) return undefined;
+    return { item: "credits", term: "month", seats: 1, credits };
+  }
+  if (body.item === "team") {
+    const seats = Number(body.seats);
+    if (!Number.isInteger(seats) || seats < TEAM_MIN_SEATS || seats > TEAM_MAX_SEATS) return undefined;
+    return { item: "team", term, seats, credits: 0 };
+  }
+  if (body.item === "solo" || body.item === "pro") {
+    return { item: body.item, term, seats: 1, credits: 0 };
+  }
+  return undefined;
+}
+
+/** What a purchase costs, in USD, to the cent. */
+export function purchasePrice(purchase: Purchase): number {
+  const usd =
+    purchase.item === "credits"
+      ? purchase.credits * CREDIT_PRICE_USD
+      : PLAN_PRICE_USD[purchase.item] *
+        purchase.seats *
+        (purchase.term === "year" ? YEARLY_MONTHS : 1);
+  return Math.round(usd * 100) / 100;
+}
+
+/** What a purchase bought, for a reader of the payments ledger. */
+export function purchaseNote(purchase: Purchase): string {
+  if (purchase.item === "credits") return `${purchase.credits} credits`;
+  const seats = purchase.item === "team" ? ` × ${purchase.seats} seats` : "";
+  return `${purchase.item}${seats}, ${TERM_DAYS[purchase.term]} days`;
 }
 
 /**

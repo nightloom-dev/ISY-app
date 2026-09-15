@@ -22,13 +22,15 @@ model User {
   /// leave it.
   plan         String    @default("free")
   /// When the plan ends. Written by a code that grants a plan
-  /// (`codes.ts:redeemCode`) and, one day, by a payment provider. A date in the
-  /// past means the plan is over: `account.ts:effectiveTier` reads it as `free`
-  /// rather than a job downgrading the row, because a row nobody has read yet
-  /// is a row whose plan nobody has spent. Null is what a plan with no end has.
+  /// (`codes.ts:redeemCode`) and by a paid term (`billing.ts:applyPurchase`). A
+  /// date in the past means the plan is over: `account.ts:effectiveTier` reads
+  /// it as `free` rather than a job downgrading the row, because a row nobody
+  /// has read yet is a row whose plan nobody has spent. Null is what a plan with
+  /// no end has.
   ///
-  /// ponytail: one column instead of a `Billing` table, because there are no
-  /// charges and no invoices to keep. The table arrives with the provider.
+  /// ponytail: one column instead of a subscriptions table. The provider has no
+  /// recurring charges, so a subscription is a term paid up front, and what was
+  /// paid is already a `Payment` row.
   renewsAt     DateTime?
   /// "user" | "admin". Admin is who may mint promotional codes
   /// (`auth.ts:requireAdmin`). Written only by `npm run codes -- admin`, never
@@ -75,12 +77,11 @@ model CreditEntry {
 /// bought. The only table in this schema denominated in dollars, and the only
 /// thing a referral is paid a share of.
 ///
-/// It exists before the payment provider does because the share has to be
-/// computed from something, and "what was charged" is not derivable from
-/// anything else here: `User.plan` says what somebody is on, `CreditEntry` says
-/// how many analyses they hold, neither says what either cost. Until a provider
-/// writes these rows the script does (`scripts/payments.ts`), which is also
-/// what makes the provider a drop-in: one function to call, one row to write.
+/// The share has to be computed from something, and "what was charged" is not
+/// derivable from anything else here: `User.plan` says what somebody is on,
+/// `CreditEntry` says how many analyses they hold, neither says what either
+/// cost. The provider's webhook writes these rows (`billing.ts:applyPurchase`),
+/// and so does the script for anything settled by hand (`scripts/payments.ts`).
 model Payment {
   id             String    @id @default(cuid())
   userId         String
@@ -91,6 +92,10 @@ model Payment {
   amountUsd      Decimal   @db.Decimal(10, 2)
   /// What it bought, for a reader of the ledger: "pro, 30 days", "40 credits".
   note           String?
+  /// The provider's id for the charge. Unique, because a provider resends a
+  /// notice it is not sure arrived, and the second delivery must find the first
+  /// row rather than extend a term twice. Null on rows the script wrote.
+  externalId     String?   @unique
   /// When whoever invited this account was paid their share of this payment.
   /// Null forever on an account that arrived on nobody's link, and the reason a
   /// share cannot be paid twice for one charge (`billing.ts:payReferrer`).
@@ -173,6 +178,11 @@ model Workspace {
   name      String
   /// Which plan sizes the pool. Only "team" means anything today.
   plan      String       @default("team")
+  /// Seats paid for, which is what sizes the pool. Null on a workspace made by
+  /// the script, whose pool is its member count.
+  seats     Int?
+  /// When the paid term ends, read like `User.renewsAt`. Null is no end.
+  renewsAt  DateTime?
   createdAt DateTime     @default(now())
   members   Membership[]
 }
@@ -269,7 +279,7 @@ model Analysis {
   tokensIn     Int?
   tokensOut    Int?
   /// How many analyses this run counts as against the plan: one per
-  /// `account.ts:TOKENS_PER_ANALYSIS` input tokens it sent, so a long session costs more.
+  /// `account.ts:TOKENS_PER_ANALYSIS` tokens it read and wrote, so a long session costs more.
   charged      Int      @default(1)
   durationMs   Int?
   error        String?

@@ -6,9 +6,9 @@
  *   npm run team -w isy-server -- add    <name> <login…>
  *   npm run team -w isy-server -- remove <login…>
  *
- * There is no screen for this and deliberately so: seats are what a payment
- * provider sells, and until one exists a workspace is created by whoever runs
- * the server. In production, inside the backend container:
+ * Seats are sold through the provider (`billing.ts:applyPurchase` makes the
+ * workspace, owner only); who sits in them is set here, by hand, because there
+ * is no screen to invite anyone. In production, inside the backend container:
  * `docker exec isy-backend-1 npm run team -w isy-server -- …`
  */
 import "dotenv/config";
@@ -49,9 +49,12 @@ async function main(): Promise<void> {
     });
     console.log(`Workspaces: ${workspaces.length}`);
     for (const workspace of workspaces) {
-      const seats = workspace.members.length;
+      const seats = workspace.seats ?? workspace.members.length;
       const plan = PLANS[workspace.plan as Tier] ?? PLANS.free;
-      console.log(`  ${workspace.name} (${workspace.plan}) — ${seats} seat(s), ${plan.analyses * seats} analyses/cycle`);
+      const until = workspace.renewsAt ? `until ${workspace.renewsAt.toISOString().slice(0, 10)}` : "no end";
+      console.log(
+        `  ${workspace.name} (${workspace.plan}, ${until}) — ${seats} seat(s), ${workspace.members.length} taken, ${plan.analyses * seats} analyses/cycle`,
+      );
       for (const seat of workspace.members) {
         console.log(`      ${seat.role.padEnd(6)} ${seat.user.githubLogin}`);
       }

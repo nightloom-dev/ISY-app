@@ -1,14 +1,20 @@
 import {
   PLANS,
   REFERRAL_SHARE,
+  TERM_DAYS,
   cycleWindow,
   effectiveTier,
   parseTier,
+  purchaseNote,
+  purchasePrice,
   referralShareCredits,
 } from "./account.js";
-import type { Tier } from "./account.js";
+import type { Purchase, Tier } from "./account.js";
 import { reposOf } from "./auth.js";
 import { prisma } from "./db.js";
+import type { Prisma } from "./generated/prisma/client.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * What a plan is allowed to spend, asked where the money is about to be spent.
@@ -67,6 +73,8 @@ export interface BillingAccount {
   memberIds: string[];
   /** Seats. Always 1 outside a workspace. */
   seats: number;
+  /** When the plan this pool is on ends: the workspace's term for a seat. Null is no end. */
+  renewsAt: Date | null;
   /** Paid model runs this pool may spend per cycle: per seat for a workspace. */
   analyses: number;
 }
@@ -76,19 +84,22 @@ function accountOf(
   plan: string | null | undefined,
   renewsAt: Date | null | undefined,
   members?: readonly string[],
-  workspaceId?: string,
+  workspace?: { id: string; seats: number | null },
 ): BillingAccount {
-  // A granted plan ends on a date (`codes.ts`), and the gate has to see that
-  // end the moment it passes — not the next time anything writes the row.
+  // A plan ends on a date — granted by a code, paid for a term — and the gate
+  // has to see that end the moment it passes, not the next time anything
+  // writes the row.
   const tier = effectiveTier(plan, renewsAt, new Date());
   const memberIds = members && members.length > 0 ? [...members] : [userId];
-  const seats = workspaceId ? memberIds.length : 1;
+  // The seats paid for; a workspace the script made has its members instead.
+  const seats = workspace ? (workspace.seats ?? memberIds.length) : 1;
   return {
-    id: workspaceId ?? userId,
-    kind: workspaceId ? "workspace" : "user",
+    id: workspace?.id ?? userId,
+    kind: workspace ? "workspace" : "user",
     tier,
     memberIds,
     seats,
+    renewsAt: renewsAt ?? null,
     // Seats share one pool rather than holding a share each: a team where one
     // person pushes all month is the normal shape of a team, and per-seat
     // counters would stop them while the rest of the pool sat unused.
@@ -108,12 +119,19 @@ export async function billingAccounts(
 
   const seats = await prisma.membership.findMany({
     where: { workspace: { members: { some: { userId: { in: owners } } } } },
-    select: { userId: true, workspaceId: true, workspace: { select: { plan: true } } },
+    select: {
+      userId: true,
+      workspaceId: true,
+      workspace: { select: { plan: true, seats: true, renewsAt: true } },
+    },
   });
 
-  const byWorkspace = new Map<string, { plan: string; members: string[] }>();
+  const byWorkspace = new Map<
+    string,
+    { workspace: { plan: string; seats: number | null; renewsAt: Date | null }; members: string[] }
+  >();
   for (const seat of seats) {
-    const entry = byWorkspace.get(seat.workspaceId) ?? { plan: seat.workspace.plan, members: [] };
+    const entry = byWorkspace.get(seat.workspaceId) ?? { workspace: seat.workspace, members: [] };
     entry.members.push(seat.userId);
     byWorkspace.set(seat.workspaceId, entry);
   }
@@ -128,9 +146,12 @@ export async function billingAccounts(
           select: { id: true, plan: true, renewsAt: true },
         });
 
-  // A workspace's plan has no end date: seats are sold, not granted by a code.
-  const accounts = [...byWorkspace].map(([workspaceId, entry]) =>
-    accountOf(entry.members[0]!, entry.plan, null, entry.members, workspaceId),
+  // A seat ends with the workspace's term, whatever its holder's own plan says.
+  const accounts = [...byWorkspace].map(([workspaceId, { workspace, members }]) =>
+    accountOf(members[0]!, workspace.plan, workspace.renewsAt, members, {
+      id: workspaceId,
+      seats: workspace.seats,
+    }),
   );
   for (const row of rows) accounts.push(accountOf(row.id, row.plan, row.renewsAt));
   return accounts;
@@ -210,8 +231,9 @@ export async function spendCredit(userId: string, analysisId: string, count = 1)
 }
 
 /**
- * Credits arriving: a purchase once a provider exists, and until then a grant
- * from the script or a code somebody redeemed.
+ * Credits arriving outside a payment: a grant from the script or a code
+ * somebody redeemed. A bought pack is written inside `applyPurchase`'s
+ * transaction instead.
  *
  * `reason` is what the ledger will be read back by — "grant", "promo",
  * "referral" — and free text for the same reason `User.plan` is: the list grows
@@ -237,16 +259,17 @@ export async function grantCredits(
  * redeemed a week early should not eat the week, and converting the rest of one
  * plan into days of another would need a rate nobody could check. Used by a
  * redeemed code (`codes.ts`) and by a subscription payment — both are somebody
- * being put on a plan until a date.
+ * being put on a plan until a date. `db` is the payment's transaction.
  */
 export async function extendPlan(
   userId: string,
   plan: string,
   days: number,
   now = new Date(),
+  db: Prisma.TransactionClient = prisma,
 ): Promise<Date> {
   const tier = parseTier(plan);
-  const user = await prisma.user.findUnique({
+  const user = await db.user.findUnique({
     where: { id: userId },
     select: { plan: true, renewsAt: true },
   });
@@ -255,8 +278,56 @@ export async function extendPlan(
     standing === tier && user?.renewsAt && user.renewsAt.getTime() > now.getTime()
       ? user.renewsAt
       : now;
-  const until = new Date(from.getTime() + days * 24 * 60 * 60 * 1000);
-  await prisma.user.update({ where: { id: userId }, data: { plan: tier, renewsAt: until } });
+  const until = new Date(from.getTime() + days * DAY_MS);
+  await db.user.update({ where: { id: userId }, data: { plan: tier, renewsAt: until } });
+  return until;
+}
+
+/**
+ * Team seats for a term, on the workspace the payer owns — one is made for them
+ * if they own none, named after their login, with nobody else in it yet.
+ *
+ * Extended from the end of the running term only when the seat count is the one
+ * already paid for, for the reason `extendPlan` gives: days bought at three
+ * seats are not days at five. A different count starts the term over.
+ *
+ * A payer holding somebody else's seat is moved out of it. The checkout refuses
+ * that (`routes/billing.ts`), so this is a seat given between the invoice and
+ * the payment, and the money still has to buy what it was paid for.
+ */
+async function extendWorkspace(
+  db: Prisma.TransactionClient,
+  userId: string,
+  seats: number,
+  days: number,
+  now: Date,
+): Promise<Date> {
+  const seat = await db.membership.findUnique({
+    where: { userId },
+    select: { role: true, workspace: { select: { id: true, plan: true, seats: true, renewsAt: true } } },
+  });
+
+  if (seat?.role === "owner") {
+    const { id, plan, renewsAt } = seat.workspace;
+    const running =
+      seat.workspace.seats === seats && parseTier(plan) === "team" && renewsAt && renewsAt > now;
+    const until = new Date((running ? renewsAt : now).getTime() + days * DAY_MS);
+    await db.workspace.update({ where: { id }, data: { plan: "team", seats, renewsAt: until } });
+    return until;
+  }
+
+  if (seat) await db.membership.delete({ where: { userId } });
+  const user = await db.user.findUnique({ where: { id: userId }, select: { githubLogin: true } });
+  const until = new Date(now.getTime() + days * DAY_MS);
+  await db.workspace.create({
+    data: {
+      name: user?.githubLogin ?? userId,
+      plan: "team",
+      seats,
+      renewsAt: until,
+      members: { create: { userId, role: "owner" } },
+    },
+  });
   return until;
 }
 
@@ -264,16 +335,13 @@ export async function extendPlan(
 export type PaymentKind = "subscription" | "credits";
 
 /**
- * Money changing hands: the one door every payment goes through, and therefore
- * the one place a referral share can be paid without anybody remembering to.
+ * Money that changed hands outside the provider, recorded by the script
+ * (`scripts/payments.ts`) so the referral share is paid on it all the same.
  *
- * Nothing calls it from the product — there is no provider yet, and the script
- * that stands in for one is `scripts/payments.ts`. When a provider arrives its
- * webhook calls this and nothing else changes.
- *
- * What was bought is applied by the caller, not here: selling credits is a
- * `CreditEntry`, selling a subscription is two columns on `User`, and folding
- * both into this function would make it a switch over things it does not own.
+ * What was bought is applied by the caller, not here: the script applies it
+ * with `grantCredits` or `extendPlan`. A payment the provider confirmed goes
+ * through `applyPurchase`, which writes the same row and applies it in one
+ * transaction.
  */
 export async function recordPayment(
   userId: string,
@@ -285,6 +353,60 @@ export async function recordPayment(
     data: { userId, kind, amountUsd: amountUsd.toFixed(2), note: note ?? null },
   });
   return { paymentId: payment.id, referralCredits: await payReferrer(payment.id) };
+}
+
+/**
+ * A payment the provider confirmed: the `Payment` row and what it bought in
+ * one transaction, then the referral share.
+ *
+ * Idempotent on the provider's id (`Payment.externalId`). A provider resends a
+ * notice it is not sure landed, and two deliveries can arrive together; the
+ * unique index makes the second insert fail inside the transaction that would
+ * have extended the term, so no check both deliveries passed can extend it
+ * twice. A repeat still asks `payReferrer`, idempotent itself, in case the
+ * first delivery died between its commit and the share.
+ */
+export async function applyPurchase(
+  userId: string,
+  purchase: Purchase,
+  externalId: string,
+  now = new Date(),
+): Promise<{ paymentId: string; duplicate: boolean; referralCredits: number }> {
+  const note = purchaseNote(purchase);
+  let paymentId: string;
+  let duplicate = false;
+  try {
+    paymentId = await prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.create({
+        data: {
+          userId,
+          kind: purchase.item === "credits" ? "credits" : "subscription",
+          amountUsd: purchasePrice(purchase).toFixed(2),
+          note,
+          externalId,
+        },
+      });
+      const days = TERM_DAYS[purchase.term];
+      if (purchase.item === "credits") {
+        await tx.creditEntry.create({
+          data: { userId, delta: purchase.credits, reason: "purchase", note },
+        });
+      } else if (purchase.item === "team") {
+        await extendWorkspace(tx, userId, purchase.seats, days, now);
+      } else {
+        await extendPlan(userId, purchase.item, days, now, tx);
+      }
+      return payment.id;
+    });
+  } catch (cause) {
+    // Duck-typed: the generated client's error class is not worth importing for one code.
+    if ((cause as { code?: unknown } | null)?.code !== "P2002") throw cause;
+    const standing = await prisma.payment.findUnique({ where: { externalId }, select: { id: true } });
+    if (!standing) throw cause;
+    paymentId = standing.id;
+    duplicate = true;
+  }
+  return { paymentId, duplicate, referralCredits: await payReferrer(paymentId, now) };
 }
 
 /**

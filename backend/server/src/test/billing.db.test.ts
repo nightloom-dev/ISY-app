@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { PLANS, cycleWindow } from "../account.js";
+import { userTier } from "../auth.js";
 import {
   accountFor,
+  applyPurchase,
   checkQuota,
   creditBalance,
   grantCredits,
@@ -10,6 +12,8 @@ import {
   spendCredit,
 } from "../billing.js";
 import { prisma } from "../db.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const database = await prisma.$queryRaw`select 1`.then(
   () => true,
@@ -314,5 +318,95 @@ test("a workspace pools its seats and its repositories", { skip: !database }, as
     await prisma.workspace.delete({ where: { id: workspace.id } });
     await prisma.session.deleteMany({ where: { userId: { in: [oneId, twoId] } } });
     await prisma.user.deleteMany({ where: { id: { in: [oneId, twoId] } } });
+  }
+});
+
+async function buyer(githubId: number, login: string): Promise<string> {
+  const user = await prisma.user.upsert({
+    where: { githubId },
+    create: { githubId, githubLogin: login, plan: "free" },
+    update: { plan: "free", renewsAt: null },
+  });
+  await prisma.workspace.deleteMany({ where: { members: { some: { userId: user.id } } } });
+  await prisma.payment.deleteMany({ where: { userId: user.id } });
+  await prisma.creditEntry.deleteMany({ where: { userId: user.id } });
+  return user.id;
+}
+
+test("a paid notice applies once, however many times and however together it arrives", { skip: !database }, async () => {
+  // Real time, not `NOW`: whether a term is still running is read against the clock.
+  const now = new Date();
+  const userId = await buyer(-12, "billing-db-test-buyer");
+  try {
+    const pro = { item: "pro", term: "month", seats: 1, credits: 0 } as const;
+    const deliveries = await Promise.all([
+      applyPurchase(userId, pro, "heleket-db-test-pro", now),
+      applyPurchase(userId, pro, "heleket-db-test-pro", now),
+    ]);
+    assert.equal(deliveries.filter((delivery) => !delivery.duplicate).length, 1);
+    assert.equal(deliveries[0]!.paymentId, deliveries[1]!.paymentId);
+    await applyPurchase(userId, pro, "heleket-db-test-pro", now);
+
+    const bought = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { plan: true, renewsAt: true } });
+    assert.equal(bought.plan, "pro");
+    assert.equal(bought.renewsAt?.getTime(), now.getTime() + 30 * DAY_MS);
+
+    // A second month paid before the first ends is added to it.
+    await applyPurchase(userId, pro, "heleket-db-test-pro-2", now);
+    const renewed = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { renewsAt: true } });
+    assert.equal(renewed.renewsAt?.getTime(), now.getTime() + 60 * DAY_MS);
+
+    const pack = { item: "credits", term: "month", seats: 1, credits: 25 } as const;
+    await applyPurchase(userId, pack, "heleket-db-test-credits", now);
+    await applyPurchase(userId, pack, "heleket-db-test-credits", now);
+    assert.equal(await creditBalance([userId]), 25);
+
+    const payments = await prisma.payment.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
+    assert.deepEqual(
+      payments.map((payment) => [payment.kind, payment.amountUsd.toString(), payment.note]),
+      [
+        ["subscription", "24", "pro, 30 days"],
+        ["subscription", "24", "pro, 30 days"],
+        ["credits", "12.5", "25 credits"],
+      ],
+    );
+  } finally {
+    await prisma.user.delete({ where: { id: userId } });
+  }
+});
+
+test("team seats are bought for a term, and a lapsed term is a lapsed seat", { skip: !database }, async () => {
+  const now = new Date();
+  const ownerId = await buyer(-13, "billing-db-test-owner");
+  try {
+    const team = { item: "team", term: "month", seats: 3, credits: 0 } as const;
+    await applyPurchase(ownerId, team, "heleket-db-test-team", now);
+
+    const account = await accountFor(ownerId);
+    assert.equal(account.kind, "workspace");
+    assert.equal(account.tier, "team");
+    // The seats paid for, not the one member the workspace has so far.
+    assert.equal(account.seats, 3);
+    assert.equal(account.analyses, PLANS.team.analyses * 3);
+    assert.equal(account.renewsAt?.getTime(), now.getTime() + 30 * DAY_MS);
+
+    // The same seats again extend the term; a different count starts it over.
+    await applyPurchase(ownerId, team, "heleket-db-test-team-2", now);
+    assert.equal((await accountFor(ownerId)).renewsAt?.getTime(), now.getTime() + 60 * DAY_MS);
+    await applyPurchase(ownerId, { ...team, seats: 4 }, "heleket-db-test-team-3", now);
+    const resized = await accountFor(ownerId);
+    assert.equal(resized.seats, 4);
+    assert.equal(resized.renewsAt?.getTime(), now.getTime() + 30 * DAY_MS);
+    assert.equal(await prisma.workspace.count({ where: { members: { some: { userId: ownerId } } } }), 1);
+
+    await prisma.workspace.update({
+      where: { id: resized.id },
+      data: { renewsAt: new Date(now.getTime() - 1000) },
+    });
+    assert.equal((await accountFor(ownerId)).tier, "free");
+    assert.equal(await userTier(ownerId), "free");
+  } finally {
+    await prisma.workspace.deleteMany({ where: { members: { some: { userId: ownerId } } } });
+    await prisma.user.delete({ where: { id: ownerId } });
   }
 });

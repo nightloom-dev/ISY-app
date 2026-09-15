@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { costUsd } from "../llm.js";
+import { MAX_OUTPUT_TOKENS, costUsd } from "../llm.js";
 import {
+  CREDIT_PACKS,
+  CREDIT_PRICE_USD,
+  OUTPUT_TOKEN_WEIGHT,
   PLANS,
+  PLAN_PRICE_USD,
+  TEAM_MIN_SEATS,
   TOKENS_PER_ANALYSIS,
   affordableParts,
   analysesFor,
@@ -11,7 +16,11 @@ import {
   cycleWindow,
   daysLeft,
   numericCost,
+  parsePurchase,
   parseTier,
+  purchaseNote,
+  purchasePrice,
+  referralShareCredits,
   remaining,
   spendSince,
   spendSummary,
@@ -186,7 +195,7 @@ test("every paid plan can pay for what it allows", () => {
   // a plan brings in, at USD 0.186 a run (the measured 90th percentile) and a
   // 2% payment fee. The prices are the ones on `/pricing`. `free` is not in it — it earns nothing, so it is sized by what
   // it may cost instead.
-  const price = { solo: 12, pro: 24, team: 18 };
+  const price = PLAN_PRICE_USD;
   for (const [tier, monthly] of Object.entries(price)) {
     const plan = PLANS[tier as keyof typeof price];
     assert.ok(
@@ -218,25 +227,100 @@ test("every paid plan can pay for what it allows", () => {
   }
 });
 
-test("a run counts one analysis per 150k tokens, and no analysis costs more than it brings in", () => {
+test("a run counts one analysis per 150k tokens, and no analysis costs more than 150k input tokens do", () => {
   assert.equal(analysesFor(0), 1);
   assert.equal(analysesFor(TOKENS_PER_ANALYSIS), 1);
   assert.equal(analysesFor(TOKENS_PER_ANALYSIS + 1), 2);
+  // An ordinary run is one analysis, whatever it wrote back.
+  assert.equal(analysesFor(100_000, 9_000), 1);
+  // A written token weighs what it costs: 50k in and 30k out is 152k.
+  assert.equal(analysesFor(50_000, 30_000), 2);
+  // On the boundary is not past it, though 3.4 is not exact in binary.
+  assert.equal(analysesFor(TOKENS_PER_ANALYSIS - 34_000, 10_000), 1);
 
-  // The worst analysis — every input token it pays for and a long answer — on
-  // the yearly price, which brings in least per analysis.
-  const worst = costUsd("meta/muse-spark-1.3", TOKENS_PER_ANALYSIS, 20_000);
-  const price = { solo: 12, pro: 24, team: 18 };
-  for (const [tier, monthly] of Object.entries(price)) {
-    const plan = PLANS[tier as keyof typeof price];
-    const perAnalysis = (((monthly * 11) / 12) * 0.98) / plan.analyses;
-    assert.ok(worst <= perAnalysis, `${tier}: an analysis can cost more than it brings in`);
+  // However the tokens split — a runaway answer on a short session, the
+  // largest run there is — an analysis costs the models no more than a full
+  // one of input.
+  const ceiling = costUsd("meta/muse-spark-1.3", TOKENS_PER_ANALYSIS, 0);
+  const runs = [
+    [0, MAX_OUTPUT_TOKENS],
+    [10_000, 2 * MAX_OUTPUT_TOKENS],
+    [TOKENS_PER_ANALYSIS, MAX_OUTPUT_TOKENS],
+    [1_590_000, 5 * MAX_OUTPUT_TOKENS],
+    [TOKENS_PER_ANALYSIS - 1, 1],
+  ];
+  for (const [tokensIn, tokensOut] of runs) {
+    const perAnalysis =
+      costUsd("meta/muse-spark-1.3", tokensIn!, tokensOut!) / analysesFor(tokensIn!, tokensOut!);
+    assert.ok(perAnalysis <= ceiling + 1e-6, `${tokensIn} in, ${tokensOut} out: ${perAnalysis} an analysis`);
   }
 
-  // A full part, 384k tokens, is three analyses: eleven buy three parts, two buy one request.
-  assert.equal(affordableParts(27, 384_000, 4), 4);
-  assert.equal(affordableParts(11, 384_000, 4), 3);
-  assert.equal(affordableParts(2, 384_000, 4), 1);
+  // A full part, 384k tokens and the longest answer, is three analyses: eleven
+  // buy three parts, two buy one request.
+  const part = 384_000 + MAX_OUTPUT_TOKENS * OUTPUT_TOKEN_WEIGHT;
+  assert.equal(analysesFor(part), 3);
+  assert.equal(affordableParts(27, part, 4), 4);
+  assert.equal(affordableParts(11, part, 4), 3);
+  assert.equal(affordableParts(2, part, 4), 1);
+});
+
+test("no credit pack and no plan loses money in its worst month", () => {
+  // Every analysis at its ceiling (above), the 2% fee, the referral share paid
+  // out in credits, and the three analyses the last run before zero can
+  // overdraw (`queue.ts`).
+  const worst = costUsd("meta/muse-spark-1.3", TOKENS_PER_ANALYSIS, 0);
+  const overdraft = 3;
+
+  // Bought by somebody who arrived on a link, overdrew, and never came back.
+  for (const pack of CREDIT_PACKS) {
+    const paid = pack * CREDIT_PRICE_USD;
+    const given = pack + referralShareCredits(paid) + overdraft;
+    assert.ok(given * worst <= paid * 0.98, `a pack of ${pack} can cost more than it brings in`);
+  }
+
+  // Every plan on either term, with the share spread over the months it paid
+  // for and an overdraft every month: the allowance resets, so a plan never
+  // pays one back.
+  for (const tier of ["solo", "pro", "team"] as const) {
+    const seats = tier === "team" ? TEAM_MIN_SEATS : 1;
+    for (const term of ["month", "year"] as const) {
+      const months = term === "year" ? 12 : 1;
+      const paid = purchasePrice({ item: tier, term, seats, credits: 0 });
+      const earned = (paid * 0.98) / months;
+      const given = PLANS[tier].analyses * seats + overdraft + referralShareCredits(paid) / months;
+      assert.ok(given * worst <= earned, `${tier} ${term}: ${given * worst} against ${earned}`);
+    }
+  }
+});
+
+test("a purchase is priced by the server, and anything it does not recognise is refused", () => {
+  assert.deepEqual(parsePurchase({ item: "pro", term: "year" }), {
+    item: "pro",
+    term: "year",
+    seats: 1,
+    credits: 0,
+  });
+  assert.equal(purchasePrice(parsePurchase({ item: "solo" })!), 12);
+  assert.equal(purchasePrice(parsePurchase({ item: "pro", term: "year" })!), 264);
+  assert.equal(purchasePrice(parsePurchase({ item: "team", term: "year", seats: 3 })!), 594);
+  assert.equal(purchasePrice(parsePurchase({ item: "credits", credits: 25 })!), 12.5);
+  // Money is never a parameter: whatever the body says about it is not read.
+  assert.equal(purchasePrice(parsePurchase({ item: "solo", amount: 1 })!), 12);
+  assert.equal(purchaseNote(parsePurchase({ item: "team", seats: 2 })!), "team × 2 seats, 30 days");
+
+  const refused = [
+    undefined,
+    null,
+    {},
+    { item: "free" },
+    { item: "team" },
+    { item: "team", seats: 1 },
+    { item: "team", seats: 2.5 },
+    { item: "team", seats: 101 },
+    { item: "credits", credits: 7 },
+    { item: "solo", term: "week" },
+  ];
+  for (const body of refused) assert.equal(parsePurchase(body), undefined, JSON.stringify(body));
 });
 
 test("the avatar is addressed by id, so a rename does not break it", () => {

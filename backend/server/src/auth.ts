@@ -145,14 +145,16 @@ export async function userTier(userId: string): Promise<Tier> {
     select: {
       plan: true,
       renewsAt: true,
-      membership: { select: { workspace: { select: { plan: true } } } },
+      membership: { select: { workspace: { select: { plan: true, renewsAt: true } } } },
     },
   });
   // A seat has no end date of its own — the workspace is paid for as a whole —
-  // so only the personal plan is measured against `renewsAt`, which is what a
-  // code that grants a plan writes (`codes.ts`).
-  if (row?.membership) return parseTier(row.membership.workspace.plan);
-  return effectiveTier(row?.plan, row?.renewsAt, new Date());
+  // so a seat ends when the workspace's term does, whatever the personal one says.
+  const now = new Date();
+  if (row?.membership) {
+    return effectiveTier(row.membership.workspace.plan, row.membership.workspace.renewsAt, now);
+  }
+  return effectiveTier(row?.plan, row?.renewsAt, now);
 }
 
 /**

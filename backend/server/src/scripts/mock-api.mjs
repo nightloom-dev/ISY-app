@@ -1013,12 +1013,12 @@ function account() {
     thisCycle.map((row) => prKey(row.repoFullName, row.prNumber)),
   ).size;
   // Summed the way the gate sums it (`billing.ts:poolUsage`): a run is charged
-  // one analysis per `TOKENS_PER_ANALYSIS` it read, so a long session takes
-  // more of the plan than a short one. A run that called no model is free, and
-  // a reused verdict does not move the meter at all.
+  // one analysis per `TOKENS_PER_ANALYSIS` it read and wrote, so a long session
+  // takes more of the plan than a short one. A run that called no model is
+  // free, and a reused verdict does not move the meter at all.
   const analyses = thisCycle
     .filter((row) => row.tokensIn > 0)
-    .reduce((total, row) => total + analysesFor(row.tokensIn), 0);
+    .reduce((total, row) => total + analysesFor(row.tokensIn, row.tokensOut), 0);
   const limit = PLANS[tier].analyses;
 
   // Pushes that left the stage 0 digest alone: answered from cache, no model

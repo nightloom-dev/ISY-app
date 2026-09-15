@@ -9,11 +9,7 @@ export interface LlmRequest {
   system: string;
   user: string;
   responseSchema: JSONSchema;
-  /**
-   * Cap on what the model may write back. Omitted by default: the stages ask
-   * for a small JSON object and a cap only ever truncates it mid-string, which
-   * costs the whole call. Set it per request if a provider needs one.
-   */
+  /** Cap on what the model may write back. `MAX_OUTPUT_TOKENS` when omitted. */
   maxTokens?: number;
   /** Names the schema for the provider and shows up in logs. */
   schemaName?: string;
@@ -234,6 +230,19 @@ export function gatewayKey(): string | undefined {
 }
 
 /**
+ * The most one call may write back, reasoning included.
+ *
+ * The answers are small — stage 2 has come back in 1.8k to 4.5k tokens — but
+ * nothing else bounds them: the deep model may write 943k, which at $4.25 a
+ * million is four dollars for one call on a run the plan counts as one
+ * analysis. A cap truncates a runaway answer mid-string, Ajv rejects it and the
+ * job retries; that costs a call, where no cap costs whatever the model felt
+ * like. `account.ts:OUTPUT_TOKEN_WEIGHT` bills what was written, and the queue
+ * sizes parts with this ceiling on top (`queue.ts`).
+ */
+export const MAX_OUTPUT_TOKENS = 16_000;
+
+/**
  * Named for the gateway, not for whoever is behind it today: the model is an
  * `ISY_MODEL_*` id and the vendor changes without this file changing with it.
  */
@@ -261,7 +270,7 @@ export function gatewayProvider(): LlmProvider {
           },
           body: JSON.stringify({
             model: req.model,
-            ...(req.maxTokens === undefined ? {} : { max_tokens: req.maxTokens }),
+            max_tokens: req.maxTokens ?? MAX_OUTPUT_TOKENS,
             // Triage is a judgement call, not a creative task.
             temperature: 0,
             messages: [

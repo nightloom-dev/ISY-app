@@ -64,20 +64,23 @@ test("a granted plan stops meaning something the moment its term runs out", () =
 });
 
 test("a referral earns a tenth of what the invited account pays, in credits", () => {
-  // The share is a tenth, and a credit sells for forty cents: a $12 month is
-  // $1.20, which is three analyses.
+  // The share is a tenth, and a credit sells for fifty cents: a $12 month is
+  // $1.20, which is two analyses and a remainder nobody is paid.
   assert.equal(REFERRAL_SHARE, 0.1);
-  assert.equal(referralShareCredits(12), 3);
-  assert.equal(referralShareCredits(24), 6);
+  assert.equal(referralShareCredits(12), 2);
+  assert.equal(referralShareCredits(24), 4);
   // A year bought up front pays the share on the whole charge, once.
-  assert.equal(referralShareCredits(132), 33);
+  assert.equal(referralShareCredits(132), 26);
   // Every payment, so a credit pack counts too.
-  assert.equal(referralShareCredits(40), 10);
+  assert.equal(referralShareCredits(50), 10);
+  // A share landing exactly on a credit keeps it, binary fractions notwithstanding.
+  assert.equal(referralShareCredits(15), 3);
 
-  // Rounded to the nearest credit, because that is the smallest thing there is
-  // to pay in — so a small enough payment pays nothing.
-  assert.equal(referralShareCredits(CREDIT_PRICE_USD * 5), 1);
-  assert.equal(referralShareCredits(1), 0);
+  // Rounded down, never up: a credit and a half is one, because the credit
+  // price is sized on the share being a tenth at most.
+  assert.equal(referralShareCredits(CREDIT_PRICE_USD * 15), 1);
+  assert.equal(referralShareCredits(CREDIT_PRICE_USD * 10), 1);
+  assert.equal(referralShareCredits(4.99), 0);
   // Nothing paid, nothing owed — and nothing negative, whatever arrives.
   assert.equal(referralShareCredits(0), 0);
   assert.equal(referralShareCredits(-50), 0);

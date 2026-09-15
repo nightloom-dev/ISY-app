@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  MAX_OUTPUT_TOKENS,
   costUsd,
   gatewayProvider,
   isPermanentLlmFailure,
@@ -404,7 +405,7 @@ test("a rate limit, a gateway fault and a dropped socket stay retryable", () => 
   assert.equal(isPermanentLlmFailure(new Error("fetch failed")), false);
 });
 
-test("no cap is sent when the caller asks for none, so nothing truncates the answer", async () => {
+test("every call is capped, so one runaway answer cannot cost more than the run bills", async () => {
   const original = globalThis.fetch;
   let body: Record<string, unknown> | undefined;
 
@@ -435,5 +436,5 @@ test("no cap is sent when the caller asks for none, so nothing truncates the ans
     resetNegotiatedFormat();
   }
 
-  assert.ok(body && !("max_tokens" in body), "max_tokens must be absent, not zero or null");
+  assert.equal(body?.max_tokens, MAX_OUTPUT_TOKENS);
 });

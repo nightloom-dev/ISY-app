@@ -2,10 +2,13 @@
 
 import { useState } from "react"
 
+import { SIGN_IN_PATH, TELEGRAM, signInHref } from "@/lib/routes"
 import { cn } from "@/lib/utils"
 
 type Plan = {
   name: string
+  /** What the checkout is asked for (`account.ts:parsePurchase`). Free is not sold. */
+  item?: "solo" | "pro" | "team"
   /**
    * USD per month on monthly billing. 0 = Free. Sized against the measured cost
    * of a paid run (`account.ts:PLANS`), which is why none of these is the round
@@ -37,6 +40,9 @@ type Plan = {
  * second set of figures that can disagree with this one.
  */
 const YEARLY_MONTHS = 11
+
+/** The seats a checkout accepts — `TEAM_MIN_SEATS` and `TEAM_MAX_SEATS` in `account.ts`. */
+const TEAM_SEATS = { min: 2, max: 100 }
 
 /**
  * The four plans, and nothing a plan does not actually change.
@@ -70,6 +76,7 @@ const PLANS: Plan[] = [
   },
   {
     name: "Solo",
+    item: "solo",
     monthly: 12,
     blurb: "For one developer running agents across every project they own.",
     inherits: "Free",
@@ -84,6 +91,7 @@ const PLANS: Plan[] = [
   },
   {
     name: "Pro",
+    item: "pro",
     monthly: 24,
     blurb: "The same product with twice the month in it.",
     inherits: "Solo",
@@ -93,6 +101,7 @@ const PLANS: Plan[] = [
   },
   {
     name: "Team",
+    item: "team",
     monthly: 18,
     perSeat: true,
     blurb: "One pool of analyses, and it does not matter which member spends it.",
@@ -112,6 +121,15 @@ function usd(amount: number) {
   return Number.isInteger(amount) ? `$${amount}` : `$${amount.toFixed(2)}`
 }
 
+function ctaClass(featured?: boolean) {
+  return cn(
+    "inline-flex h-9 w-full cursor-pointer items-center justify-center rounded-full px-4 text-l-caption font-semibold transition-[background-color,scale] duration-[var(--duration-base)] ease-out active:scale-[0.99] active:duration-[80ms] disabled:cursor-wait disabled:opacity-60",
+    featured
+      ? "bg-fg-strong text-canvas hover:bg-white hover:duration-[var(--duration-fast)]"
+      : "border border-border-strong text-fg-strong hover:bg-raised hover:duration-[var(--duration-fast)]"
+  )
+}
+
 const PERIODS = [
   { label: "Monthly", yearly: false },
   /**
@@ -128,8 +146,8 @@ const PERIODS = [
 ] as const
 
 /**
- * The only client component on the page: two radios and the prices they
- * change. Everything around it stays a server component.
+ * The only client component on the page: two radios, the prices they change,
+ * and the checkout they lead to. Everything around it stays a server component.
  *
  * Both beats are `motion.md §3` — the one section the landing left empty,
  * because the landing has no control that swaps one object for another and
@@ -143,10 +161,59 @@ const PERIODS = [
 export function Pricing() {
   const [yearly, setYearly] = useState(false)
   const [touched, setTouched] = useState(false)
+  // A string, because an emptied number field is not a number.
+  const [seats, setSeats] = useState(String(TEAM_SEATS.min))
+  const [pending, setPending] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ plan: string; message: string } | null>(null)
+
+  const teamSeats = Math.min(
+    TEAM_SEATS.max,
+    Math.max(TEAM_SEATS.min, Math.round(Number(seats)) || TEAM_SEATS.min)
+  )
 
   const choose = (next: boolean) => {
     setYearly(next)
     setTouched(true)
+  }
+
+  /**
+   * Asks the server for an invoice and leaves for it. Only what to buy is sent:
+   * the price is the server's (`account.ts:purchasePrice`), so a number on
+   * this page that drifted from it cannot make anyone pay it.
+   */
+  const checkout = async (plan: Plan) => {
+    if (!plan.item || pending) return
+    setPending(plan.name)
+    setFailure(null)
+    try {
+      const response = await fetch("/api/v1/billing/checkout", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          item: plan.item,
+          term: yearly ? "year" : "month",
+          seats: teamSeats,
+        }),
+      })
+      if (response.status === 401) {
+        window.location.assign(signInHref("/pricing"))
+        return
+      }
+      const body = (await response.json().catch(() => ({}))) as { url?: string; error?: string }
+      if (!response.ok || !body.url) {
+        throw new Error(body.error ?? `the server answered ${response.status}`)
+      }
+      window.location.assign(body.url)
+    } catch (cause) {
+      setFailure({
+        plan: plan.name,
+        message: cause instanceof Error ? cause.message : "the checkout could not be opened",
+      })
+    } finally {
+      // Also on the way out: the back button restores this page from memory,
+      // and a button left spinning there would never stop.
+      setPending(null)
+    }
   }
 
   return (
@@ -292,27 +359,70 @@ export function Pricing() {
                 ))}
               </ul>
 
-              {/* ponytail: the control is live to the hand and inert to the
-                  server — the product has no billing at all, so there is no
-                  checkout to point at yet. Swap the `button` for an `a` when
-                  there is one. */}
               <div className="mt-auto pt-l-stack-lg">
-                <button
-                  type="button"
-                  className={cn(
-                    "inline-flex h-9 w-full cursor-pointer items-center justify-center rounded-full px-4 text-l-caption font-semibold transition-[background-color,scale] duration-[var(--duration-base)] ease-out active:scale-[0.99] active:duration-[80ms]",
-                    plan.featured
-                      ? "bg-fg-strong text-canvas hover:bg-white hover:duration-[var(--duration-fast)]"
-                      : "border border-border-strong text-fg-strong hover:bg-raised hover:duration-[var(--duration-fast)]"
-                  )}
-                >
-                  {plan.cta}
-                </button>
+                {plan.item === "team" ? (
+                  <label className="mb-3 flex items-center justify-between gap-3 text-l-caption text-fg-muted">
+                    <span>
+                      Members{" "}
+                      <span className="tabular text-fg">
+                        · {usd(plan.monthly * teamSeats * (yearly ? YEARLY_MONTHS : 1))}
+                        {yearly ? "/yr" : "/mo"}
+                      </span>
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={TEAM_SEATS.min}
+                      max={TEAM_SEATS.max}
+                      value={seats}
+                      onChange={(event) => setSeats(event.target.value)}
+                      className="h-8 w-20 rounded-full border border-border-strong bg-transparent px-3 text-right tabular text-fg-strong"
+                    />
+                  </label>
+                ) : null}
+
+                {plan.item ? (
+                  <button
+                    type="button"
+                    disabled={pending !== null}
+                    onClick={() => void checkout(plan)}
+                    className={ctaClass(plan.featured)}
+                  >
+                    {pending === plan.name ? "Opening checkout…" : plan.cta}
+                  </button>
+                ) : (
+                  <a href={SIGN_IN_PATH} className={ctaClass(plan.featured)}>
+                    {plan.cta}
+                  </a>
+                )}
+
+                {failure?.plan === plan.name ? (
+                  <p role="alert" className="mt-2 text-l-meta text-fg">
+                    {failure.message}
+                  </p>
+                ) : null}
               </div>
             </div>
           )
         })}
       </div>
+
+      {/* Said before the invoice rather than on it: crypto, up front, and a
+          team that is filled by hand are all things a buyer should know
+          before choosing, not after paying. */}
+      <p className="mt-l-block text-l-meta text-fg-muted">
+        Paid up front in crypto through Heleket; nothing renews by itself. After
+        paying for Team, send your members&apos; GitHub logins to{" "}
+        <a
+          href={TELEGRAM.href}
+          target="_blank"
+          rel="noreferrer"
+          className="text-fg-strong underline underline-offset-2"
+        >
+          Telegram {TELEGRAM.handle}
+        </a>
+        .
+      </p>
     </div>
   )
 }

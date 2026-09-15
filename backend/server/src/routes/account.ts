@@ -98,7 +98,7 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
     const [user, uploaded, billing] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
-        select: { createdAt: true, renewsAt: true },
+        select: { createdAt: true },
       }),
       uploadedRepos(userId),
       accountFor(userId),
@@ -169,8 +169,9 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
         credits,
         /** Seats sharing this pool. 1 outside a workspace, and the screen says so only above it. */
         seats: billing.seats,
-        renewsAt: user?.renewsAt?.toISOString() ?? null,
-        daysLeft: daysLeft(user?.renewsAt ?? null, now),
+        /** The pool's term: a seat renews when its workspace does, not when its holder's own plan would. */
+        renewsAt: billing.renewsAt?.toISOString() ?? null,
+        daysLeft: daysLeft(billing.renewsAt, now),
       },
       cycle: {
         start: cycle.start.toISOString(),
