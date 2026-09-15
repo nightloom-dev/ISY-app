@@ -1,0 +1,521 @@
+import type { Metadata } from "next"
+
+import { A, C, LegalDoc, P, Points, Rows, type LegalSection } from "@/components/legal"
+
+export const metadata: Metadata = {
+  title: "Privacy Policy — ISY",
+  description:
+    "What ISY takes, what the client strips before anything leaves your machine, where the rest lives, who else touches it, and how to have it deleted.",
+}
+
+/**
+ * The date of the last revision, written out rather than computed: it is the one
+ * fact on the page that must not move on its own.
+ */
+const UPDATED = "14 September 2026"
+
+/**
+ * Every claim here is checked against the code that makes it true, not against a
+ * template: the redaction list against `redact.ts` and `mask-paths.ts`, the
+ * stored columns against `schema.prisma`, the model request against `llm.ts` and
+ * `stage2.ts`, retention against `storage.ts` and `prune-transcripts.ts`.
+ *
+ * Where the code does not do a thing, the page says so instead of promising it —
+ * there is no automatic expiry and no delete button, and both are written down
+ * as absences. A privacy policy that overstates is worse than one that admits a
+ * gap, because the gap is the part a reader can plan around.
+ *
+ * This is the technical half of the document. It has not been through a lawyer.
+ */
+
+/** `redact.ts:BUILTIN_RULES` and `mask-paths.ts`, in the words a reader needs. */
+const REDACTION = [
+  {
+    term: "Secrets",
+    what: "Private key blocks, JWTs, sk-ant- and sk- keys, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA identifiers, AIza keys, passwords inside connection strings, and any password, secret, token, api_key or private_key assignment of eight characters or more. Each is replaced by a placeholder that says what kind of thing was there.",
+  },
+  {
+    term: "Dotenv files",
+    what: "A tool call touching a file whose name starts with .env loses its content, its old and new strings and its result — and so does the result that call returned.",
+  },
+  {
+    term: "Absolute paths",
+    what: "Rewritten rather than blanked, because the path is what makes a note legible: under the working directory a path becomes repo-relative (src/a.ts), elsewhere under your home directory it becomes ~/…. Paths with no name in them — /etc, /usr, /root — are left alone.",
+  },
+] as const
+
+const COLLECTED = [
+  {
+    term: "Your GitHub account",
+    what: (
+      <>
+        Your numeric GitHub id and your login, read once when you sign in. The
+        sign-in asks GitHub for <strong className="font-medium text-fg-strong">no scopes at
+        all</strong>, so we do not receive your email address, your repositories or
+        anything else on the account — and there is no column anywhere in our
+        database that holds an email address for you.
+      </>
+    ),
+  },
+  {
+    term: "API keys",
+    what: (
+      <>
+        A hash of each key, its first and last few characters so one row in a list
+        can be told from another, the name you gave it, and when it was issued,
+        last used and revoked. The key itself is readable exactly once, in the
+        response that issued it.
+      </>
+    ),
+  },
+  {
+    term: "Session transcripts",
+    what: (
+      <>
+        The record your CLI agent wrote for a session run inside a git repository:
+        messages, tool calls and their results, <A href="#redaction">redacted
+        before they leave your machine</A>. Uploaded gzipped over your key. Sessions that touched no file are kept but
+        never analysed.
+      </>
+    ),
+  },
+  {
+    term: "What a session belongs to",
+    what: (
+      <>
+        The repository name from your <C>origin</C> remote, the branch, the head
+        commit and the recent ones, which commit each part of the session falls
+        under, when it started and ended, its size, which CLI recorded it, and the
+        versions of that CLI and of <C>isy</C> that were running.
+      </>
+    ),
+  },
+  {
+    term: "Pull request data",
+    what: (
+      <>
+        Through the ISY GitHub App, on repositories you installed it on: the pull
+        request&rsquo;s number, title, branch and head commit, its diff, the{" "}
+        <C>.isy.yml</C> on that branch, and — unless the server runs with{" "}
+        <C>ISY_CONTEXT=0</C> — short snippets of code elsewhere in the repository
+        that call what the diff changed.
+      </>
+    ),
+  },
+  {
+    term: "The analysis itself",
+    what: (
+      <>
+        The notes a run produced and the trail of tool calls under them, the
+        categories they fall in, and the run&rsquo;s own numbers: tokens, cost,
+        duration, and which sessions went into it.
+      </>
+    ),
+  },
+  {
+    term: "Cookies",
+    what: (
+      <>
+        Two, both strictly necessary. <C>isy_token</C> is your browser session —
+        HttpOnly, SameSite=Lax, thirty days — and <C>isy_oauth_state</C> exists
+        only for the few minutes a sign-in is in flight, to prove the round
+        started in your browser. No analytics, no advertising, no third-party
+        scripts, and no fonts fetched from anyone else&rsquo;s server.
+      </>
+    ),
+  },
+  {
+    term: "Server logs",
+    what: (
+      <>
+        Ordinary request logs, which carry your user id and GitHub login. They are
+        for running the service — errors, abuse, capacity — and are not indexed
+        per account.
+      </>
+    ),
+  },
+] as const
+
+const PROCESSORS = [
+  {
+    term: "GitHub",
+    what: (
+      <>
+        Identity at sign-in, the pull request data in{" "}
+        <A href="#collect">what we collect</A>, and the comment we publish. Their terms and privacy policy govern their half.
+      </>
+    ),
+  },
+  {
+    term: "The model gateway",
+    what: (
+      <>
+        An OpenAI-compatible gateway — today OpenRouter (
+        <A href="https://openrouter.ai" external>
+          openrouter.ai
+        </A>
+        ) — and the model vendor it routes to.{" "}
+        <A href="#models">What we send them</A> is its own section.
+      </>
+    ),
+  },
+  {
+    term: "Cloudflare",
+    what: (
+      <>
+        Proxies the domain, so it sees the metadata of every request to it,
+        including your IP address.
+      </>
+    ),
+  },
+  {
+    term: "Our hosting provider",
+    what: <>Runs the server, the database and the disk the transcripts sit on.</>,
+  },
+  {
+    term: "Heleket",
+    what: (
+      <>
+        Our payment provider, for when checkout opens. Payment details go to them
+        and never to us. Nothing is charged today.
+      </>
+    ),
+  },
+] as const
+
+const SECTIONS: readonly LegalSection[] = [
+  {
+    id: "who",
+    heading: "Who we are, and what this covers",
+    body: (
+      <>
+        <P>
+          ISY is run by The ISY Project (&ldquo;ISY&rdquo;, &ldquo;we&rdquo;,
+          &ldquo;us&rdquo;), an independent software team operating at isy.dev. We
+          decide what happens to the data described here, and we are the people to
+          write to about it — the address is on <A href="/contact">/contact</A>.
+        </P>
+        <P>
+          This policy covers the website, the dashboard, the API, the reports and
+          the <C>isy</C> command-line client. It does not cover GitHub, your agent,
+          or anything else running on your machine.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "collect",
+    heading: "What we collect",
+    body: (
+      <>
+        <P>
+          Everything below arrives one of two ways: you sign in, or a machine you
+          connected with <C>isy init</C> uploads a session. Nothing on your disk is
+          read except the transcripts of agent sessions run inside a git
+          repository.
+        </P>
+        <Rows sans rows={COLLECTED} />
+      </>
+    ),
+  },
+  {
+    id: "redaction",
+    heading: "What is removed before anything leaves your machine",
+    body: (
+      <>
+        <P>
+          Redaction runs in the client, before the upload — not on our side after
+          it arrives. What is uploaded is a cleaned copy; the original stays on
+          your disk untouched.
+        </P>
+        <Rows sans rows={REDACTION} />
+        <P>
+          Two things are never quoted back, anywhere in the product: your prompts,
+          and the agent&rsquo;s <C>thinking</C> blocks. The trail under a note is
+          tool calls only — what the agent did, not what it said.
+        </P>
+        <P>
+          The stored file is never rewritten afterwards: it is the evidence behind
+          every note, and its content hash has to keep being true. Masking runs
+          again every time it is read instead, so the report, the trail in the
+          comment and the analysis itself all see the clean copy.
+        </P>
+        <P>
+          One honest limit. Redaction matches shapes we know — the list above is
+          the list. A credential in a shape nothing matches can still reach us, so
+          treat a transcript the way you would treat the repository it came from.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "models",
+    heading: "What we send to the analysis models",
+    body: (
+      <>
+        <P>
+          The analysis runs on a large language model we do not host. Requests go
+          to a gateway, which passes them to{" "}
+          <A href="#processors">the model vendor</A>.
+        </P>
+        <Points
+          items={[
+            <>
+              <strong className="font-medium text-fg-strong">What goes:</strong> the
+              redacted transcript, the pull request&rsquo;s diff, the{" "}
+              <C>.isy.yml</C> in force, any call-site snippets, and our own
+              instructions. Images and generated files — lockfiles, assets, build
+              output — are replaced by a single line before the request is built.
+            </>,
+            <>
+              <strong className="font-medium text-fg-strong">What does not:</strong>{" "}
+              your GitHub login, your user id, your API key. The request carries no
+              account identifier of any kind; to the gateway it is a prompt about
+              an unnamed session.
+            </>,
+            <>
+              <strong className="font-medium text-fg-strong">Which tier:</strong> the
+              paid one. Gateways sell a discounted tier on which the vendor may
+              train on what is sent; we use it only against our own test fixtures,
+              never on anything you uploaded.
+            </>,
+          ]}
+        />
+        <P>
+          Every request and answer is also written to a file on our own server, so
+          that a person here can open the exact prompt behind an analysis when
+          something looks wrong. Nothing reads those files back into the product.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "storage",
+    heading: "Where it is stored, and for how long",
+    body: (
+      <>
+        <P>
+          Two places, both ours: a PostgreSQL database for rows — accounts, session
+          metadata, analyses — and a disk on the same server for the transcripts
+          themselves and for the model call logs. Transcripts are not in a bucket
+          at a third party.
+        </P>
+        <P>
+          A session that grows is re-uploaded whole and replaces its earlier
+          version; the file that version left behind is deleted at that moment.
+          Files no row points at any more are swept up by a maintenance script.
+        </P>
+        <P>
+          Beyond that there is no automatic expiry today. A transcript, the
+          analyses built on it and your account stay until you ask us to remove
+          them (<A href="#deletion">how to do that</A>). We would rather write
+          that down than name a retention
+          period nothing in the code enforces.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "processors",
+    heading: "Who else processes it",
+    body: (
+      <>
+        <Rows sans rows={PROCESSORS} />
+        <P>
+          That is the whole list. We do not sell data, we do not share it for
+          advertising, and there is no analytics vendor on the site. These
+          providers operate internationally, so your data may be processed outside
+          the country you are in.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "public",
+    heading: "What becomes public",
+    body: (
+      <>
+        <P>Two things leave our server on purpose.</P>
+        <Points
+          items={[
+            <>
+              <strong className="font-medium text-fg-strong">
+                The comment in the pull request.
+              </strong>{" "}
+              It is exactly as visible as the pull request it sits on — on a public
+              repository, that is everyone. It carries the notes and the trail of
+              tool calls under them, never your prompts or the agent&rsquo;s
+              thinking.
+            </>,
+            <>
+              <strong className="font-medium text-fg-strong">The report link.</strong>{" "}
+              The link in the footer of that comment is unguessable, and that is
+              its only protection: it carries no permission check, so anyone
+              holding it can read that report. Treat the link the way you would
+              treat the pull request it came from.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    id: "security",
+    heading: "Security",
+    body: (
+      <>
+        <P>
+          Everything travels over HTTPS. The browser session is an HttpOnly cookie,
+          so a script on the page cannot read it. API keys are stored as hashes —
+          which is why we can never show you a key again, only replace it. The
+          GitHub sign-in holds no scopes, so the token behind it cannot reach your
+          code; the separate GitHub App is what reads pull requests, and you choose
+          the repositories it is installed on. A session is only ever matched to
+          repositories GitHub says you work on.
+        </P>
+        <P>
+          No system is perfect, and{" "}
+          <A href="#public">what becomes public</A> names the one place we trade
+          a permission check for a link.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "choices",
+    heading: "Your choices",
+    body: (
+      <Points
+        items={[
+          <>
+            <strong className="font-medium text-fg-strong">
+              Narrow what is reported.
+            </strong>{" "}
+            <C>.isy.yml</C> on the branch switches categories and paths off for a
+            repository, and <C>isy settings</C> narrows it further for your
+            account. Both decide what reaches the comment, not what reaches us: a
+            category switched off still travelled in the transcript.
+          </>,
+          <>
+            <strong className="font-medium text-fg-strong">Stop uploading.</strong>{" "}
+            <C>isy logout</C> removes the key from that machine and takes the hooks
+            back out of every CLI it installed them in, plus the git hooks in that
+            repository. Nothing further is sent from it.
+          </>,
+          <>
+            <strong className="font-medium text-fg-strong">Stop reading.</strong>{" "}
+            Uninstalling the ISY GitHub App from a repository ends our access to
+            its pull requests and its comments.
+          </>,
+          <>
+            <strong className="font-medium text-fg-strong">Revoke a key.</strong>{" "}
+            <A href="/settings/api_keys">/settings/api_keys</A> lists every active
+            key, marks the one your browser is signed in with, and revokes any of
+            them.
+          </>,
+        ]}
+      />
+    ),
+  },
+  {
+    id: "deletion",
+    heading: "Deleting your account and your data",
+    body: (
+      <>
+        <P>
+          There is no delete button yet, and we will not pretend otherwise. Write
+          to the address on <A href="/contact">/contact</A> from an address we can
+          tie to your account, and we will delete your account row, your API keys,
+          every session you uploaded with the transcripts behind them, and the
+          analyses those sessions were part of. We aim to do it within 30 days and
+          to tell you when it is done. Ask instead for a copy of what we hold and
+          you will get that.
+        </P>
+        <P>
+          Two things sit outside that sweep. A comment already published lives in a
+          pull request on GitHub — say the word and we will delete it, or delete it
+          yourself if you have the rights on that repository. And ordinary server
+          logs rotate out on their own rather than being searched line by line.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "rights",
+    heading: "Your rights",
+    body: (
+      <>
+        <P>
+          Wherever you live, you can ask us for a copy of what we hold on you, ask
+          us to correct it, ask us to delete it, or object to what we do with it.
+          In Ukraine, the EU and the UK those are rights the law gives you rather
+          than favours we grant. The way to use any of them is the same: write to
+          the address on <A href="/contact">/contact</A>. If we handle it badly,
+          you can complain to your national data protection authority.
+        </P>
+        <P>
+          What we rely on to process it: the agreement you entered by signing in,
+          for running the analysis and keeping your account; and our legitimate
+          interest in keeping the service secure and working. We do not rely on
+          consent for anything, so there is no consent banner to click through.
+        </P>
+        <P>
+          ISY analyses sessions, not people. There is no score attached to your
+          account, and no automated decision about you is made from one. What a
+          report says about a session is, of course, read by whoever reviews that
+          pull request — that is the point of it.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "children",
+    heading: "Children",
+    body: (
+      <P>
+        ISY is a tool for people who ship code, and it is not directed at children.
+        You need a GitHub account to use it at all. We do not knowingly collect
+        anything from anyone under 16; if you believe we have, write to us and it
+        will be deleted.
+      </P>
+    ),
+  },
+  {
+    id: "changes",
+    heading: "Changes to this policy",
+    body: (
+      <P>
+        The date at the top of this page is the date of the last revision. When
+        something material changes — a new processor, a new category of data, a new
+        purpose — it is published here before it takes effect. We hold no email
+        address for you (<A href="#collect">we never asked GitHub for one</A>), so
+        this page is the notice, and its date is
+        how you can tell.
+      </P>
+    ),
+  },
+  {
+    id: "contact",
+    heading: "How to reach us",
+    body: (
+      <P>
+        Every address we answer on is at <A href="/contact">/contact</A> — the same
+        one for a question about this page, an export, a deletion or a security
+        report. The terms that govern the service itself are at{" "}
+        <A href="/terms">/terms</A>.
+      </P>
+    ),
+  },
+]
+
+export default function PrivacyPage() {
+  return (
+    <LegalDoc
+      title="Privacy Policy"
+      lead="ISY reads the transcript of an agent session to say what the diff does not. The transcript is the thing to be careful with, so this is what we take, what is stripped before it leaves your machine, where the rest lives, and how to be rid of it."
+      updated={UPDATED}
+      sections={SECTIONS}
+      sibling={{ label: "Terms of Service", href: "/terms" }}
+    />
+  )
+}

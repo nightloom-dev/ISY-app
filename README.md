@@ -344,6 +344,42 @@ On the PaaS side:
 `GITHUB_APP_PRIVATE_KEY` is a multi-line PEM. Most dashboards mangle newlines on paste, so the
 key is stored base64 encoded (`base64 -w0 key.pem`) and decoded on read.
 
+### Codes and referrals
+
+A code hands out one of the two things this product counts: credits, which are analyses past
+the plan's allowance, or a plan for a number of days. Anyone signed in redeems one on
+`/account`; only an account with the admin role may mint one.
+
+The role is granted only by the script — minting is a route, but becoming someone who may mint
+needs a shell on the server, and every code names the admin who issued it:
+
+```bash
+npm run codes -w isy-server -- admin alice                 # grant the role (--revoke takes it back)
+npm run codes -w isy-server -- new alice credits 20 --code HABR50 --max 500 --expires 30
+npm run codes -w isy-server -- new alice plan pro 30 --max 50 launch campaign
+npm run codes -w isy-server -- list
+npm run codes -w isy-server -- revoke HABR50
+```
+
+Every account also has a referral link — `<PUBLIC_WEB_URL>/signin?ref=<code>`, shown on
+`/account`. The invited account gets 5 credits for arriving. Whoever invited them earns **10%
+of everything that account ever pays** — subscriptions and credit packs alike, every time, for
+as long as they keep paying. The share is paid in credits, at the price credits sell for
+(40 cents an analysis, `account.ts:CREDIT_PRICE_USD`), because there is nowhere to pay dollars
+to yet.
+
+A share is owed when money moves, so payments have to be recorded. There is no provider yet,
+and this script is one:
+
+```bash
+npm run payments -w isy-server -- subscription alice pro 30 24   # $24 charged, plan set, share paid
+npm run payments -w isy-server -- credits alice 40 16            # 40 credits sold for $16
+npm run payments -w isy-server -- list alice
+```
+
+`npm run credits -- grant` stays what it was: a gift. It writes no payment and pays no share —
+money moved or it did not.
+
 ## Environment
 
 Variables live in `backend/server/.env`, the full list is in `backend/server/.env.example`.

@@ -1,6 +1,7 @@
 import { ArrowUpRight, Hexagon } from "lucide-react"
 
 import { AccountAvatar } from "@/components/account-avatar"
+import { CodesPanel } from "@/components/codes-panel"
 import { SignOut } from "@/components/sign-out"
 import { TelemetryPanel } from "@/components/telemetry-panel"
 import { Button } from "@/components/ui/button"
@@ -39,7 +40,7 @@ export interface AccountViewProps {
 }
 
 export function AccountView({ account }: AccountViewProps) {
-  const { profile, plan, cycle, repos, agents, spend } = account
+  const { profile, plan, cycle, referral, repos, agents, spend } = account
   // `repos` is derived from uploaded sessions, so it answers for the whole
   // screen: an account that has uploaded nothing is not a page of zeroes, it is
   // an account that has not started. The cycle counters cannot answer this —
@@ -79,6 +80,10 @@ export function AccountView({ account }: AccountViewProps) {
 
         <Block>
           <BillingSection plan={plan} spend={spend} />
+        </Block>
+
+        <Block>
+          <CodesPanel referral={referral} />
         </Block>
 
         <Block>

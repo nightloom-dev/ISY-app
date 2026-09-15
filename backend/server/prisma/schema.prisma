@@ -21,16 +21,30 @@ model User {
   /// (`auth.ts:userTier`), and this column is what they fall back to when they
   /// leave it.
   plan         String    @default("free")
-  /// When the plan renews. Still written by nobody — a provider will.
+  /// When the plan ends. Written by a code that grants a plan
+  /// (`codes.ts:redeemCode`) and, one day, by a payment provider. A date in the
+  /// past means the plan is over: `account.ts:effectiveTier` reads it as `free`
+  /// rather than a job downgrading the row, because a row nobody has read yet
+  /// is a row whose plan nobody has spent. Null is what a plan with no end has.
   ///
   /// ponytail: one column instead of a `Billing` table, because there are no
   /// charges and no invoices to keep. The table arrives with the provider.
   renewsAt     DateTime?
+  /// "user" | "admin". Admin is who may mint promotional codes
+  /// (`auth.ts:requireAdmin`). Written only by `npm run codes -- admin`, never
+  /// by a route: a role no screen can grant is a role no bug in a screen can
+  /// grant either.
+  role         String    @default("user")
   createdAt    DateTime  @default(now())
   tokens       ApiToken[]
   sessions     Session[]
   credits      CreditEntry[]
+  payments     Payment[]
   membership   Membership?
+  /// Codes this account issued: promotional ones if it is an admin, and its own
+  /// referral code, which every account has exactly one of.
+  codes        PromoCode[]
+  redemptions  Redemption[]
 }
 
 /// One movement of the credit balance. A credit is one paid analysis — the same
@@ -54,6 +68,97 @@ model CreditEntry {
   createdAt  DateTime @default(now())
 
   /// Every read is one account's balance or one account's history.
+  @@index([userId])
+}
+
+/// Money actually taken from an account: a subscription charge, or credits
+/// bought. The only table in this schema denominated in dollars, and the only
+/// thing a referral is paid a share of.
+///
+/// It exists before the payment provider does because the share has to be
+/// computed from something, and "what was charged" is not derivable from
+/// anything else here: `User.plan` says what somebody is on, `CreditEntry` says
+/// how many analyses they hold, neither says what either cost. Until a provider
+/// writes these rows the script does (`scripts/payments.ts`), which is also
+/// what makes the provider a drop-in: one function to call, one row to write.
+model Payment {
+  id             String    @id @default(cuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "subscription" | "credits".
+  kind           String
+  /// What was charged. Two decimals, because that is what a card is charged in.
+  amountUsd      Decimal   @db.Decimal(10, 2)
+  /// What it bought, for a reader of the ledger: "pro, 30 days", "40 credits".
+  note           String?
+  /// When whoever invited this account was paid their share of this payment.
+  /// Null forever on an account that arrived on nobody's link, and the reason a
+  /// share cannot be paid twice for one charge (`billing.ts:payReferrer`).
+  referralPaidAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  /// Every read is one account's payments, newest first.
+  @@index([userId])
+}
+
+/// A code somebody types in to be given something: credits, or a plan for a
+/// while. One table for both kinds of code, because they differ in who issued
+/// them and what they are worth, not in shape.
+///
+/// The code itself is a lookup key and not a secret to verify — which is why it
+/// is stored as typed rather than hashed, and why nothing here is signed. A
+/// self-verifying code (the admin's id and an HMAC, checkable without a
+/// database) would still need this row to count redemptions, hold a ceiling and
+/// be revoked; the signature would add length to something printed in an advert
+/// and not one check.
+model PromoCode {
+  id             String       @id @default(cuid())
+  /// Normalised upper case (`codes.ts:normalizeCode`), so `habr50` and `HABR50`
+  /// cannot be two codes.
+  code           String       @unique
+  /// "promo" | "referral". A referral is one account's own code, minted on
+  /// demand; a promo is minted by an admin for a campaign.
+  kind           String
+  /// "credits" | "plan". What redeeming it does.
+  grant          String
+  /// grant = "credits": how many analyses it is worth (`billing.ts`).
+  credits        Int?
+  /// grant = "plan": which plan, and for how many days from the redemption.
+  plan           String?
+  days           Int?
+  /// How many accounts may redeem it in total. Null is unlimited — what a
+  /// referral code is, and what a campaign code usually is not.
+  maxRedemptions Int?
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  /// Who issued it: the admin behind a campaign, or the owner of a referral
+  /// code. Not a parameter of any request — the route takes it from the token
+  /// (`routes/codes.ts`), so a code always names an account that could mint it.
+  createdById    String
+  createdBy      User         @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  note           String?
+  createdAt      DateTime     @default(now())
+  redemptions    Redemption[]
+
+  /// Every account has at most one referral code, and finding it is a read per
+  /// account screen.
+  @@index([createdById, kind])
+}
+
+/// One account redeeming one code. A ledger for the same reason `CreditEntry`
+/// is one: how many times a code has been used, and by whom, are the questions
+/// asked of it, and both are this table counted.
+model Redemption {
+  id         String    @id @default(cuid())
+  codeId     String
+  code       PromoCode @relation(fields: [codeId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+
+  /// One code, one account, once. In the database rather than in a check,
+  /// because two clicks a moment apart would both pass the check.
+  @@unique([codeId, userId])
   @@index([userId])
 }
 

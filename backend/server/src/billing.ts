@@ -1,4 +1,11 @@
-import { PLANS, cycleWindow, parseTier } from "./account.js";
+import {
+  PLANS,
+  REFERRAL_SHARE,
+  cycleWindow,
+  effectiveTier,
+  parseTier,
+  referralShareCredits,
+} from "./account.js";
 import type { Tier } from "./account.js";
 import { reposOf } from "./auth.js";
 import { prisma } from "./db.js";
@@ -67,10 +74,13 @@ export interface BillingAccount {
 function accountOf(
   userId: string,
   plan: string | null | undefined,
+  renewsAt: Date | null | undefined,
   members?: readonly string[],
   workspaceId?: string,
 ): BillingAccount {
-  const tier = parseTier(plan);
+  // A granted plan ends on a date (`codes.ts`), and the gate has to see that
+  // end the moment it passes — not the next time anything writes the row.
+  const tier = effectiveTier(plan, renewsAt, new Date());
   const memberIds = members && members.length > 0 ? [...members] : [userId];
   const seats = workspaceId ? memberIds.length : 1;
   return {
@@ -113,12 +123,16 @@ export async function billingAccounts(
   const rows =
     alone.length === 0
       ? []
-      : await prisma.user.findMany({ where: { id: { in: alone } }, select: { id: true, plan: true } });
+      : await prisma.user.findMany({
+          where: { id: { in: alone } },
+          select: { id: true, plan: true, renewsAt: true },
+        });
 
+  // A workspace's plan has no end date: seats are sold, not granted by a code.
   const accounts = [...byWorkspace].map(([workspaceId, entry]) =>
-    accountOf(entry.members[0]!, entry.plan, entry.members, workspaceId),
+    accountOf(entry.members[0]!, entry.plan, null, entry.members, workspaceId),
   );
-  for (const row of rows) accounts.push(accountOf(row.id, row.plan));
+  for (const row of rows) accounts.push(accountOf(row.id, row.plan, row.renewsAt));
   return accounts;
 }
 
@@ -126,7 +140,7 @@ export async function billingAccounts(
 export async function accountFor(userId: string): Promise<BillingAccount> {
   const [account] = await billingAccounts([userId]);
   // Only if the row vanished between the token check and here.
-  return account ?? accountOf(userId, "free");
+  return account ?? accountOf(userId, "free", null);
 }
 
 /**
@@ -195,16 +209,133 @@ export async function spendCredit(userId: string, analysisId: string, count = 1)
   });
 }
 
-/** Credits arriving: a purchase once a provider exists, a grant from the script until then. */
+/**
+ * Credits arriving: a purchase once a provider exists, and until then a grant
+ * from the script or a code somebody redeemed.
+ *
+ * `reason` is what the ledger will be read back by — "grant", "promo",
+ * "referral" — and free text for the same reason `User.plan` is: the list grows
+ * faster than a migration per entry in it would be worth.
+ */
 export async function grantCredits(
   userId: string,
   amount: number,
   note?: string,
+  reason = "grant",
 ): Promise<number> {
   await prisma.creditEntry.create({
-    data: { userId, delta: amount, reason: "grant", note: note ?? null },
+    data: { userId, delta: amount, reason, note: note ?? null },
   });
   return creditBalance([userId]);
+}
+
+/**
+ * Put an account on a plan for a number of days, from now or from the end of
+ * what it is already on.
+ *
+ * Extending rather than replacing, but only when it is the same plan: a code
+ * redeemed a week early should not eat the week, and converting the rest of one
+ * plan into days of another would need a rate nobody could check. Used by a
+ * redeemed code (`codes.ts`) and by a subscription payment — both are somebody
+ * being put on a plan until a date.
+ */
+export async function extendPlan(
+  userId: string,
+  plan: string,
+  days: number,
+  now = new Date(),
+): Promise<Date> {
+  const tier = parseTier(plan);
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { plan: true, renewsAt: true },
+  });
+  const standing = effectiveTier(user?.plan, user?.renewsAt, now);
+  const from =
+    standing === tier && user?.renewsAt && user.renewsAt.getTime() > now.getTime()
+      ? user.renewsAt
+      : now;
+  const until = new Date(from.getTime() + days * 24 * 60 * 60 * 1000);
+  await prisma.user.update({ where: { id: userId }, data: { plan: tier, renewsAt: until } });
+  return until;
+}
+
+/** What was bought. Subscriptions and credits are the only two things there are. */
+export type PaymentKind = "subscription" | "credits";
+
+/**
+ * Money changing hands: the one door every payment goes through, and therefore
+ * the one place a referral share can be paid without anybody remembering to.
+ *
+ * Nothing calls it from the product — there is no provider yet, and the script
+ * that stands in for one is `scripts/payments.ts`. When a provider arrives its
+ * webhook calls this and nothing else changes.
+ *
+ * What was bought is applied by the caller, not here: selling credits is a
+ * `CreditEntry`, selling a subscription is two columns on `User`, and folding
+ * both into this function would make it a switch over things it does not own.
+ */
+export async function recordPayment(
+  userId: string,
+  kind: PaymentKind,
+  amountUsd: number,
+  note?: string,
+): Promise<{ paymentId: string; referralCredits: number }> {
+  const payment = await prisma.payment.create({
+    data: { userId, kind, amountUsd: amountUsd.toFixed(2), note: note ?? null },
+  });
+  return { paymentId: payment.id, referralCredits: await payReferrer(payment.id) };
+}
+
+/**
+ * The share of one payment owed to whoever invited the account that made it.
+ *
+ * Every payment, not the first: a referral is a cut of what the invited account
+ * spends for as long as it spends anything, which is what makes handing the
+ * link to someone who will actually use the product worth more than handing it
+ * to a hundred accounts that will not.
+ *
+ * Idempotent on `Payment.referralPaidAt`, claimed with an `updateMany` before
+ * the credits are written: a grant written twice is credits given twice, and
+ * the stamp is the only half of this that cannot be repeated safely. Returns
+ * the credits paid, or zero — which is the answer for almost every payment,
+ * since most accounts arrived on nobody's link.
+ */
+export async function payReferrer(paymentId: string, now = new Date()): Promise<number> {
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    select: { id: true, userId: true, amountUsd: true, referralPaidAt: true },
+  });
+  if (!payment || payment.referralPaidAt) return 0;
+
+  // One per account by construction (`codes.ts:redeemCode`); ordered anyway, so
+  // that rows written before that rule existed resolve to the first inviter
+  // rather than to whichever row the database felt like returning.
+  const invitation = await prisma.redemption.findFirst({
+    where: { userId: payment.userId, code: { kind: "referral" } },
+    orderBy: { createdAt: "asc" },
+    select: { code: { select: { createdById: true, code: true } } },
+  });
+  if (!invitation) return 0;
+
+  const credits = referralShareCredits(Number(payment.amountUsd.toString()));
+  if (credits <= 0) return 0;
+
+  const { count } = await prisma.payment.updateMany({
+    where: { id: payment.id, referralPaidAt: null },
+    data: { referralPaidAt: now },
+  });
+  if (count === 0) return 0;
+
+  await grantCredits(
+    invitation.code.createdById,
+    credits,
+    `referral ${invitation.code.code} — ${Math.round(REFERRAL_SHARE * 100)}% of $${Number(
+      payment.amountUsd.toString(),
+    ).toFixed(2)}`,
+    "referral",
+  );
+  return credits;
 }
 
 /**

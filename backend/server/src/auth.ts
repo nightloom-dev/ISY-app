@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { parseTier } from "./account.js";
+import { effectiveTier, parseTier } from "./account.js";
 import type { Tier } from "./account.js";
 import { prisma } from "./db.js";
 import { worksOn } from "./github.js";
@@ -142,9 +142,42 @@ export async function requirePaid(request: FastifyRequest, reply: FastifyReply):
 export async function userTier(userId: string): Promise<Tier> {
   const row = await prisma.user.findUnique({
     where: { id: userId },
-    select: { plan: true, membership: { select: { workspace: { select: { plan: true } } } } },
+    select: {
+      plan: true,
+      renewsAt: true,
+      membership: { select: { workspace: { select: { plan: true } } } },
+    },
   });
-  return parseTier(row?.membership?.workspace.plan ?? row?.plan);
+  // A seat has no end date of its own — the workspace is paid for as a whole —
+  // so only the personal plan is measured against `renewsAt`, which is what a
+  // code that grants a plan writes (`codes.ts`).
+  if (row?.membership) return parseTier(row.membership.workspace.plan);
+  return effectiveTier(row?.plan, row?.renewsAt, new Date());
+}
+
+/**
+ * Guards the one thing an ordinary account may not do: mint codes other people
+ * redeem (`routes/codes.ts`). Runs after `authenticate`, so it only ever sees a
+ * known account.
+ *
+ * The role is a column no route writes — `npm run codes -- admin` does, inside
+ * the container. That is the whole answer to "who may issue a code": a person
+ * with shell on the server, and the code row names them
+ * (`PromoCode.createdById`), so every code that exists has an author who could
+ * have made it.
+ *
+ * 403 rather than 404: pretending the route is not there would only make the
+ * one admin who mistyped their way here debug a URL.
+ */
+export async function requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  if (!request.auth) return;
+  const row = await prisma.user.findUnique({
+    where: { id: request.auth.userId },
+    select: { role: true },
+  });
+  if (row?.role !== "admin") {
+    await reply.code(403).send({ error: "this account may not issue codes" });
+  }
 }
 
 /** How long GitHub's answer on who works on a repository stands before it is asked again. */

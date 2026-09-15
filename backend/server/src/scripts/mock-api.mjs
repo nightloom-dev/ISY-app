@@ -13,7 +13,9 @@ import { generateToken, tokenPreview } from "../../dist/tokens.js";
 import { parseLines } from "isy/parser";
 import { buildReportView } from "../../dist/report-view.js";
 import {
-  ALLOWANCE,
+  PLANS,
+  REFERRAL_SHARE,
+  analysesFor,
   SPEND_WEEKS,
   avatarUrl,
   countFindings,
@@ -922,17 +924,78 @@ const activeSplit = splitBy(activePrs(rows, sessions, QUEUED, states), viewOfPr)
  * the account screen and the hot spots window all read it, and a free account
  * that could still ask for a month of hot spots would be a mock of nothing.
  */
-const TIER = parseTier(process.env.MOCK_TIER);
+let tier = parseTier(process.env.MOCK_TIER);
 
 const SIGNED_UP = ago(212);
-const RENEWS_AT = ago(-19);
 
 /**
- * Prepaid dollars. Invented, like every other row here: the real column is a
- * shop window nothing writes, and a screen that only ever renders `—` is a
- * screen nobody can look at.
+ * When the plan runs out. A date, not a decoration, now that a code can grant a
+ * plan for a number of days (`codes.ts`) and `account.ts:effectiveTier` reads a
+ * date in the past as `free` — so a redeemed plan code moves this, and the
+ * screen above it moves with it.
  */
-const CREDITS_USD = TIER === "pro" ? 42.5 : 4.2;
+let renewsAt = ago(-19);
+
+/**
+ * Credits, counted in analyses like everywhere else — one credit is one paid
+ * run past the allowance (`billing.ts`). Invented like every other row here,
+ * and mutable because the one write this screen makes adds to it.
+ */
+let credits = tier === "pro" ? 12 : 2;
+
+/**
+ * This account's referral code. The invited account gets five analyses for
+ * arriving (`codes.ts:REFERRAL_SIGNUP_CREDITS`); this account gets a tenth of
+ * everything they ever pay, in credits (`account.ts:REFERRAL_SHARE`). The
+ * signup number is repeated rather than imported, because importing `codes.js`
+ * would drag a Prisma client into a server that has no database.
+ */
+const REFERRAL_SIGNUP_CREDITS = 5;
+const REFERRAL_CODE = "MOCK7RFR2Q";
+/** Where the dashboard runs, for the link only. `PUBLIC_WEB_URL` in production. */
+const WEB_URL = process.env.MOCK_WEB_URL ?? "http://localhost:3001";
+
+/**
+ * The codes this mock knows, one of each kind, plus the refusals worth seeing.
+ * Redeeming twice is refused out of the same set the real route refuses from
+ * (`routes/codes.ts:REFUSAL`) — the screen has an error state and it should be
+ * reachable without a database.
+ */
+const CODES = new Map([
+  ["LAUNCH-2026", { grant: "credits", credits: 20 }],
+  ["MOCK-PRO", { grant: "plan", plan: "pro", days: 30 }],
+  ["SPENT", { grant: "credits", credits: 1, exhausted: true }],
+]);
+const redeemedCodes = new Set();
+
+/**
+ * Redeeming one, in place of `codes.ts:redeemCode`. Returns what the route
+ * returns, or the refusal it would have answered with.
+ */
+function redeem(typed) {
+  const code = String(typed ?? "").trim().toUpperCase();
+  const known = CODES.get(code);
+  if (!known) return { error: "that code does not exist" };
+  if (known.exhausted) return { error: "that code has been fully claimed" };
+  if (redeemedCodes.has(code)) return { error: "you have already redeemed that code" };
+  redeemedCodes.add(code);
+
+  if (known.grant === "credits") {
+    credits += known.credits;
+    return { award: { grant: "credits", credits: known.credits }, credits };
+  }
+
+  // A plan grant extends its own term and replaces a different one, the same
+  // rule the real `award` follows — and here it moves the whole mock, because
+  // `tier` is what the rail, the hot spots window and this screen all read.
+  const from = tier === known.plan && renewsAt > new Date(NOW) ? renewsAt : new Date(NOW);
+  tier = known.plan;
+  renewsAt = new Date(from.getTime() + known.days * DAY);
+  return {
+    award: { grant: "plan", plan: known.plan, until: renewsAt.toISOString() },
+    credits,
+  };
+}
 
 /**
  * The account screen. The counters are the current cycle — the month the rows
@@ -946,10 +1009,17 @@ function account() {
   const since = spendSince(now);
   const cycle = cycleWindow(now);
   const thisCycle = rows.filter((row) => row.createdAt >= cycle.start);
-  const prsUsed = new Set(
+  const prs = new Set(
     thisCycle.map((row) => prKey(row.repoFullName, row.prNumber)),
   ).size;
-  const limit = ALLOWANCE[TIER].prs;
+  // Summed the way the gate sums it (`billing.ts:poolUsage`): a run is charged
+  // one analysis per `TOKENS_PER_ANALYSIS` it read, so a long session takes
+  // more of the plan than a short one. A run that called no model is free, and
+  // a reused verdict does not move the meter at all.
+  const analyses = thisCycle
+    .filter((row) => row.tokensIn > 0)
+    .reduce((total, row) => total + analysesFor(row.tokensIn), 0);
+  const limit = PLANS[tier].analyses;
 
   // Pushes that left the stage 0 digest alone: answered from cache, no model
   // call. The fixtures carry one run per pull request, so the cheap majority of
@@ -972,18 +1042,35 @@ function account() {
       since: SIGNED_UP.toISOString(),
     },
     plan: {
-      tier: TIER,
-      creditsUsd: CREDITS_USD,
-      renewsAt: RENEWS_AT.toISOString(),
-      daysLeft: daysLeft(RENEWS_AT, now),
+      tier,
+      // In analyses, not dollars: the unit the meter below counts down, so the
+      // two numbers add up on the screen without a rate.
+      credits,
+      // No workspace here — seats are sold by a provider that does not exist.
+      seats: 1,
+      renewsAt: renewsAt.toISOString(),
+      daysLeft: daysLeft(renewsAt, now),
     },
     cycle: {
       start: cycle.start.toISOString(),
       resetsAt: cycle.end.toISOString(),
       resetsInDays: daysLeft(cycle.end, now),
-      prs: { used: prsUsed, limit, left: remaining(limit, prsUsed) },
+      analyses: { used: analyses, limit, left: remaining(limit, analyses) },
+      prs,
       findings: countFindings(thisCycle),
       sessions: sessions.size,
+    },
+    referral: {
+      code: REFERRAL_CODE,
+      url: `${WEB_URL}/signin?ref=${REFERRAL_CODE}`,
+      // Three invited, one of them paying: the state worth seeing, because the
+      // share is a cut of what they pay and not a bounty for signing up
+      // (`billing.ts:payReferrer`). 9 credits is a tenth of two $12 months and
+      // one $18 credit pack, rounded the way the real one rounds.
+      invited: 3,
+      earned: 9,
+      share: REFERRAL_SHARE,
+      signupCredits: REFERRAL_SIGNUP_CREDITS,
     },
     repos: repos.length,
     agents: agentsSeen([...sessions.values()]),
@@ -997,17 +1084,28 @@ function account() {
 /** The counter beside a repository counts the default tab, like the real route. */
 const routes = {
   "/api/v1/repos": { repos: repoList(repos, activeSplit.work) },
-  "/api/v1/system": {
-    webhook: "live",
-    lastSyncAt: ago(0.05).toISOString(),
-    connectedRepos: repos.length,
-    agentsSeen: agentsSeen(sessionLog),
-    tier: TIER,
-  },
   "/api/v1/me": { id: "mock", login: "mock-user", name: "Mock User" },
   // Nothing to revoke without a session table; the button only needs the 200.
   "/auth/logout": { ok: true },
 };
+
+/**
+ * A function rather than a row in `routes`, because `tier` is no longer fixed
+ * at startup: a plan code redeemed on the account screen has to reach every
+ * screen that reads the plan, and this endpoint is the one they all read.
+ */
+function system() {
+  return {
+    webhook: "live",
+    lastSyncAt: ago(0.05).toISOString(),
+    connectedRepos: repos.length,
+    agentsSeen: agentsSeen(sessionLog),
+    tier,
+    // What decides between the onboarding and an empty tab. There are runs in
+    // the fixtures, so this account has always analysed something.
+    analysedEver: rows.length > 0,
+  };
+}
 
 /** One repository has a config, the rest run on defaults — both states are worth seeing. */
 const REPO_YML = `# What this repository wants to hear about.
@@ -1144,7 +1242,7 @@ function prsFor(query) {
 function hotspotsFor(query) {
   // The lock in the period switcher is a drawing; `?window=1m` by hand walks
   // past it, so the mock clamps where the real route does.
-  const days = windowDaysFor(TIER, parseWindowDays(query.get("window") ?? undefined));
+  const days = windowDaysFor(tier, parseWindowDays(query.get("window") ?? undefined));
   const since = new Date(Date.now() - days * DAY);
   const filtered = rows.filter((r) => r.createdAt >= since);
   return hotSpots(filtered);
@@ -1257,6 +1355,16 @@ createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "POST" && path === "/api/v1/codes/redeem") {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString();
+    const result = redeem(raw ? JSON.parse(raw).code : undefined);
+    response.writeHead(result.error ? 400 : 200, { "content-type": "application/json" });
+    response.end(JSON.stringify(result));
+    return;
+  }
+
   // The one write the UI makes: the whole object in, what was kept back out.
   if (request.method === "PUT" && path === "/api/v1/settings") {
     const chunks = [];
@@ -1280,6 +1388,7 @@ createServer(async (request, response) => {
     (path === "/api/v1/history/runs" && historyRunsFor(query)) ||
     (path === "/api/v1/history/summary" && historySummaryFor(query)) ||
     (path === "/api/v1/account" && account()) ||
+    (path === "/api/v1/system" && system()) ||
     routes[path];
   response.writeHead(body ? 200 : 404, { "content-type": "application/json" });
   response.end(JSON.stringify(body ?? { error: "not found" }));

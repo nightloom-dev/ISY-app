@@ -1,8 +1,10 @@
 import type { Metadata } from "next"
 
+import Link from "next/link"
+
 import { IsyMark } from "@/components/isy-mark"
 import { SignInButton } from "@/components/sign-in-button"
-import { GITHUB_AUTH_PATH } from "@/lib/routes"
+import { GITHUB_AUTH_PATH, PRIVACY_PATH, TERMS_PATH } from "@/lib/routes"
 
 export const metadata: Metadata = {
   title: "Sign in — ISY",
@@ -46,15 +48,26 @@ const SCOPE_NOTES = [
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ returnTo?: string | string[]; error?: string | string[] }>
+  searchParams: Promise<{
+    returnTo?: string | string[]
+    error?: string | string[]
+    ref?: string | string[]
+  }>
 }) {
   const query = await searchParams
   const returnTo = typeof query.returnTo === "string" ? query.returnTo : undefined
   const failure = typeof query.error === "string" ? query.error : undefined
+  // A referral link points here rather than at the landing: this is the page
+  // that turns a visitor into an account, and the code has to survive the round
+  // trip to GitHub. It is passed along, not trusted — the server shapes it,
+  // binds it to the OAuth `state`, and redeems it only if the callback is the
+  // one that created the account (`backend/server/src/routes/auth.ts`).
+  const ref = typeof query.ref === "string" ? query.ref : undefined
 
-  const href = returnTo
-    ? `${GITHUB_AUTH_PATH}&returnTo=${encodeURIComponent(returnTo)}`
-    : GITHUB_AUTH_PATH
+  const href =
+    GITHUB_AUTH_PATH +
+    (returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : "") +
+    (ref ? `&ref=${encodeURIComponent(ref)}` : "")
 
   // `Object.hasOwn`, not `??`: the code comes off the query string, and a plain
   // object answers `toString` or `constructor` with a function — which is not
@@ -89,6 +102,13 @@ export default async function SignInPage({
           label={failureText ? "Try again" : "Continue with GitHub"}
         />
 
+        {ref && !failureText && (
+          <p className="w-full text-center text-meta text-fg-muted">
+            You are signing up on a referral link. The credits it carries land
+            on your account as soon as you are in.
+          </p>
+        )}
+
         {/* Three lines under the button, flat: what the sign-in takes, what it
             does not, and who touches the repository instead. */}
         <ul className="flex w-full flex-col gap-1.5 text-meta text-fg-muted">
@@ -101,6 +121,28 @@ export default async function SignInPage({
             </li>
           ))}
         </ul>
+
+        {/* The button is where the account is created, so this is the last
+            moment both documents can be read before agreeing to them. Inside
+            the card rather than under it: the card is the whole screen here,
+            and a consent line outside its border reads as chrome. */}
+        <p className="w-full border-t border-border-subtle pt-4 text-meta text-fg-muted">
+          By continuing you agree to the{" "}
+          <Link
+            href={TERMS_PATH}
+            className="text-fg underline underline-offset-4 hover:text-fg-strong"
+          >
+            Terms of Service
+          </Link>{" "}
+          and the{" "}
+          <Link
+            href={PRIVACY_PATH}
+            className="text-fg underline underline-offset-4 hover:text-fg-strong"
+          >
+            Privacy Policy
+          </Link>
+          .
+        </p>
       </div>
     </main>
   )

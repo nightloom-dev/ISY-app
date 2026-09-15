@@ -2,6 +2,7 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
+import { PRIVACY_PATH, TERMS_PATH } from "@/lib/routes"
 import { IsyMark } from "@/components/isy-mark"
 
 import { Reveal } from "./reveal"
@@ -285,6 +286,21 @@ const NAV = [
   { label: "Contact", href: "/contact" },
 ] as const
 
+/**
+ * The footer's own list, not the nav's.
+ *
+ * It used to be `NAV` itself, which was right while the two wanted the same
+ * three links. They no longer do: the top bar sells the product — Pricing,
+ * Docs, Contact — and the bottom of the page is where a reader looks for the
+ * legal documents and for the source. Repeating the bar's three links under it
+ * only made the footer a second, weaker copy of the header.
+ */
+const FOOTER_NAV = [
+  { label: "Privacy", href: PRIVACY_PATH },
+  { label: "Terms", href: TERMS_PATH },
+  { label: "GitHub", href: "https://github.com/nightloom-dev" },
+] as const
+
 export function TopBar({
   /**
    * Where the skip link jumps. The landing's first content is its own hero;
@@ -347,9 +363,12 @@ export function TopBar({
 }
 
 /**
- * The landing is drawn without one on purpose, so this is not on it: a page
- * that is only three sections long needs somewhere to end, and the links are
- * the nav's own array rather than a second copy that can drift from it.
+ * Every public page ends with this, the landing included: a reader who has
+ * scrolled to the bottom is looking for the legal documents or the source, and
+ * a page that ends on its last section leaves them nowhere to look.
+ *
+ * The row wraps rather than scrolls. Three links at 13px clear a 375 viewport
+ * with room to spare.
  */
 export function Footer() {
   return (
@@ -362,11 +381,17 @@ export function Footer() {
           ISY
         </Link>
 
-        <ul className="flex items-center gap-6">
-          {NAV.map(({ label, href }) => (
+        <ul className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          {FOOTER_NAV.map(({ label, href }) => (
             <li key={label}>
               <Link
                 href={href}
+                /* One list, one of whose entries leaves the site. `Link` handles
+                   an absolute href fine, but the tab it opens has to be cut
+                   loose from this one. */
+                {...(href.startsWith("http")
+                  ? { target: "_blank", rel: "noreferrer noopener" }
+                  : {})}
                 className="text-l-caption text-fg-muted transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:duration-[var(--duration-fast)]"
               >
                 {label}

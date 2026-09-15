@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 
-import { TopBar } from "@/components/landing/chrome"
+import { Footer, TopBar } from "@/components/landing/chrome"
 import { Section01 } from "@/components/landing/section-01"
 import { Section02 } from "@/components/landing/section-02"
 import { Section03 } from "@/components/landing/section-03"
@@ -21,8 +21,8 @@ export const metadata: Metadata = {
  * route group's layout hangs the rail and a 1280px floor on everything inside
  * it, and this is the one responsive surface in the product.
  *
- * Section order is `narrative2.md`; above it sits a stub top bar and nothing
- * else — no CTA band, no footer. Each section's surface, width, vertical
+ * Section order is `narrative2.md`; above it sits a stub top bar and below it
+ * the same footer every other public page ends with. Each section's surface, width, vertical
  * padding and claim scale come from `rhythm.md` and are passed as props, so
  * the rhythm is readable from this file alone:
  *
@@ -66,6 +66,7 @@ export default function LandingPage() {
       <Section06 />
       <Section07 />
       <Section09 />
+      <Footer />
     </main>
   )
 }

@@ -1,6 +1,7 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { authenticate, clearSessionCookie, readCookie, setSessionCookie } from "../auth.js";
+import { normalizeCode, redeemCode } from "../codes.js";
 import { prisma } from "../db.js";
 import { DEFAULT_RETURN_TO, safeReturnTo } from "../return-to.js";
 import { createExpiringMap, generateToken, hashToken, tokenPreview } from "../tokens.js";
@@ -19,15 +20,24 @@ const WEB_STATE_PREFIX = "web:";
 /** Where the dashboard keeps this account's keys (`frontend/src/app/(app)/settings/api_keys`). */
 export const KEYS_PATH = "/settings/api_keys";
 
+/** What a sign-in in flight is carrying besides its own `state`. */
+interface Pending {
+  /** Where the browser goes afterwards. Empty on the CLI flow, which has no page. */
+  returnTo: string;
+  /** The referral code the visitor arrived on, if the link carried one. */
+  ref?: string;
+}
+
 /**
- * `state` and the path the sign-in was headed for. The pair has to be stored,
- * not carried: GitHub echoes back whatever it was given, so a `returnTo` read
- * off the callback's own query string is a destination an attacker chose. Bound
- * to the state instead, it can only be the one this server validated when it
- * started the round trip. The CLI flow stores the empty string — it has no page
- * to return to.
+ * `state` and what the sign-in was carrying. The pair has to be stored, not
+ * carried: GitHub echoes back whatever it was given, so a `returnTo` read off
+ * the callback's own query string is a destination an attacker chose. Bound to
+ * the state instead, it can only be the one this server validated when it
+ * started the round trip. The referral code rides along for the same reason,
+ * and because there is nowhere else to put it: the account it credits does not
+ * exist until the callback creates it.
  */
-const pendingStates = createExpiringMap<string>(STATE_TTL_MS);
+const pendingStates = createExpiringMap<Pending>(STATE_TTL_MS);
 
 /**
  * The same `state`, in a cookie, for the browser flow only.
@@ -244,7 +254,7 @@ function successPage(login: string, token: string, keysUrl: string): string {
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.get<{ Querystring: { web?: string; returnTo?: string } }>(
+  app.get<{ Querystring: { web?: string; returnTo?: string; ref?: string } }>(
     "/auth/github",
     async (request, reply) => {
       const web = request.query.web !== undefined;
@@ -252,7 +262,13 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       const state = (web ? WEB_STATE_PREFIX : "") + randomUUID();
       // Validated here rather than on the callback, so the only `returnTo` that
       // can ever reach a `Location` header is one this server already approved.
-      pendingStates.issue(state, web ? safeReturnTo(request.query.returnTo) : "");
+      pendingStates.issue(state, {
+        returnTo: web ? safeReturnTo(request.query.returnTo) : "",
+        // Shaped here and looked up after the account exists: an unknown code
+        // is simply not carried, and a known one still has to survive the round
+        // trip before it is worth anything.
+        ref: normalizeCode(request.query.ref),
+      });
       if (web) setStateCookie(reply, state, config.redirectUri.startsWith("https:"));
 
       const url = new URL(AUTHORIZE_URL);
@@ -290,7 +306,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       // the attempt ends. `undefined` means it was never issued here, or the
       // ten minutes ran out.
       const pending = state ? pendingStates.consume(state) : undefined;
-      const returnTo = pending ?? DEFAULT_RETURN_TO;
+      const returnTo = pending?.returnTo || DEFAULT_RETURN_TO;
 
       /** The one way out of this handler that is not a signed-in browser. */
       const fail = (failure: SignInFailure, detail?: unknown) => {
@@ -340,11 +356,33 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         return fail("profile_failed", error);
       }
 
+      const before = await prisma.user.findUnique({
+        where: { githubId: githubUser.id },
+        select: { id: true },
+      });
+
       const user = await prisma.user.upsert({
         where: { githubId: githubUser.id },
         create: { githubId: githubUser.id, githubLogin: githubUser.login },
         update: { githubLogin: githubUser.login },
       });
+
+      // Only a brand new account. A referral pays for somebody arriving, and an
+      // account that was already here arrived on its own — a link that worked
+      // on every sign-in would be an account paying itself from a second
+      // browser. Failures are swallowed on purpose: a code that has expired or
+      // run out must not turn a sign-in that worked into an error page.
+      if (!before && pending?.ref) {
+        try {
+          const redeemed = await redeemCode(user.id, pending.ref);
+          request.log.info(
+            { userId: user.id, ref: pending.ref, refusal: redeemed.refusal ?? null },
+            "referral code on a new account",
+          );
+        } catch (error) {
+          request.log.warn({ err: error, ref: pending.ref }, "could not redeem the referral code");
+        }
+      }
 
       const token = await issueToken(user.id, web ? "web" : "cli");
       request.log.info({ userId: user.id, login: user.githubLogin }, "issued api token");

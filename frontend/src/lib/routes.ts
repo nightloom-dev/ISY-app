@@ -69,6 +69,15 @@ export function settingsHref(section?: string): string {
 export const PRICING_PATH = "/pricing"
 
 /**
+ * The two legal documents. They are named here rather than spelled at each use
+ * because consent is given at the sign-in button: the footer, `/signin` and the
+ * landing's beta card all have to point at the same two pages, and a typo in one
+ * of them is a document the reader never saw before agreeing to it.
+ */
+export const PRIVACY_PATH = "/privacy"
+export const TERMS_PATH = "/terms"
+
+/**
  * Where people reach us fastest, shown on `/contact` and `/support`. Kept in one
  * place so a changed handle cannot leave the two pages pointing at different
  * accounts.
