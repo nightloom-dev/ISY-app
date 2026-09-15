@@ -9,6 +9,7 @@ import { applyGate } from "./gate.js";
 import { maskSignals } from "./mask.js";
 import { DEFAULT_CONFIG, candidateAllowed, signalAllowed } from "./repo-config.js";
 import type { RepoConfig } from "./repo-config.js";
+import { MalformedAnswer } from "./llm.js";
 import type { LlmProvider } from "./llm.js";
 import { readTranscript } from "./storage.js";
 import { buildTriageInput, runStage1 } from "./stage1.js";
@@ -99,6 +100,37 @@ export class CascadeError extends Error {
   ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
     this.name = "CascadeError";
+  }
+}
+
+/**
+ * One model call, asked again at once when the model answered but not in the
+ * shape asked for — empty, not JSON, or rejected by the stage's schema.
+ *
+ * Here and not in the queue: a queue retry reruns triage and every part of
+ * stage 2 from the start, so one garbled part cost the whole analysis up to
+ * four times over, and none of it was charged. Asked again here it costs that
+ * one call, and the parts that answered are kept. A second malformed answer
+ * ends the job (`llm.ts:isPermanentLlmFailure`): the same request twice in a
+ * row is one this model does not answer, and the backoff would buy three more.
+ * A timeout, a rate limit or a 5xx is not malformed and still goes to the queue.
+ *
+ * ponytail: the answer thrown away here, like a call that timed out, was billed
+ * by the gateway and lands on no `Analysis` row, so `costUsd` under-reports and
+ * no plan pays for it — one call per part at most. Carry the usage on
+ * `MalformedAnswer` and add it to the total if it ever shows in the spend.
+ */
+async function askAgainIfMalformed<T>(
+  call: () => Promise<T>,
+  log: FastifyBaseLogger,
+  stage: CascadeStage,
+): Promise<T> {
+  try {
+    return await call();
+  } catch (cause) {
+    if (!(cause instanceof MalformedAnswer)) throw cause;
+    log.warn({ stage, err: cause.message }, "malformed model answer, asking once more");
+    return call();
   }
 }
 
@@ -338,7 +370,8 @@ export async function runCascade(
     };
   } else {
     try {
-      triage = await runStage1(buildTriageInput(parsed), provider);
+      const input = buildTriageInput(parsed);
+      triage = await askAgainIfMalformed(() => runStage1(input, provider), log, "flash");
     } catch (cause) {
       throw new CascadeError("flash", cause);
     }
@@ -378,7 +411,10 @@ export async function runCascade(
     // All parts at once: the comment waits for the slowest request rather than
     // for all of them in a row.
     deep = await Promise.all(
-      parts.map((part) => runStage2(deepRequest(part, diff, triage.triage, context), provider)),
+      parts.map((part) => {
+        const input = deepRequest(part, diff, triage.triage, context);
+        return askAgainIfMalformed(() => runStage2(input, provider), log, "pro");
+      }),
     );
   } catch (cause) {
     throw new CascadeError("pro", cause);

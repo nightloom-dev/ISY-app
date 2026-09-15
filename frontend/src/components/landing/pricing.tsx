@@ -44,6 +44,10 @@ const YEARLY_MONTHS = 11
 /** The seats a checkout accepts — `TEAM_MIN_SEATS` and `TEAM_MAX_SEATS` in `account.ts`. */
 const TEAM_SEATS = { min: 2, max: 100 }
 
+/** The packs a checkout accepts and what one credit costs — `CREDIT_PACKS` and `CREDIT_PRICE_USD` in `account.ts`. */
+const CREDIT_PACKS = [10, 25, 50, 100]
+const CREDIT_PRICE_USD = 0.5
+
 /**
  * The four plans, and nothing a plan does not actually change.
  *
@@ -163,8 +167,9 @@ export function Pricing() {
   const [touched, setTouched] = useState(false)
   // A string, because an emptied number field is not a number.
   const [seats, setSeats] = useState(String(TEAM_SEATS.min))
+  // Keyed by the button that asked: a plan's name, or `credits-<n>` for a pack.
   const [pending, setPending] = useState<string | null>(null)
-  const [failure, setFailure] = useState<{ plan: string; message: string } | null>(null)
+  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
 
   const teamSeats = Math.min(
     TEAM_SEATS.max,
@@ -181,19 +186,15 @@ export function Pricing() {
    * the price is the server's (`account.ts:purchasePrice`), so a number on
    * this page that drifted from it cannot make anyone pay it.
    */
-  const checkout = async (plan: Plan) => {
-    if (!plan.item || pending) return
-    setPending(plan.name)
+  const checkout = async (key: string, purchase: Record<string, unknown>) => {
+    if (pending) return
+    setPending(key)
     setFailure(null)
     try {
       const response = await fetch("/api/v1/billing/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          item: plan.item,
-          term: yearly ? "year" : "month",
-          seats: teamSeats,
-        }),
+        body: JSON.stringify(purchase),
       })
       if (response.status === 401) {
         window.location.assign(signInHref("/pricing"))
@@ -206,7 +207,7 @@ export function Pricing() {
       window.location.assign(body.url)
     } catch (cause) {
       setFailure({
-        plan: plan.name,
+        key,
         message: cause instanceof Error ? cause.message : "the checkout could not be opened",
       })
     } finally {
@@ -385,7 +386,13 @@ export function Pricing() {
                   <button
                     type="button"
                     disabled={pending !== null}
-                    onClick={() => void checkout(plan)}
+                    onClick={() =>
+                      void checkout(plan.name, {
+                        item: plan.item,
+                        term: yearly ? "year" : "month",
+                        seats: teamSeats,
+                      })
+                    }
                     className={ctaClass(plan.featured)}
                   >
                     {pending === plan.name ? "Opening checkout…" : plan.cta}
@@ -396,7 +403,7 @@ export function Pricing() {
                   </a>
                 )}
 
-                {failure?.plan === plan.name ? (
+                {failure?.key === plan.name ? (
                   <p role="alert" className="mt-2 text-l-meta text-fg">
                     {failure.message}
                   </p>
@@ -405,6 +412,50 @@ export function Pricing() {
             </div>
           )
         })}
+      </div>
+
+      {/* Beside the plans rather than on the account screen: credits are spent
+          only on a paid plan, so the reader choosing one is the reader who
+          needs to know what happens when its month runs out. */}
+      <div className="mt-l-gutter-sm grid gap-l-stack rounded-landing border border-border-default bg-raised p-6 md:mt-l-gutter md:grid-cols-[1fr_auto] md:items-center md:gap-l-gutter">
+        <div className="min-w-0">
+          <h3 className="text-l-h2-sm font-medium text-fg-strong md:text-l-h2">
+            Usage credits
+          </h3>
+          <p className="mt-l-stack-sm max-w-l-prose text-l-body text-fg-muted">
+            {usd(CREDIT_PRICE_USD)} each. One credit pays for one analysis once
+            your plan&apos;s month is used up. Spent only on a paid plan, and
+            they do not expire.
+          </p>
+        </div>
+
+        <div>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {CREDIT_PACKS.map((credits) => {
+              const key = `credits-${credits}`
+
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={pending !== null}
+                  onClick={() => void checkout(key, { item: "credits", credits })}
+                  className={cn(ctaClass(), "whitespace-nowrap tabular")}
+                >
+                  {pending === key
+                    ? "Opening…"
+                    : `${credits} · ${usd(credits * CREDIT_PRICE_USD)}`}
+                </button>
+              )
+            })}
+          </div>
+
+          {failure?.key.startsWith("credits-") ? (
+            <p role="alert" className="mt-2 text-l-meta text-fg">
+              {failure.message}
+            </p>
+          ) : null}
+        </div>
       </div>
 
       {/* Said before the invoice rather than on it: crypto, up front, and a

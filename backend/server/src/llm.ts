@@ -75,17 +75,30 @@ function stripFence(text: string): string {
   return fenced?.[1] ?? text;
 }
 
+/**
+ * The model answered, but not with what was asked for: nothing, not JSON, or
+ * JSON the stage's schema rejects. Its own class because it is the one failure
+ * worth repeating at once and never later — `cascade.ts:askAgainIfMalformed`
+ * asks again, `isPermanentLlmFailure` stops the queue from asking a third time.
+ */
+export class MalformedAnswer extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MalformedAnswer";
+  }
+}
+
 export function parseCompletion(body: ChatCompletion, model: string): LlmResponse {
   const content = body.choices?.[0]?.message?.content;
   if (typeof content !== "string" || content.trim().length === 0) {
-    throw new Error("the model returned an empty completion");
+    throw new MalformedAnswer("the model returned an empty completion");
   }
 
   let json: unknown;
   try {
     json = JSON.parse(stripFence(content));
   } catch {
-    throw new Error(`the model did not return JSON: ${content.slice(0, 200)}`);
+    throw new MalformedAnswer(`the model did not return JSON: ${content.slice(0, 200)}`);
   }
 
   const reasoning = body.choices?.[0]?.message?.reasoning;
@@ -103,8 +116,9 @@ export function parseCompletion(body: ChatCompletion, model: string): LlmRespons
 }
 
 /**
- * The single implementation behind `LlmProvider`. No retries of its own:
- * a failed call fails the job and the queue retries the whole analysis.
+ * The single implementation behind `LlmProvider`. No retries of its own: the
+ * cascade asks a malformed answer again once (`cascade.ts:askAgainIfMalformed`),
+ * and any other failure fails the job for the queue to retry.
  */
 /**
  * How the provider is asked for JSON, strongest first.
@@ -117,8 +131,8 @@ export function parseCompletion(body: ChatCompletion, model: string): LlmRespons
  *
  * Nothing downstream depends on the mode: `parseCompletion` already reads plain
  * text, strips a code fence and parses it, and Ajv validates the result against
- * the same schema either way. A weaker mode costs more malformed answers, which
- * the queue retries, not a wrong analysis.
+ * the same schema either way. A weaker mode costs more malformed answers, each
+ * a repeated call (`cascade.ts:askAgainIfMalformed`), not a wrong analysis.
  */
 const FORMATS = ["json_schema", "json_object", "none"] as const;
 type ResponseFormat = (typeof FORMATS)[number];
@@ -143,9 +157,14 @@ const PERMANENT_STATUS = new Set([400, 401, 402, 403, 404, 422]);
  * Permanent is about this job, not this pull request: the next webhook or
  * upload queues a fresh one, so a key or a balance fixed by hand is picked up
  * on the next trigger.
+ *
+ * A malformed answer is permanent by the time it gets here: the cascade has
+ * already asked that call again once (`cascade.ts:askAgainIfMalformed`), and
+ * the queue's retry would rerun every call of the analysis to ask it a third.
  */
 export function isPermanentLlmFailure(cause: unknown): boolean {
   for (let err: unknown = cause; err instanceof Error; err = err.cause) {
+    if (err instanceof MalformedAnswer) return true;
     const status = (err as { status?: unknown }).status;
     if (typeof status === "number") return PERMANENT_STATUS.has(status);
   }
@@ -235,9 +254,9 @@ export function gatewayKey(): string | undefined {
  * The answers are small — stage 2 has come back in 1.8k to 4.5k tokens — but
  * nothing else bounds them: the deep model may write 943k, which at $4.25 a
  * million is four dollars for one call on a run the plan counts as one
- * analysis. A cap truncates a runaway answer mid-string, Ajv rejects it and the
- * job retries; that costs a call, where no cap costs whatever the model felt
- * like. `account.ts:OUTPUT_TOKEN_WEIGHT` bills what was written, and the queue
+ * analysis. A cap truncates a runaway answer mid-string, which fails as
+ * malformed and is asked again once (`cascade.ts:askAgainIfMalformed`); that
+ * costs two calls at most, where no cap costs whatever the model felt like. `account.ts:OUTPUT_TOKEN_WEIGHT` bills what was written, and the queue
  * sizes parts with this ceiling on top (`queue.ts`).
  */
 export const MAX_OUTPUT_TOKENS = 16_000;

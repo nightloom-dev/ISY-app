@@ -2,6 +2,7 @@
 import { Ajv } from "ajv";
 import type { Stage0Result } from "isy/stage0";
 import type { ParsedSession, SignalCategory } from "isy/types";
+import { MalformedAnswer } from "./llm.js";
 import type { JSONSchema, LlmProvider, LlmResponse } from "./llm.js";
 import { between, stamp } from "./time.js";
 
@@ -186,10 +187,12 @@ export function buildTriageInput(sessions: readonly Stage0Session[]): TriageInpu
 const ajv = new Ajv({ allErrors: true });
 const validateTriage = ajv.compile<TriageResponse>(TRIAGE_SCHEMA);
 
-/** Throws on anything the schema rejects: the queue retries the whole job. */
+/** Throws on anything the schema rejects: the cascade asks once more (`cascade.ts:askAgainIfMalformed`). */
 export function parseTriageResponse(json: unknown): TriageResponse {
   if (!validateTriage(json)) {
-    throw new Error(`triage response does not match the schema: ${ajv.errorsText(validateTriage.errors)}`);
+    throw new MalformedAnswer(
+      `triage response does not match the schema: ${ajv.errorsText(validateTriage.errors)}`,
+    );
   }
   return json;
 }

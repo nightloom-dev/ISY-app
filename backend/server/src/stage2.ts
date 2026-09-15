@@ -4,6 +4,7 @@ import type { Candidate, SignalCategory } from "isy/types";
 import type { ContextSite } from "./context.js";
 import type { SignalEvidence } from "./evidence.js";
 import { omitReason } from "./noise.js";
+import { MalformedAnswer } from "./llm.js";
 import type { JSONSchema, LlmProvider, LlmResponse } from "./llm.js";
 import type { TriageResponse } from "./stage1.js";
 import { clockSeconds, daysApart, stamp } from "./time.js";
@@ -989,10 +990,10 @@ export function resolveAnchors(
 const ajv = new Ajv({ allErrors: true });
 const validateSignals = ajv.compile<ModelSignalsResponse>(SIGNALS_SCHEMA);
 
-/** Throws on anything the schema rejects: the queue retries the whole job. */
+/** Throws on anything the schema rejects: the cascade asks once more (`cascade.ts:askAgainIfMalformed`). */
 export function parseDeepResponse(json: unknown): ModelSignalsResponse {
   if (!validateSignals(json)) {
-    throw new Error(
+    throw new MalformedAnswer(
       `deep response does not match the schema: ${ajv.errorsText(validateSignals.errors)}`,
     );
   }

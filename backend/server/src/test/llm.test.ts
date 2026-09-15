@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   MAX_OUTPUT_TOKENS,
+  MalformedAnswer,
   costUsd,
   gatewayProvider,
   isPermanentLlmFailure,
@@ -82,6 +83,11 @@ test("parseCompletion rejects an empty or non-JSON completion", () => {
   assert.throws(
     () => parseCompletion(completion("sure thing!"), "meta/muse-spark-1.3-contributor"),
     /not return JSON/,
+  );
+  // The class the cascade asks again for, once (`cascade.ts:askAgainIfMalformed`).
+  assert.throws(
+    () => parseCompletion(completion("sure thing!"), "meta/muse-spark-1.3-contributor"),
+    MalformedAnswer,
   );
 });
 

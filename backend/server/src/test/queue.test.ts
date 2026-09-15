@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { CascadeError } from "../cascade.js";
+import { MalformedAnswer } from "../llm.js";
 import { isConnectionLoss, isFinalAttempt, retryDelayMs, withConnectionRetry } from "../queue.js";
 
 test("retryDelayMs walks the 1/5/25 minute backoff, then gives up", () => {
@@ -14,6 +16,10 @@ test("a gateway refusing the account ends the job on the first attempt", () => {
     status: 402,
   });
   assert.equal(isFinalAttempt(refused, 1), true);
+
+  // Malformed twice in a row: the cascade already spent the one repeat worth making.
+  const garbled = new CascadeError("pro", new MalformedAnswer("deep response does not match the schema"));
+  assert.equal(isFinalAttempt(garbled, 1), true);
 
   // Everything else still walks the backoff to the end.
   assert.equal(isFinalAttempt(new Error("socket hang up"), 1), false);

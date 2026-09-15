@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { deepWeightFloor, runCascade, stageSkipped } from "../cascade.js";
+import { isPermanentLlmFailure } from "../llm.js";
 import type { LlmProvider, LlmRequest, LlmResponse } from "../llm.js";
 
 // The stages read the model id from the environment and no longer fall back to
@@ -253,34 +254,81 @@ test("a signal the gate holds back is still reported as no publication", async (
   assert.equal(result.signals.length, 1);
 });
 
-test("a garbled triage response fails the job", async () => {
+test("a garbled triage response is asked again once, and garbled twice fails the job for good", async () => {
   const calls = { count: 0 };
   const sessions = [await sessionRow("s4", transcriptWithCandidate())];
+  const garbled = { worth_deep_analysis: "maybe" };
 
-  await assert.rejects(
-    runCascade(
-      sessions,
-      provider([{ worth_deep_analysis: "maybe" }], calls),
-      log,
-      diffFetcher({ count: 0 }),
-    ),
-    (error: Error & { stage?: string }) => error.stage === "flash",
+  // The repeat answers: the run goes on as if the first answer had been right.
+  const recovered = await runCascade(
+    sessions,
+    provider([garbled, APPROVING_TRIAGE, { signals: [signal()] }], calls),
+    log,
+    diffFetcher({ count: 0 }),
   );
+  assert.equal(recovered.stage, "pro");
+  assert.equal(calls.count, 3);
+
+  calls.count = 0;
+  await assert.rejects(
+    runCascade(sessions, provider([garbled, garbled], calls), log, diffFetcher({ count: 0 })),
+    (error: Error & { stage?: string }) => error.stage === "flash" && isPermanentLlmFailure(error),
+  );
+  assert.equal(calls.count, 2);
 });
 
-test("a garbled deep response fails the job in stage 2", async () => {
-  const calls = { count: 0 };
-  const sessions = [await sessionRow("s4b", transcriptWithCandidate())];
+test("a garbled deep response is asked again alone, and garbled twice fails the job in stage 2", async () => {
+  const saved = process.env.ISY_DEEP_MAX_CHARS;
+  process.env.ISY_DEEP_MAX_CHARS = "1500";
+  try {
+    const sessions = [await sessionRow("s4b", transcriptWithCandidate())];
+    // Triage, then every part at once, so call 2 is the first part and call
+    // `parts + 2` is the first call after all of them: its repeat.
+    const attempt = async (garbled: (call: number, parts: number) => boolean) => {
+      const seen = { calls: 0, parts: 0 };
+      const answering: LlmProvider = {
+        async complete(): Promise<LlmResponse> {
+          seen.calls += 1;
+          const json =
+            seen.calls === 1
+              ? APPROVING_TRIAGE
+              : { signals: [signal(garbled(seen.calls, seen.parts) ? { confidence: 3 } : {})] };
+          return { json, tokensIn: 1200, tokensOut: 40, costUsd: 0.0001 };
+        },
+      };
+      const outcome = await runCascade(
+        sessions,
+        answering,
+        log,
+        diffFetcher({ count: 0 }),
+        undefined,
+        undefined,
+        {
+          onParts: async (count) => {
+            seen.parts = count;
+          },
+        },
+      ).catch((error: unknown) => error);
+      return { ...seen, outcome: outcome as { stage?: string; tokensIn?: number } };
+    };
 
-  await assert.rejects(
-    runCascade(
-      sessions,
-      provider([APPROVING_TRIAGE, { signals: [signal({ confidence: 3 })] }], calls),
-      log,
-      diffFetcher({ count: 0 }),
-    ),
-    (error: Error & { stage?: string }) => error.stage === "pro",
-  );
+    // Only the garbled part is asked again; the parts that answered are kept.
+    const once = await attempt((call) => call === 2);
+    assert.ok(once.parts > 1, `split into ${once.parts} part(s)`);
+    assert.equal(once.calls, once.parts + 2);
+    assert.equal(once.outcome.stage, "pro");
+    // The thrown-away answer is on no row (the `ponytail:` in `cascade.ts:askAgainIfMalformed`).
+    assert.equal(once.outcome.tokensIn, 1200 * (once.parts + 1));
+
+    const twice = await attempt((call, parts) => call === 2 || call === parts + 2);
+    assert.equal(twice.calls, twice.parts + 2);
+    assert.ok(twice.outcome instanceof Error);
+    assert.equal(twice.outcome.stage, "pro");
+    assert.equal(isPermanentLlmFailure(twice.outcome), true);
+  } finally {
+    if (saved === undefined) delete process.env.ISY_DEEP_MAX_CHARS;
+    else process.env.ISY_DEEP_MAX_CHARS = saved;
+  }
 });
 
 test("a diff the worker could not fetch fails the job in stage 2", async () => {
