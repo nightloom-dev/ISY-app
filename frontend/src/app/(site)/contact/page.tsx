@@ -5,13 +5,14 @@ import { TELEGRAM, X } from "@/lib/routes"
 
 import { CopyEmail } from "./copy-email"
 
-// Temporary, while the GitHub track is closed: the description, the claim and the
-// lead all send everything to the inbox. Put the two-track copy back with the link.
 export const metadata: Metadata = {
   title: "Contact — ISY",
   description:
-    "Write to the founders directly: the public GitHub track is not open yet, so bugs, requests, billing and security all go to one inbox.",
+    "Two tracks, split by what the message is: everything technical in the open on GitHub, everything about money or security straight to the founders.",
 }
+
+/** The CLI's public repository: the parser, the hooks and the adapters live there. */
+const ISSUES_URL = "https://github.com/nightloom-dev/ISY-cli/issues"
 
 const EMAIL = "hello@example.com"
 
@@ -47,7 +48,7 @@ const CTA =
 const PUBLIC_ITEMS = [
   "Parser bugs and CLI hooks that never fired",
   "Requests for an agent adapter that does not exist yet",
-  "The public roadmap, and what we have not got to",
+  "A false positive you can reproduce with isy analyze",
 ]
 
 const PRIVATE_ITEMS = [
@@ -111,12 +112,12 @@ export default function ContactPage() {
           the first screen, so it is drawn in its end state on the first frame. */}
       <Section id="contact-top" surface="base" padding={72} width="narrow" still>
         <Claim scale="pinnacle" className="mb-l-stack-lg md:mb-l-stack-lg">
-          Two doors. For now, one of them is open.
+          Two doors. The one you take depends on what you carry.
         </Claim>
         <p className="max-w-l-prose text-l-lead-sm text-fg-muted md:text-l-lead">
-          The public tracker is not open yet, so everything comes to one inbox
-          with names on it: bugs and adapter requests as well as money and
-          security.
+          Anything technical belongs where everyone can read it and read the
+          answer. Anything about money or security belongs in one inbox with
+          names on it.
         </p>
       </Section>
 
@@ -133,21 +134,11 @@ export default function ContactPage() {
               <p className="mb-l-stack-sm font-mono text-l-code-sm tracking-wider text-fg-muted">
                 01 · PUBLIC TRACK
               </p>
-              {/* The repository is private, so the track is shown for what it
-                  will be and closed for now: blurred and inert the way a locked
-                  repository is in `repo-select.tsx`, with no link to follow. */}
-              <div className="relative">
-                <div inert aria-hidden className="pointer-events-none select-none blur-[3px]">
-                  <h3 className="mb-l-stack-lg text-l-h3 font-medium text-fg-strong">
-                    GitHub Issues &amp; Discussions
-                  </h3>
-                  <Items items={PUBLIC_ITEMS} />
-                  <span className={`${CTA} mt-12`}>Open an issue ↗</span>
-                </div>
-                <p className="absolute inset-0 m-auto h-fit w-fit rounded-full border border-border-strong bg-canvas px-3 py-1 font-mono text-l-code-sm tracking-wider text-fg-strong">
-                  INACCESSIBLE YET
-                </p>
-              </div>
+              <h3 className="mb-l-stack-lg text-l-h3 font-medium text-fg-strong">GitHub Issues</h3>
+              <Items items={PUBLIC_ITEMS} />
+              <a href={ISSUES_URL} target="_blank" rel="noreferrer" className={`${CTA} mt-12`}>
+                Open an issue ↗
+              </a>
             </div>
           </div>
 
