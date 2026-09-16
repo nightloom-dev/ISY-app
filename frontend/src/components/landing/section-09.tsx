@@ -8,8 +8,13 @@ import { CopyCommand } from "./copy-command"
 /** The App's public page; the slug follows the App's name, so a rename moves it. */
 const INSTALL_URL = "https://github.com/apps/iseeyaai"
 
-/** Not `npx`: the CLI is not published yet. */
-const COMMAND = "isy init"
+/**
+ * Install and pairing on one line, because `CopyCommand` copies one line and a
+ * reader who has never installed the CLI has nothing for a bare `isy init` to
+ * run. The bin is `isy` whatever the package is called, so everything after
+ * this — and every hook — is the short name.
+ */
+const COMMAND = "npm install -g @nightloom/isy && isy init"
 
 /** `commands/init.ts`, compressed to what the reader has to believe. */
 const DONE = [
