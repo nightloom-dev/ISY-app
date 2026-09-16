@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 }
 
 /** As on `/privacy`: written out, so a deploy cannot re-date the document. */
-const UPDATED = "14 September 2026"
+const UPDATED = "16 September 2026"
 
 /**
  * The terms the product can actually stand behind.
@@ -20,8 +20,10 @@ const UPDATED = "14 September 2026"
  * produces, and a reader who learns it from an incident learns it too late.
  *
  * Billing describes what `account.ts:PLANS` and `billing.ts` already do — the
- * cycle, what counts as an analysis, what a credit is — and then says plainly
- * that no checkout exists yet. Those six clauses are dormant until it does.
+ * cycle, what counts as an analysis, what a credit is, and what the checkout in
+ * `routes/billing.ts` buys. There is no recurring charge in that code: a term is
+ * one invoice paid up front, and `account.ts:effectiveTier` lets it lapse. So
+ * the clauses say a term ends rather than that a subscription is cancelled.
  *
  * This is the technical half of the document. It has not been through a lawyer.
  */
@@ -233,16 +235,18 @@ const SECTIONS: readonly LegalSection[] = [
               in the middle of a cycle you have paid for.
             </>,
             <>
-              Cancelling stops billing at the end of the period and returns the
-              account to Free. Comments already published stay in the pull requests
+              Nothing renews by itself. A term is one payment made up front, so
+              there is no subscription to cancel: when the term ends the account
+              returns to Free. Comments already published stay in the pull requests
               where they were left; nothing is retracted.
             </>,
           ]}
         />
         <P>
-          During the open beta there is no checkout: no plan can be bought and
-          nothing is charged. Plans and credits are set by hand on request, and the
-          six clauses above take effect when payment opens.
+          Checkout is open. A plan is bought for a month or a year, and credits in
+          packs, as a single invoice through Heleket; we can also set a plan or
+          credits by hand on request. During the open beta the Free plan stays
+          free, and you are charged nothing you have not bought.
         </P>
       </>
     ),

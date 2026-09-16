@@ -12,7 +12,7 @@ export const metadata: Metadata = {
  * The date of the last revision, written out rather than computed: it is the one
  * fact on the page that must not move on its own.
  */
-const UPDATED = "14 September 2026"
+const UPDATED = "16 September 2026"
 
 /**
  * Every claim here is checked against the code that makes it true, not against a
@@ -113,6 +113,19 @@ const COLLECTED = [
     ),
   },
   {
+    term: "Billing",
+    what: (
+      <>
+        Your plan and when its term ends, a row per payment — what it bought, the
+        amount in dollars, and the provider&rsquo;s id for the charge — and the
+        ledger of credits arriving and being spent. If you arrived on someone&rsquo;s
+        referral link or typed a code, the fact that you redeemed it is stored too,
+        so it cannot be redeemed twice. Card and wallet details are never here: they
+        go to <A href="#processors">the payment provider</A> and never to us.
+      </>
+    ),
+  },
+  {
     term: "Cookies",
     what: (
       <>
@@ -180,8 +193,10 @@ const PROCESSORS = [
     term: "Heleket",
     what: (
       <>
-        Our payment provider, for when checkout opens. Payment details go to them
-        and never to us. Nothing is charged today.
+        Our payment provider. A checkout sends them what they need to raise the
+        invoice and nothing else; payment details go to them and never to us. What
+        comes back to us is the notice that an invoice was paid, and the row we
+        keep of it.
       </>
     ),
   },
@@ -279,10 +294,12 @@ const SECTIONS: readonly LegalSection[] = [
           items={[
             <>
               <strong className="font-medium text-fg-strong">What goes:</strong> the
-              redacted transcript, the pull request&rsquo;s diff, the{" "}
-              <C>.isy.yml</C> in force, any call-site snippets, and our own
-              instructions. Images and generated files — lockfiles, assets, build
-              output — are replaced by a single line before the request is built.
+              redacted transcript, the pull request&rsquo;s diff, any call-site
+              snippets, and our own instructions. Images and generated files —
+              lockfiles, assets, build output — are replaced by a single line
+              before the request is built. Your <C>.isy.yml</C> and your account
+              settings are not sent at all: they are applied here, narrowing what
+              is asked about before the request and what is published after it.
             </>,
             <>
               <strong className="font-medium text-fg-strong">What does not:</strong>{" "}

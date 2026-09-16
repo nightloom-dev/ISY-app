@@ -107,7 +107,7 @@ isy notes | claude -p -  # hand them straight back to an agent
 | CLI | Transcripts | Hooks |
 |---|---|---|
 | Claude Code | `~/.claude/projects/<slug>/*.jsonl` | `~/.claude/settings.json` |
-| Kimi CLI | `~/.kimi/sessions/<md5(cwd)>/context.jsonl` | `~/.kimi/config.toml` |
+| Kimi CLI | `~/.kimi/sessions/<workspace>/<session>/context.jsonl`, or `agents/main/wire.jsonl` beside it | `~/.kimi/config.toml` |
 | Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `~/.codex/hooks.json` |
 
 The transcript formats differ, everything after parsing is shared: adapters in
@@ -244,7 +244,7 @@ Otherwise one person's silence would mute a finding for someone who never asked 
 | `isy notes` | Findings for the current branch as ready prompts, `--pr <n>` when the branch is gone |
 | `isy settings` | Read and write the account layer |
 | `isy analyze` | Run stage 0 over transcripts or a directory, `--expect` compares against snapshots |
-| `isy logout` | Drop the local token |
+| `isy logout` | Drop the local token and remove the hooks: every present CLI, plus the git hooks of this repository |
 
 Global flags: `--json` for machine output, `--silent` for hook context.
 
