@@ -68,8 +68,16 @@ export function CopyButton({
  */
 export function CopyCommand({ command }: { command: string }) {
   return (
-    <div className="group flex items-center gap-4 rounded-landing border border-border-default bg-raised px-4 py-3">
-      <code className="min-w-0 flex-1 overflow-x-auto whitespace-pre font-mono text-l-code-sm text-fg md:text-l-code">
+    // `min-w-0` on the row itself: it sits in a grid, where an item
+    // refuses to shrink below its content by default, so without it the
+    // `overflow-x-auto` below never engages and a long command pushes the
+    // copy button out of the card instead of scrolling inside it.
+    <div className="group flex min-w-0 items-center gap-4 rounded-landing border border-border-default bg-raised px-4 py-3">
+      {/* Wraps at the spaces rather than scrolling: the box is a narrow column
+          in a split, so a command longer than `isy init` was cut off at both
+          widths — and a reader about to paste something into a shell is owed
+          the whole of it. */}
+      <code className="min-w-0 flex-1 whitespace-pre-wrap font-mono text-l-code-sm text-fg md:text-l-code">
         <span className="select-none text-fg-muted">$ </span>
         {command}
       </code>
