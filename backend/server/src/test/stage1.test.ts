@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseLines } from "isy/parser";
 import { maskTranscript } from "../mask.js";
-import { MIN_ASSISTANT_RECORDS, runStage0 } from "isy/stage0";
+import { runStage0 } from "isy/stage0";
 import type { ParsedSession } from "isy/types";
 import type { LlmRequest } from "../llm.js";
 import {
@@ -124,13 +124,19 @@ test("parseTriageResponse rejects anything else", () => {
   assert.throws(() => parseTriageResponse("SILENT"), /schema/);
 });
 
-/** The same work, long enough that the stage 0 volume gate lets it through. */
+/**
+ * The same work, long enough that the stage 0 volume gate lets it through: twenty
+ * records, three of them path-less Globs, so it passes whether `isy` counts
+ * length in records or in tool calls.
+ */
 function eligibleSession(): ParsedSession {
   const lines: string[] = [];
-  for (let i = 0; i < MIN_ASSISTANT_RECORDS; i += 1) {
-    lines.push(record(i, "assistant", [{ type: "text", text: `step ${i}` }]));
+  const at = 20;
+  for (let i = 0; i < at; i += 1) {
+    const step =
+      i < 3 ? { type: "tool_use", id: `look-${i}`, name: "Glob", input: { pattern: "*" } } : { type: "text", text: `step ${i}` };
+    lines.push(record(i, "assistant", [step]));
   }
-  const at = MIN_ASSISTANT_RECORDS;
   lines.push(
     record(at, "assistant", [
       {

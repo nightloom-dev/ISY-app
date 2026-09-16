@@ -26,7 +26,11 @@ function record(index: number, role: string, content: unknown[]): string {
   });
 }
 
-/** Long enough for the volume gate, with one edit and one dependency install. */
+/**
+ * Long enough for the volume gate, with one edit and one dependency install. A
+ * path-less Glob makes the third tool call, so it passes whether `isy` counts
+ * length in records or in tool calls.
+ */
 function transcriptWithCandidate(): string {
   const lines = [
     record(0, "assistant", [
@@ -40,8 +44,9 @@ function transcriptWithCandidate(): string {
     record(1, "assistant", [
       { type: "tool_use", id: "tool-2", name: "Bash", input: { command: "npm install left-pad" } },
     ]),
+    record(2, "assistant", [{ type: "tool_use", id: "tool-3", name: "Glob", input: { pattern: "*" } }]),
   ];
-  for (let index = 2; index < 25; index += 1) {
+  for (let index = 3; index < 25; index += 1) {
     lines.push(record(index, "assistant", [{ type: "text", text: `step ${index}` }]));
   }
   return lines.join("\n");
