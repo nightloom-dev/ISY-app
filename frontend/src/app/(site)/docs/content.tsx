@@ -97,7 +97,7 @@ function Rows({
  */
 const INSTALL = "npx @nightloom/isy init"
 
-/** `index.ts:USAGE`, one row per command a user runs, in that order. */
+/** One row per command a user runs (`index.ts:USAGE`, minus `analyze`), in the order they meet them. */
 const COMMANDS = [
   {
     term: "isy init",
@@ -121,8 +121,8 @@ const COMMANDS = [
   },
   {
     term: "isy upload",
-    what: "Send the newest session now. The SessionEnd hook runs this.",
-    note: "--all sends everything still queued  --agent <claude|kimi|codex>",
+    what: "Send the newest session of this repository now. The SessionEnd hook runs this. Sessions an earlier run could not send are retried on every run, whichever form it takes.",
+    note: "--all sends every changed session of this repository, not only the newest  --agent <claude|kimi|codex>",
   },
   {
     term: "isy sweep",
@@ -146,7 +146,7 @@ const COMMANDS = [
   },
   {
     term: "isy logout",
-    what: "Drop the local key. Hooks stay where they are.",
+    what: "Drop the local key, and take the hooks back out of every supported CLI on the machine and out of this repository. Nothing further is sent from here.",
   },
 ] as const
 
@@ -210,7 +210,7 @@ const AGENT_ROWS = [
   {
     term: "kimi",
     what: "Kimi CLI. Its hooks pass --agent kimi, and a third hook on UserPromptSubmit shows the messages Kimi does not print at the start or end of a session.",
-    note: "~/.kimi/sessions/<md5(cwd)>/context.jsonl",
+    note: "~/.kimi/sessions/<workspace>/<session>/context.jsonl — or agents/main/wire.jsonl, and ~/.kimi-code on builds that use that name",
   },
   {
     term: "codex",
