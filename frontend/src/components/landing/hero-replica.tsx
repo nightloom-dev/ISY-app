@@ -1,12 +1,6 @@
 "use client"
 
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { useCallback, useMemo, useState } from "react"
 import {
   ChevronDown,
   CircleHelp,
@@ -16,7 +10,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react"
 
-import { cn, scrollWithin } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { SEVERITY_ORDER, type Severity, type TranscriptMessageData } from "@/lib/isy"
 import { Drawer } from "@/components/drawer"
 import { Feed } from "@/components/feed"
@@ -127,8 +121,6 @@ export function HeroReplica({
     () => new Set(SEVERITY_ORDER)
   )
 
-  const feedRef = useRef<HTMLDivElement>(null)
-
   const listed = useMemo(
     () => findings.filter((finding) => activeFilters.has(finding.severity)),
     [findings, activeFilters]
@@ -160,12 +152,10 @@ export function HeroReplica({
     [findings]
   )
 
-  /** Arriving from the panel rather than from the feed: put the note under the eye. */
+  /** Arriving from the panel rather than from the feed. Nothing to scroll to:
+   * the frame has no scroller of its own, every note is already on the page. */
   const jumpTo = useCallback((finding: Finding) => {
     setSelection(selectionOf(finding))
-    const port = feedRef.current
-    const el = port?.querySelector(`[data-insight-id="${finding.id}"]`)
-    if (port && el) scrollWithin(el, port, "center", "smooth")
   }, [])
 
   const selectedId = selection?.id ?? null
@@ -192,25 +182,14 @@ export function HeroReplica({
     [listed, selectedId, jumpTo]
   )
 
-  // The note the frame opened on is usually already on screen at this height,
-  // and moving the feed for nothing costs the reader the top of the session.
-  useLayoutEffect(() => {
-    const first = findings[0]
-    const port = feedRef.current
-    if (!first || !port) return
-    const el = port.querySelector(`[data-insight-id="${first.id}"]`)
-    if (!el) return
-    if (el.getBoundingClientRect().top < port.getBoundingClientRect().bottom) return
-    scrollWithin(el, port, "center")
-  }, [findings])
-
   const open = selection !== null
 
   return (
-    // A window, not a crop: the frame is a fixed height on desktop so the panes
-    // scroll against each other the way they do in the product, and grows to
-    // its rows below `md`, where an inner scroller inside the first screen of a
-    // page is a trap rather than a pane.
+    // The frame grows to its rows at every width. It used to be a fixed height
+    // on desktop, with the feed scrolling inside it the way the panes do in the
+    // product — but a scroller inside the first screen of a page is a trap the
+    // reader has to fight past to keep reading, and the bar it puts on the edge
+    // of the frame is the one part of the replica that is not the product.
     //
     // `isolate` keeps the drawer's `--z-drawer` inside the frame: it outranks
     // the landing's own sticky top bar, and without a stacking context of its
@@ -218,7 +197,7 @@ export function HeroReplica({
     <div
       onKeyDown={onKeyDown}
       className={cn(
-        "isolate min-w-0 overflow-hidden rounded-landing border border-border-default bg-canvas md:h-[min(84vh,880px)]",
+        "isolate min-w-0 overflow-hidden rounded-landing border border-border-default bg-canvas",
         SCALE
       )}
     >
@@ -242,10 +221,7 @@ export function HeroReplica({
           />
         </div>
 
-        <div
-          ref={feedRef}
-          className="flex min-w-0 flex-1 justify-center px-3 md:overflow-y-auto md:px-0"
-        >
+        <div className="flex min-w-0 flex-1 justify-center px-3 md:px-0">
           <div className="flex w-full max-w-220 flex-col pt-4 md:pt-6">
             <ReplicaCrumbs />
 
