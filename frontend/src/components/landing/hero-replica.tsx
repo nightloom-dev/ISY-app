@@ -184,6 +184,9 @@ export function HeroReplica({
 
   const open = selection !== null
 
+  /** Set by the first pointer down inside the drawer; see the wrapper below. */
+  const [scrollable, setScrollable] = useState(false)
+
   return (
     // The frame grows to its rows at every width. It used to be a fixed height
     // on desktop, with the feed scrolling inside it the way the panes do in the
@@ -260,8 +263,24 @@ export function HeroReplica({
 
         {/* Absolute below `lg`, a flex child at `lg` — `display: contents`
             generates no box, so the positioning above it simply stops applying
-            once the drawer has a column of its own to sit in. */}
-        <div className="absolute inset-y-0 right-0 z-[var(--z-drawer)] hidden md:block lg:static lg:contents">
+            once the drawer has a column of its own to sit in. `flex` is what
+            gives the drawer the wrapper's height while it is absolute; at `lg`
+            it stretches in the row instead.
+
+            The transcript is the one pane in the frame that can outgrow it, so
+            it is the one pane that scrolls — and only once the reader has put
+            the pointer down in it. A wheel over the hero belongs to the page
+            until then: a replica that eats the scroll on the way past is the
+            trap the frame dropped its own scroller to avoid. */}
+        <div
+          onPointerDown={() => setScrollable(true)}
+          className={cn(
+            "absolute inset-y-0 right-0 z-[var(--z-drawer)] hidden md:flex lg:static lg:contents",
+            // `overflow: scroll` is inline on the viewport (base-ui), so this
+            // is one of the few places `!` is the only way to sit on top of it.
+            !scrollable && "[&_[data-slot=scroll-area-viewport]]:overflow-hidden!"
+          )}
+        >
           <Drawer
             open={open}
             anchorId={selection?.kind === "insight" ? selection.anchorId : null}

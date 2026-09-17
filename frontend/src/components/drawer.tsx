@@ -104,14 +104,20 @@ export function Drawer({
       aria-hidden={!open}
       inert={!open || undefined}
       className={cn(
-        "z-[var(--z-drawer)] shrink-0 overflow-hidden bg-drawer",
+        "relative z-[var(--z-drawer)] shrink-0 overflow-hidden bg-drawer",
         "transition-[width] duration-base ease-isy",
         open
           ? "w-[var(--layout-drawer)] border-l border-border-default shadow-float"
           : "w-0"
       )}
     >
-      <div className="flex h-full w-[var(--layout-drawer)] flex-col">
+      {/* Absolute, so the transcript has no say in how tall the drawer is: the
+          height comes from the row it stretches in, and everything past it
+          scrolls. In flow it did the opposite wherever the row had no height of
+          its own — opening a tool call in the landing's hero replica
+          (`landing/hero-replica.tsx`) grew the drawer, the drawer grew the row,
+          and the frame jumped under the reader. */}
+      <div className="absolute inset-y-0 left-0 flex w-[var(--layout-drawer)] flex-col">
         <header className="sticky top-0 z-[var(--z-sticky)] flex h-10 shrink-0 items-center gap-1 border-b border-border-subtle bg-drawer px-3">
           <span className="eyebrow text-fg-muted">Transcript ·</span>
           {/* `min-w-0 truncate` rather than nothing: at 520px the id fits on
