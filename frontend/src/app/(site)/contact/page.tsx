@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 /** The CLI's public repository: the parser, the hooks and the adapters live there. */
 const ISSUES_URL = "https://github.com/nightloom-dev/ISY-cli/issues"
 
-const EMAIL = "hello@example.com"
+const EMAIL = "unwinned@nightloom-dev.com"
 
 /**
  * The CTA's shape and motion, outlined instead of filled: as tall and as easy to
