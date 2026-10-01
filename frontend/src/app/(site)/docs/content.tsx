@@ -209,8 +209,8 @@ const AGENT_ROWS = [
   },
   {
     term: "kimi",
-    what: "Kimi CLI. Its hooks pass --agent kimi, and a third hook on UserPromptSubmit shows the messages Kimi does not print at the start or end of a session.",
-    note: "~/.kimi/sessions/<workspace>/<session>/context.jsonl — or agents/main/wire.jsonl, and ~/.kimi-code on builds that use that name",
+    what: "Kimi CLI and Kimi Code, both under this one name. Their hooks pass --agent kimi, and Kimi Code gets a third, on UserPromptSubmit, that shows the messages Kimi does not print at the start or end of a session.",
+    note: "~/.kimi/sessions/<workspace>/<session>/wire.jsonl — Kimi Code: ~/.kimi-code/sessions/<workspace>/<session>/agents/main/wire.jsonl",
   },
   {
     term: "codex",
@@ -228,7 +228,7 @@ const HOOK_ROWS = [
   },
   {
     term: "SessionStart",
-    what: "Checks the setup and prints anything wrong or waiting — including a line from an upload that had nowhere to print — then sweeps, in the background, whatever changed on the machine since.",
+    what: "Checks the setup, brings any hook an older isy wrote up to date, and prints anything wrong or waiting — including a line from an upload that had nowhere to print — then sweeps, in the background, whatever changed on the machine since.",
     note: "npx @nightloom/isy check --hook --agent <id>",
   },
   {
@@ -251,6 +251,14 @@ const REDACTIONS = [
   {
     term: "Dotenv files",
     what: "A tool call touching a file whose name starts with .env loses its content, old_string, new_string and new_source — and so does the result that call returned.",
+  },
+  {
+    term: "Email addresses",
+    what: "Anything shaped like name@domain.tld, wherever it appears — a git log, a config file, a commit author.",
+  },
+  {
+    term: "Agent context",
+    what: "What Claude Code records for the model beside the conversation — your account's email and organisation, the system prompt with your CLAUDE.md and memory, connector instructions — goes up as its kind alone, with the content cut.",
   },
   {
     term: "Absolute paths",

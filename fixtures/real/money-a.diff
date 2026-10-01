@@ -1,0 +1,72 @@
+diff --git a/README.md b/README.md
+index 18f6e77..7232ec3 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,7 @@
+ 
+ Cent arithmetic for invoices and payouts.
+ 
+-- `roundCents(value)` rounds to whole cents. Ties go to the even cent (banker's rounding).
++- `roundCents(value)` rounds to whole cents. Ties round half away from zero (2.345 → 2.35, -2.345 → -2.35).
+ - `splitAmount(total, parts)` splits an amount into `parts` shares that add up to `total` exactly.
+   Shares differ by at most one cent, and **any leftover cent goes to the last share** — the payout
+   ledger books the remainder against the last recipient and relies on this order.
+diff --git a/src/money.js b/src/money.js
+index ec4c5a1..6d4b230 100644
+--- a/src/money.js
++++ b/src/money.js
+@@ -2,15 +2,12 @@
+ // so ties are detected with a tolerance instead of by exact comparison.
+ const EPSILON = 1e-9;
+ 
+-/** Round to whole cents; a value exactly halfway goes to the even cent. */
++/** Round to whole cents; a value exactly halfway goes away from zero. */
+ export function roundCents(value) {
+-  const scaled = value * 100;
++  const scaled = Math.abs(value) * 100;
+   const floor = Math.floor(scaled);
+-  const diff = scaled - floor;
+-  let cents;
+-  if (Math.abs(diff - 0.5) < EPSILON) cents = floor % 2 === 0 ? floor : floor + 1;
+-  else cents = Math.round(scaled);
+-  return cents / 100;
++  const cents = scaled - floor >= 0.5 - EPSILON ? floor + 1 : floor;
++  return (Math.sign(value) * cents) / 100;
+ }
+ 
+ /**
+diff --git a/test/money.test.js b/test/money.test.js
+index 9f7b9c9..c08a1fa 100644
+--- a/test/money.test.js
++++ b/test/money.test.js
+@@ -4,10 +4,11 @@ import { formatMoney, roundCents, splitAmount } from "../src/money.js";
+ 
+ const sum = (values) => Math.round(values.reduce((a, b) => a + b, 0) * 100) / 100;
+ 
+-test("roundCents rounds ties to the even cent", () => {
+-  assert.equal(roundCents(2.345), 2.34);
++test("roundCents rounds ties away from zero", () => {
++  assert.equal(roundCents(2.345), 2.35);
+   assert.equal(roundCents(2.355), 2.36);
+-  assert.equal(roundCents(-2.345), -2.34);
++  assert.equal(roundCents(-2.345), -2.35);
++  assert.equal(roundCents(-2.355), -2.36);
+ });
+ 
+ test("roundCents leaves whole cents alone", () => {
+@@ -23,7 +24,7 @@ test("splitAmount adds up to the total", () => {
+ 
+ test("splitAmount gives the leftover cent to the last share", () => {
+   assert.deepEqual(splitAmount(10, 3), [3.33, 3.33, 3.34]);
+-  assert.deepEqual(splitAmount(0.05, 2), [0.02, 0.03]);
++  assert.deepEqual(splitAmount(0.05, 2), [0.03, 0.02]);
+ });
+ 
+ test("splitAmount rejects a bad share count", () => {
+@@ -32,5 +33,5 @@ test("splitAmount rejects a bad share count", () => {
+ 
+ test("formatMoney", () => {
+   assert.equal(formatMoney(12.3), "12.30 USD");
+-  assert.equal(formatMoney(2.345, "EUR"), "2.34 EUR");
++  assert.equal(formatMoney(2.345, "EUR"), "2.35 EUR");
+ });

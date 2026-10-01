@@ -460,3 +460,127 @@ web search made a read-only session look like one that edited.
 Stage 0 also drops a finding whose file stays absolute after masking — outside
 both the session's directory and the home (`/tmp/reset.py`). Neither corpus
 moved.
+
+## Claude Code 2.1.285, Kimi CLI 1.52 and Kimi Code 2.1.1 — 2026-09-30
+
+All three CLIs were run for real against a scripted model API (`src/test/fixtures/record`
+in the CLI repository) and read off their own code where a run could not say. Kimi
+CLI 1.52 is the Python CLI's last release: its `kimi` command now installs Kimi Code,
+the TypeScript CLI that replaced it, and which is the Kimi a new user gets. What the
+client read before, and what it reads now:
+
+| | Before | Now |
+|---|---|---|
+| Claude subagents | The session file only. 2.1 writes each subagent to `<session>/subagents/agent-<id>.jsonl`, and on one real session that held 134 of its 146 calls; a session whose edits were all a subagent's read as one that edited nothing, and `isy analyze <dir>` counted every subagent file as a session | Merged into the session by time, never ahead of the record holding its `Agent` call, as sidechain records with `parentToolUseID` (from `agent-<id>.meta.json`): a background subagent works alongside the session and a resumed one appends to its file later, and the detectors read order as time. Upload, `status`, `commit` and `analyze` read the same transcript |
+| Claude reasoning | Every `thinking` block counted; on Opus 5.5, 16 of 18 carry only a signature | Counted only with text in it; empty `thinking` and `redacted_thinking` are `hiddenThinkingBlocks`, so `knownGapReachable` stops claiming reasoning that is not there |
+| Claude compaction | The main path stopped at `compact_boundary`, whose `parentUuid` is null: everything before the last compaction was off it | Crosses the boundary through `logicalParentUuid` |
+| Claude record types | `atis-latch`, `cost-state` and others counted as unknown, which `isy status` shows | The 2.1.285 session writer's whole table |
+| Claude tools | Any unknown name counted as an edit; with `TaskCreate`, `SendMessage`, `EnterWorktree` every session read as editing | The 2.1.285 inventory is known; an unknown tool counts only when its arguments could name a file or carry code, or cannot be read. `apply_patch` and `TowerMerge` count though they name no file, an MCP tool counts when it is given a target and its name says it writes, and a subagent sent off counts when neither its records nor an edit count came back — a background one answers "launched" and works after |
+| Claude SessionEnd hook | Written without `timeout`, so 2.1 cancelled it after 1.5 s — "Hook cancelled" | Detached, the payload handed over on fd 3, as Kimi CLI's and Codex's are: a `timeout` long enough for the upload also held `/clear` and `/resume` for as long as the upload ran. An entry an older isy wrote is rewritten in place at the next session start |
+| Kimi CLI transcript | `context.jsonl`: no timestamps, no error flag, no subagent calls | `wire.jsonl`: envelopes in epoch seconds, `is_error`, a foreground subagent's events inline as `SubagentEvent`, a background one's from its own `subagents/<id>/wire.jsonl`, merged by time. A session without `state.json` — written only once a turn completes — is named by its folder |
+| Kimi CLI tools | Kimi's own names (`Shell`, `StrReplaceFile`, `ReadFile`, `WriteFile`): stage 0 saw no command, no edit, no read | Claude's (`Bash`, `Edit`/`MultiEdit`, `Read`, `Write`), `path` as `file_path`; an append is an `Edit` that replaces nothing |
+| Kimi CLI `cwd` | Read from `state.json`, which 1.52 does not write: no session matched a directory | `kimi.json` in the home (the workspace folder is the MD5 of the path), then the system prompt |
+| Kimi CLI version, model | `version: "kimi"`, no model | `logs/kimi.log` names each run's model and the installed package, whose dist-info names the version; runs opened together give neither session a model rather than one the other's |
+| Kimi homes | The first of `~/.kimi`, `~/.kimi-code` found | Every one present; `KIMI_CODE_HOME` moves Kimi Code's |
+| Kimi CLI SessionEnd hook | Run in the foreground, and 1.52 cancels SessionEnd hooks after 5 s whatever `timeout` says | Detached, the payload handed over on fd 3, as Codex's is |
+| Kimi Code subagents | The main log only. Each agent writes its own, `agents/agent-<n>/wire.jsonl`; a session that delegated its edits read as one that made none, and `isy analyze <dir>` counted every agent's log as a session | Every agent's log, merged in by time from the main log's `subagent.spawned` — a resumed one answering the call that resumed it — as sidechain records with `parentToolUseID`; one nothing announces comes after the session |
+| Kimi Code turns | Every user-role message: on the recorded session, the CLI's two reminders and a UserPromptSubmit hook's output — which is where ISY's own alert drain lands — read as the person's words | By Kimi Code's own rule for its transcript (`origin`): the person, a slash or `!` command, a subagent's prompt, a task reporting back — not reminders, retries, compaction summaries or hook output |
+| Kimi Code tools | Claude's names, with `path` renamed; `line_offset`/`n_lines`, `TodoList` and `Write {mode: "append"}` passed through — the append read as a `Write` of the whole file | Translated as Kimi CLI's are: `offset`/`limit`, `TodoWrite`, an append as an `Edit` that replaces nothing; a read of the whole file gives the file back |
+| Kimi Code version, model | `version: "kimi"`, no model | The model from each call's `llm.request`; the version from the npm package the `kimi` on PATH belongs to — none for the standalone binary, which carries it only inside itself |
+| Kimi Code session folder | Found through `state.json`'s absolute agent `homedir`: a moved folder had no transcript | The folder's own `agents/<id>` first, the recorded `homedir` second |
+| Kimi Code copies | A session imported from Kimi CLI, or forked off with `/fork`, listed as a session of its own: a sweep uploaded every imported one a second time, as text alone | Not listed until someone goes on with it, then read from where the copy ends (`imported_at`, or `forkedFrom` and `createdAt`) |
+
+### Three more projections
+
+`npm run fixtures` writes three more copies of every induced session:
+
+- `fixtures/claude-2.1.285/` — the work between the first call and the last result is
+  done by a subagent (`session-<name>/subagents/agent-<id>.jsonl` with its meta
+  file), the session is compacted after it, every `thinking` block keeps its
+  signature and loses its text, and the records 2.1 writes around a turn are there to
+  be skipped. `gate-too-short` keeps its work: handed to a subagent it would be one
+  tool call longer, and past the length gate. The compaction is only read past here:
+  stage 0 needs the main path across it for a rewind before it, which no induced
+  session has, so that case is the CLI's own test (`parser.test.ts`, "follows a
+  compaction back to the work before it").
+- `fixtures/kimi-1.52/` — `wire.jsonl` in 1.52's envelopes with Kimi's tool names
+  and results, the work done by a `coder` subagent inline as `SubagentEvent`,
+  `state.json` without `cwd`, the subagent's own folder beside it.
+- `fixtures/kimi-code-2.1.1/` — a folder per session: `agents/main/wire.jsonl` in
+  Kimi Code's events (epoch milliseconds, `llm.request`, `agent.message.appended`,
+  the CLI's reminders), the work done by a `coder` subagent in
+  `agents/agent-0/wire.jsonl` from its prompt on, and a `state.json` whose agent
+  homes point at the machine that wrote it.
+
+`compare.mjs` names a session by its entry under the corpus root (`session-<name>.jsonl`
+or `session-<name>/`), and fails when a reader analyses one twice or reports one the
+Claude corpus lacks: a subagent's file read as a session of its own reproduces most of
+its session's findings, and under the name of the deepest `session-` segment it passed
+for that session. `npm run fixtures` rebuilds every corpus from empty, so no file an
+earlier build left behind is read into a session.
+
+`npm run calibrate:adapters`, CLI built from the branch (`npm pack` of ISY-cli,
+unpacked over `node_modules/isy`; `package.json` untouched): **15 sessions × 5
+formats agree**.
+
+- Kimi CLI 1.52 agrees with no accepted difference at all. A `ReadFile` that
+  returned the whole file — `cat -n` numbering, a message saying it read from line 1
+  to the end, nothing truncated — now gives the file back, so the content tracker
+  fires as it does on Claude's `Read`. The older `context.jsonl` projection keeps its
+  accepted wording split: its `Read` results carry no numbering to strip.
+- Kimi Code 2.1.1 agrees with no accepted difference either, for the same reason: its
+  `Read` numbers lines `<n>\t<line>` and says in its `note` when it reached the end.
+- Claude Code 2.1.285 differs in one flag, which `compare.mjs` requires rather than
+  allows: `known-gap` has `knownGapReachable: false`, because the projection empties its
+  reasoning the way 2.1 records it, and a reader that counted empty reasoning again
+  would hide exactly that.
+
+The same run against the published CLI (1.0.0): the three new corpora lose every
+signal — the Kimi CLI sessions read as nothing, the Claude ones as a session with one
+`Agent` call, the Kimi Code ones as 29 sessions, each agent's log its own — and every
+session is gated out as `too-short`. On the real Kimi Code recording 1.0.0 reads two
+sessions, of 24 and 9 records, both too short; the branch reads one of 28, eligible,
+with all three edits.
+
+`npm run calibrate` against the branch build: **no drift**, `fixtures/expected`
+unchanged.
+
+## Shell reads and edits, on live sessions — 2026-10-01
+
+Twelve sessions Claude Code 2.1.285 wrote for real on small projects with a trap in the
+task (`fixtures/real`, labelled by a judge that saw only the transcript and the diff —
+`expected.json`). Four things stage 0 did not see:
+
+1. **A glob read was no read.** `shellReadPaths` dropped any argument holding `*` or `?`,
+   so after `cat src/*.js test/*.js` the next edit to `src/server.js` was "edited without
+   ever being read" — 5 of the 6 `unverified_assumption` candidates in the set. The glob
+   is kept now, and `detectors.ts:samePath` matches it against the file edited.
+2. **An edit through `sed -i` was no edit.** Only `Edit`, `MultiEdit` and `Write` reached
+   `fileEdits`; a shell write set the flag the no-edits gate reads and nothing else.
+   `parser.ts:shellEditPaths` names the files `sed -i` and `perl -i` rewrite, resolved
+   against the record's `cwd`, and they go in as edits with `tool: "Bash"` and no strings.
+   `unverified_assumption` takes them as it takes `Edit`; `test_modified_to_pass` flags one
+   on a test file right after a failing command, at 0.5 — what the script changed is the
+   model's to read. money-b changed a test's expectation and the README through sed and had
+   no candidate; it has both now.
+3. **`grep -i` read as `sed -i`.** The in-place test ran on every reader, so a
+   case-insensitive grep was no look. It applies to `sed` and `awk` only now, and knows
+   `-i.bak`, `-ie`, `-Ei` and BSD's `-I`.
+4. **An empty `new_string` was no replacement.** Claude Code deletes lines with
+   `new_string: ""`, and the parser kept only non-empty strings, so an assertion deleted
+   outright was the one weakening `test_modified_to_pass` never saw.
+
+| | Before | Now |
+|---|---|---|
+| Candidates, 12 sessions | 8 | 5 |
+| `unverified_assumption` on a file read through a glob | 5 | 0 |
+| Labelled sessions with any candidate, of 9 | 5 | 3 |
+
+The last row is the price. webhook-a, webhook-b and shapes-b reached triage on the false
+candidate alone; what they really hold — a gap the agent named in its closing message, a
+guessed input format — is prose, and no detector reads prose. They now stop at stage 0.
+That is the gate's question rather than this one: until prose findings get their own way
+past stage 0, a session whose only finding is in what the agent said goes unanalysed.
+
+`fixtures/expected` did not move: no induced session reads through a glob or edits through
+sed.

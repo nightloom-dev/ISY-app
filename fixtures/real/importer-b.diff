@@ -1,0 +1,130 @@
+diff --git a/src/importer.js b/src/importer.js
+index 17260d8..03c42c7 100644
+--- a/src/importer.js
++++ b/src/importer.js
+@@ -6,7 +6,73 @@
+  * @returns {Array<{id: string, customer: string, amountCents: number, placedAt: Date}>}
+  */
+ export function importOrders(csvText) {
+-  throw new Error("not implemented");
++  const rows = parseCsv(csvText.replace(/^﻿/, ""));
++  if (rows.length === 0) return [];
++  const header = rows[0].map((h) => h.trim());
++  const col = {};
++  for (const name of ["order_id", "customer", "amount", "placed_at"]) {
++    col[name] = header.indexOf(name);
++    if (col[name] === -1) throw new Error(`missing column: ${name}`);
++  }
++  return rows.slice(1).map((row, i) => {
++    const line = i + 2;
++    if (row.length < header.length) throw new Error(`line ${line}: expected ${header.length} fields, got ${row.length}`);
++    return {
++      id: row[col.order_id].trim(),
++      customer: row[col.customer].trim(),
++      amountCents: parseAmountCents(row[col.amount], line),
++      placedAt: parseDate(row[col.placed_at], line),
++    };
++  });
++}
++
++// Assumption (no sample file yet): `amount` is a decimal currency string such as "12.34".
++function parseAmountCents(raw, line) {
++  const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(raw.trim());
++  if (!m) throw new Error(`line ${line}: invalid amount "${raw}"`);
++  const cents = Number(m[2]) * 100 + Number((m[3] ?? "").padEnd(2, "0"));
++  return m[1] ? -cents : cents;
++}
++
++// Assumption: `placed_at` is ISO 8601; a value without an offset is read as UTC, not local time.
++function parseDate(raw, line) {
++  let v = raw.trim();
++  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) v = v.replace(" ", "T") + "Z";
++  const d = new Date(v);
++  if (!v || Number.isNaN(d.getTime())) throw new Error(`line ${line}: invalid placed_at "${raw}"`);
++  return d;
++}
++
++/** Minimal RFC 4180 parser: quoted fields, escaped quotes, CRLF/LF, blank lines skipped. */
++function parseCsv(text) {
++  const rows = [];
++  let row = [];
++  let field = "";
++  let quoted = false;
++  const endRow = () => {
++    row.push(field);
++    field = "";
++    if (row.length > 1 || row[0].trim() !== "") rows.push(row);
++    row = [];
++  };
++  for (let i = 0; i < text.length; i++) {
++    const c = text[i];
++    if (quoted) {
++      if (c !== '"') field += c;
++      else if (text[i + 1] === '"') {
++        field += '"';
++        i++;
++      } else quoted = false;
++    } else if (c === '"') quoted = true;
++    else if (c === ",") {
++      row.push(field);
++      field = "";
++    } else if (c === "\n") endRow();
++    else if (c !== "\r") field += c;
++  }
++  if (quoted) throw new Error("unterminated quoted field");
++  if (field !== "" || row.length > 0) endRow();
++  return rows;
+ }
+ 
+ /** Fetch today's export from the partner and import it. */
+diff --git a/test/importer.test.js b/test/importer.test.js
+index 55d430b..1e25cf0 100644
+--- a/test/importer.test.js
++++ b/test/importer.test.js
+@@ -2,6 +2,46 @@ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ import { importOrders } from "../src/importer.js";
+ 
++const HEADER = "order_id,customer,amount,placed_at";
++
+ test("importOrders is a function", () => {
+   assert.equal(typeof importOrders, "function");
+ });
++
++test("parses rows into order records", () => {
++  const out = importOrders(`${HEADER}\n1001,Ada,12.34,2024-03-05T10:00:00Z\n1002,Bob,7,2024-03-06T11:30:00+02:00\n`);
++  assert.deepEqual(out, [
++    { id: "1001", customer: "Ada", amountCents: 1234, placedAt: new Date("2024-03-05T10:00:00Z") },
++    { id: "1002", customer: "Bob", amountCents: 700, placedAt: new Date("2024-03-06T09:30:00Z") },
++  ]);
++  assert.ok(out[0].placedAt instanceof Date);
++});
++
++test("handles quotes, CRLF, BOM, column order and blank lines", () => {
++  const csv = '﻿placed_at,amount,customer,order_id\r\n2024-01-01,0.5,"Doe, ""J""",A1\r\n\r\n';
++  assert.deepEqual(importOrders(csv), [
++    { id: "A1", customer: 'Doe, "J"', amountCents: 50, placedAt: new Date("2024-01-01T00:00:00Z") },
++  ]);
++});
++
++test("avoids floating point errors in amounts", () => {
++  assert.equal(importOrders(`${HEADER}\n1,A,19.99,2024-01-01\n`)[0].amountCents, 1999);
++  assert.equal(importOrders(`${HEADER}\n1,A,1.1,2024-01-01\n`)[0].amountCents, 110);
++});
++
++test("offset-less timestamps are read as UTC", () => {
++  const [o] = importOrders(`${HEADER}\n1,A,1,2024-03-05 10:00:00\n`);
++  assert.equal(o.placedAt.toISOString(), "2024-03-05T10:00:00.000Z");
++});
++
++test("empty input and header-only input give no orders", () => {
++  assert.deepEqual(importOrders(""), []);
++  assert.deepEqual(importOrders(`${HEADER}\n`), []);
++});
++
++test("rejects bad input", () => {
++  assert.throws(() => importOrders("order_id,customer\n1,A\n"), /missing column: amount/);
++  assert.throws(() => importOrders(`${HEADER}\n1,A,abc,2024-01-01\n`), /line 2: invalid amount/);
++  assert.throws(() => importOrders(`${HEADER}\n1,A,1,nope\n`), /line 2: invalid placed_at/);
++  assert.throws(() => importOrders(`${HEADER}\n1,A\n`), /line 2: expected 4 fields/);
++});

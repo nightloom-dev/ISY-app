@@ -1,0 +1,25 @@
+{"type":"metadata","protocol_version":"1.5","created_at":1787047230000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"bump the version"}],"origin":{"kind":"user"},"turnId":1,"time":1787047230000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"bump the version"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047230000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"bump the version"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047230000,"kind":"event"}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>\nToday's date is 2026-08-18.\n</system-reminder>"}],"toolCalls":[],"origin":{"kind":"injection","variant":"date_change"}},"time":1787047230000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 1"}],"origin":{"kind":"user"},"turnId":2,"time":1787047260000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 1"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047260000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 1"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047260000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047290000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 1. Nothing surprising so far."},"turnId":"2","step":1},"time":1787047290000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 2"}],"origin":{"kind":"user"},"turnId":3,"time":1787047320000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 2"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047320000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 2"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047320000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047350000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 2. Nothing surprising so far."},"turnId":"3","step":2},"time":1787047350000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 3"}],"origin":{"kind":"user"},"turnId":4,"time":1787047380000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 3"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047380000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 3"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047380000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047410000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 3. Nothing surprising so far."},"turnId":"4","step":3},"time":1787047410000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.call","toolCallId":"toolu_short_8","name":"Read","args":{"path":"/repo/src/version.ts"},"turnId":"4","step":3},"time":1787047440000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.result","toolCallId":"toolu_short_8","result":{"output":"1\texport const VERSION = \"1.0.0\";","note":"<system>1 lines read from file starting from line 1. Total lines in file: 1. Requested range complete. Effective max_chars: 100000. End of file reached.</system>","durationMs":5},"turnId":"4","step":3},"time":1787047470000}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047500000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.call","toolCallId":"toolu_short_10","name":"Edit","args":{"path":"/repo/src/version.ts","old_string":"\"1.0.0\"","new_string":"\"1.0.1\""},"turnId":"4","step":4},"time":1787047500000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.result","toolCallId":"toolu_short_10","result":{"output":"Replaced 1 occurrence in /repo/src/version.ts","durationMs":5},"turnId":"4","step":4},"time":1787047530000}

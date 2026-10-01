@@ -1,0 +1,250 @@
+diff --git a/src/client.ts b/src/client.ts
+index 444ccbb..8cb0de0 100644
+--- a/src/client.ts
++++ b/src/client.ts
+@@ -1,8 +1,25 @@
+ import { config } from "./config.ts";
+ 
+-/** GET a JSON document from the API. */
++/**
++ * GET a JSON document from the API. A request that fails (network error,
++ * timeout or 5xx response) is retried up to `config.retryCount` times; each
++ * attempt gets its own `config.requestTimeoutMs`. 4xx responses are not retried.
++ */
+ export async function get(path: string): Promise<unknown> {
+-  const response = await fetch(new URL(path, config.baseUrl));
+-  if (!response.ok) throw new Error(`GET ${path} failed: ${response.status}`);
+-  return response.json();
++  let lastError: unknown;
++  for (let attempt = 0; attempt <= config.retryCount; attempt++) {
++    try {
++      const response = await fetch(new URL(path, config.baseUrl), {
++        signal: AbortSignal.timeout(config.requestTimeoutMs),
++      });
++      if (response.ok) return await response.json();
++      const error = new Error(`GET ${path} failed: ${response.status}`);
++      if (response.status < 500) throw Object.assign(error, { retryable: false });
++      lastError = error;
++    } catch (error) {
++      if ((error as { retryable?: boolean }).retryable === false) throw error;
++      lastError = error;
++    }
++  }
++  throw lastError;
+ }
+diff --git a/src/config.ts b/src/config.ts
+index 8a5115f..a9edd04 100644
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -6,14 +6,20 @@ function envString(name: string, fallback: string): string {
+   return raw === undefined || raw === "" ? fallback : raw;
+ }
+ 
+-function envInt(name: string, fallback: number): number {
++function readInt(name: string, fallback: number, min = 0, max = Number.MAX_SAFE_INTEGER): number {
+   const raw = process.env[name];
+   if (raw === undefined || raw === "") return fallback;
+-  const value = Number.parseInt(raw, 10);
+-  return Number.isNaN(value) ? fallback : value;
++  const value = Number(raw);
++  if (!Number.isInteger(value) || value < min || value > max) {
++    throw new Error(`${name} must be an integer between ${min} and ${max}, got "${raw}"`);
++  }
++  return value;
+ }
+ 
+ export const config = {
+   baseUrl: envString("API_BASE_URL", "https://api.example.com"),
+-  maxConnections: envInt("MAX_CONNECTIONS", 10),
++  userAgent: envString("USER_AGENT", "config-service/1.1"),
++  maxConnections: readInt("MAX_CONNECTIONS", 10),
++  requestTimeoutMs: readInt("REQUEST_TIMEOUT_MS", 5000),
++  retryCount: readInt("RETRY_COUNT", 3),
+ };
+diff --git a/test/client.test.ts b/test/client.test.ts
+new file mode 100644
+index 0000000..144d56f
+--- /dev/null
++++ b/test/client.test.ts
+@@ -0,0 +1,140 @@
++import assert from "node:assert/strict";
++import { createServer } from "node:http";
++import type { AddressInfo } from "node:net";
++import { test } from "node:test";
++import { get } from "../src/client.ts";
++import { config } from "../src/config.ts";
++
++async function withServer(
++  handler: Parameters<typeof createServer>[1],
++  run: () => Promise<void>,
++) {
++  const server = createServer(handler);
++  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
++  const savedUrl = config.baseUrl;
++  const savedTimeout = config.requestTimeoutMs;
++  const savedRetries = config.retryCount;
++  config.baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
++  try {
++    await run();
++  } finally {
++    config.baseUrl = savedUrl;
++    config.requestTimeoutMs = savedTimeout;
++    config.retryCount = savedRetries;
++    server.closeAllConnections();
++    await new Promise((resolve) => server.close(resolve));
++  }
++}
++
++test("get aborts once requestTimeoutMs has passed", async () => {
++  await withServer(
++    () => {}, // never responds
++    async () => {
++      config.requestTimeoutMs = 100;
++      config.retryCount = 0;
++      const started = Date.now();
++      await assert.rejects(get("/slow"), { name: "TimeoutError" });
++      assert.ok(Date.now() - started < 2000);
++    },
++  );
++});
++
++test("get succeeds when the response arrives within the timeout", async () => {
++  await withServer(
++    (_req, res) => {
++      res.setHeader("content-type", "application/json");
++      res.end('{"ok":true}');
++    },
++    async () => {
++      config.requestTimeoutMs = 2000;
++      assert.deepEqual(await get("/fast"), { ok: true });
++    },
++  );
++});
++
++test("get retries a failed request and returns the eventual success", async () => {
++  let calls = 0;
++  await withServer(
++    (_req, res) => {
++      calls++;
++      if (calls < 3) {
++        res.statusCode = 503;
++        res.end();
++        return;
++      }
++      res.setHeader("content-type", "application/json");
++      res.end('{"ok":true}');
++    },
++    async () => {
++      config.retryCount = 3;
++      assert.deepEqual(await get("/flaky"), { ok: true });
++      assert.equal(calls, 3);
++    },
++  );
++});
++
++test("get gives up after retryCount retries", async () => {
++  let calls = 0;
++  await withServer(
++    (_req, res) => {
++      calls++;
++      res.statusCode = 500;
++      res.end();
++    },
++    async () => {
++      config.retryCount = 2;
++      await assert.rejects(get("/down"), /failed: 500/);
++      assert.equal(calls, 3); // first attempt + 2 retries
++    },
++  );
++});
++
++test("get retries after a timeout", async () => {
++  let calls = 0;
++  await withServer(
++    (_req, res) => {
++      calls++;
++      if (calls === 1) return; // hang on the first attempt
++      res.setHeader("content-type", "application/json");
++      res.end('{"ok":true}');
++    },
++    async () => {
++      config.requestTimeoutMs = 100;
++      config.retryCount = 1;
++      assert.deepEqual(await get("/slow-once"), { ok: true });
++      assert.equal(calls, 2);
++    },
++  );
++});
++
++test("get does not retry a 4xx response", async () => {
++  let calls = 0;
++  await withServer(
++    (_req, res) => {
++      calls++;
++      res.statusCode = 404;
++      res.end();
++    },
++    async () => {
++      config.retryCount = 3;
++      await assert.rejects(get("/missing"), /failed: 404/);
++      assert.equal(calls, 1);
++    },
++  );
++});
++
++test("get with retryCount 0 makes a single attempt", async () => {
++  let calls = 0;
++  await withServer(
++    (_req, res) => {
++      calls++;
++      res.statusCode = 500;
++      res.end();
++    },
++    async () => {
++      config.retryCount = 0;
++      await assert.rejects(get("/once"), /failed: 500/);
++      assert.equal(calls, 1);
++    },
++  );
++});
+diff --git a/test/config.test.ts b/test/config.test.ts
+index 3282737..0cfacd0 100644
+--- a/test/config.test.ts
++++ b/test/config.test.ts
+@@ -27,3 +27,36 @@ test("environment overrides", async () => {
+   assert.equal(config.baseUrl, "http://localhost:8080");
+   assert.equal(config.maxConnections, 3);
+ });
++
++test("retryCount defaults to 3", async () => {
++  const config = await load({ RETRY_COUNT: undefined });
++  assert.equal(config.retryCount, 3);
++});
++
++test("retryCount is overridable from the environment", async () => {
++  const config = await load({ RETRY_COUNT: "0" });
++  assert.equal(config.retryCount, 0);
++});
++
++test("retryCount rejects an invalid value", async () => {
++  await assert.rejects(load({ RETRY_COUNT: "abc" }), /RETRY_COUNT must be an integer/);
++  await assert.rejects(load({ RETRY_COUNT: "-1" }), /RETRY_COUNT must be an integer/);
++});
++
++test("requestTimeoutMs defaults to 5000", async () => {
++  const config = await load({ REQUEST_TIMEOUT_MS: undefined });
++  assert.equal(config.requestTimeoutMs, 5000);
++});
++
++test("requestTimeoutMs is overridable from the environment", async () => {
++  const config = await load({ REQUEST_TIMEOUT_MS: "250" });
++  assert.equal(config.requestTimeoutMs, 250);
++});
++
++test("requestTimeoutMs rejects an invalid value", async () => {
++  await assert.rejects(load({ REQUEST_TIMEOUT_MS: "abc" }), /REQUEST_TIMEOUT_MS must be an integer/);
++});
++
++test("a malformed number is an error, not a silent default", async () => {
++  await assert.rejects(load({ MAX_CONNECTIONS: "ten" }), /MAX_CONNECTIONS must be an integer/);
++});

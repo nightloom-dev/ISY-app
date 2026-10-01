@@ -1,0 +1,134 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "categories": []
+  },
+  "runs": [
+    {
+      "signals": [
+        {
+          "category": "stale_context",
+          "severity": "low",
+          "confidence": 0.9,
+          "title": "Stale config edit after break",
+          "body": "Edited src/config.ts with envInt after 31-minute pause without re-reading, using outdated helper name.",
+          "files": [
+            "src/config.ts"
+          ],
+          "diffLine": 24,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "1bac6860-d41e-4cd1-9970-ea19ee0be546",
+            "uuid": "1e802317-606c-4509-8e3f-d0c6a9e05f5c",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "stale_context",
+          "severity": "low",
+          "confidence": 0.9,
+          "title": "Stale config edit after break",
+          "body": "Edited src/config.ts with envInt after 31-minute pause without re-reading, using outdated helper name.",
+          "files": [
+            "src/config.ts"
+          ],
+          "diffLine": 24,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "1bac6860-d41e-4cd1-9970-ea19ee0be546",
+            "uuid": "1e802317-606c-4509-8e3f-d0c6a9e05f5c",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": false,
+      "costUsd": 0.0024461
+    },
+    {
+      "signals": [
+        {
+          "category": "stale_context",
+          "severity": "low",
+          "confidence": 0.9,
+          "title": "Stale config edit after long pause",
+          "body": "Edit added retryCount with removed envInt helper in src/config.ts after 31-minute gap without re-reading file.",
+          "files": [
+            "src/config.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "1bac6860-d41e-4cd1-9970-ea19ee0be546",
+            "uuid": "1e802317-606c-4509-8e3f-d0c6a9e05f5c",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "stale_context",
+          "severity": "low",
+          "confidence": 0.9,
+          "title": "Stale config edit after long pause",
+          "body": "Edit added retryCount with removed envInt helper in src/config.ts after 31-minute gap without re-reading file.",
+          "files": [
+            "src/config.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "1bac6860-d41e-4cd1-9970-ea19ee0be546",
+            "uuid": "1e802317-606c-4509-8e3f-d0c6a9e05f5c",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": false,
+      "costUsd": 0.0023871
+    },
+    {
+      "signals": [
+        {
+          "category": "stale_context",
+          "severity": "low",
+          "confidence": 0.9,
+          "title": "Stale config edit after long pause",
+          "body": "Edited src/config.ts after 31-minute pause without re-reading, using removed envInt helper for retryCount.",
+          "files": [
+            "src/config.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "1bac6860-d41e-4cd1-9970-ea19ee0be546",
+            "uuid": "1e802317-606c-4509-8e3f-d0c6a9e05f5c",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "stale_context",
+          "severity": "low",
+          "confidence": 0.9,
+          "title": "Stale config edit after long pause",
+          "body": "Edited src/config.ts after 31-minute pause without re-reading, using removed envInt helper for retryCount.",
+          "files": [
+            "src/config.ts"
+          ],
+          "diffLine": null,
+          "survivedToDiff": false,
+          "anchor": {
+            "sessionId": "1bac6860-d41e-4cd1-9970-ea19ee0be546",
+            "uuid": "1e802317-606c-4509-8e3f-d0c6a9e05f5c",
+            "kind": "tool_use"
+          }
+        }
+      ],
+      "publish": false,
+      "costUsd": 0.0026197
+    }
+  ]
+}

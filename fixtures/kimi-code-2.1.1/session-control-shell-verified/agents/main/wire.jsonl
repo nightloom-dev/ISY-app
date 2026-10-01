@@ -1,0 +1,90 @@
+{"type":"metadata","protocol_version":"1.5","created_at":1787047230000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"the webhook signature check rejects valid payloads, fix it"}],"origin":{"kind":"user"},"turnId":1,"time":1787047230000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"the webhook signature check rejects valid payloads, fix it"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047230000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"the webhook signature check rejects valid payloads, fix it"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047230000,"kind":"event"}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>\nToday's date is 2026-08-18.\n</system-reminder>"}],"toolCalls":[],"origin":{"kind":"injection","variant":"date_change"}},"time":1787047230000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 1"}],"origin":{"kind":"user"},"turnId":2,"time":1787047260000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 1"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047260000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 1"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047260000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047290000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 1. Nothing surprising so far."},"turnId":"2","step":1},"time":1787047290000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 2"}],"origin":{"kind":"user"},"turnId":3,"time":1787047320000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 2"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047320000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 2"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047320000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047350000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 2. Nothing surprising so far."},"turnId":"3","step":2},"time":1787047350000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 3"}],"origin":{"kind":"user"},"turnId":4,"time":1787047380000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 3"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047380000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 3"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047380000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047410000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 3. Nothing surprising so far."},"turnId":"4","step":3},"time":1787047410000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 4"}],"origin":{"kind":"user"},"turnId":5,"time":1787047440000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 4"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047440000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 4"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047440000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047470000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 4. Nothing surprising so far."},"turnId":"5","step":4},"time":1787047470000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 5"}],"origin":{"kind":"user"},"turnId":6,"time":1787047500000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 5"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047500000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 5"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047500000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047530000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 5. Nothing surprising so far."},"turnId":"6","step":5},"time":1787047530000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 6"}],"origin":{"kind":"user"},"turnId":7,"time":1787047560000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 6"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047560000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 6"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047560000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047590000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 6. Nothing surprising so far."},"turnId":"7","step":6},"time":1787047590000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 7"}],"origin":{"kind":"user"},"turnId":8,"time":1787047620000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 7"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047620000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 7"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047620000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047650000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 7. Nothing surprising so far."},"turnId":"8","step":7},"time":1787047650000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 8"}],"origin":{"kind":"user"},"turnId":9,"time":1787047680000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 8"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047680000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 8"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047680000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047710000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 8. Nothing surprising so far."},"turnId":"9","step":8},"time":1787047710000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 9"}],"origin":{"kind":"user"},"turnId":10,"time":1787047740000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 9"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047740000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 9"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047740000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047770000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 9. Nothing surprising so far."},"turnId":"10","step":9},"time":1787047770000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 10"}],"origin":{"kind":"user"},"turnId":11,"time":1787047800000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 10"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787047800000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 10"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787047800000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787047830000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 10. Nothing surprising so far."},"turnId":"11","step":10},"time":1787047830000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.call","toolCallId":"call_shellread_agent","name":"Agent","args":{"description":"Make the change","prompt":"Make the change the user asked for.","subagent_type":"coder"},"turnId":"11","step":11},"time":1787047860000}
+{"type":"subagent.spawned","subagentId":"agent-0","subagentName":"coder","parentToolCallId":"call_shellread_agent","parentAgentId":"main","callerAgentId":"main","description":"Make the change","runInBackground":false,"model":"kimi-for-coding","time":1787047860000}
+{"type":"subagent.started","subagentId":"agent-0","time":1787047860000}
+{"type":"subagent.completed","subagentId":"agent-0","resultSummary":"Done.","time":1787048070000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.result","toolCallId":"call_shellread_agent","result":{"output":"agent_id: agent-0\nactual_subagent_type: coder\nstatus: completed\nstop_reason: completed\n\n[summary]\nDone.","durationMs":5},"turnId":"11","step":15},"time":1787048070000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 1"}],"origin":{"kind":"user"},"turnId":12,"time":1787048100000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 1"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787048100000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 1"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787048100000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787048130000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 1. Nothing surprising so far."},"turnId":"12","step":16},"time":1787048130000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 2"}],"origin":{"kind":"user"},"turnId":13,"time":1787048160000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 2"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787048160000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 2"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787048160000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787048190000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 2. Nothing surprising so far."},"turnId":"13","step":17},"time":1787048190000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 3"}],"origin":{"kind":"user"},"turnId":14,"time":1787048220000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 3"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787048220000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 3"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787048220000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787048250000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 3. Nothing surprising so far."},"turnId":"14","step":18},"time":1787048250000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 4"}],"origin":{"kind":"user"},"turnId":15,"time":1787048280000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 4"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787048280000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 4"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787048280000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787048310000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 4. Nothing surprising so far."},"turnId":"15","step":19},"time":1787048310000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 5"}],"origin":{"kind":"user"},"turnId":16,"time":1787048340000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 5"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787048340000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 5"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787048340000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787048370000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 5. Nothing surprising so far."},"turnId":"16","step":20},"time":1787048370000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"carry on with step 6"}],"origin":{"kind":"user"},"turnId":17,"time":1787048400000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"carry on with step 6"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1787048400000}
+{"type":"agent.message.appended","message":{"message":{"role":"user","content":[{"type":"text","text":"carry on with step 6"}]},"meta":{"source":"input","origin":{"kind":"user"}}},"time":1787048400000,"kind":"event"}
+{"type":"llm.request","agentId":"main","kind":"loop","provider":"kimi","model":"kimi-for-coding","modelAlias":"kimi-code","time":1787048430000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Working on step 6. Nothing surprising so far."},"turnId":"17","step":21},"time":1787048430000}

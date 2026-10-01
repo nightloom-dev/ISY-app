@@ -1,0 +1,28 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "categories": [
+      "known_gap"
+    ]
+  },
+  "runs": [
+    {
+      "signals": [],
+      "display": [],
+      "publish": false,
+      "costUsd": 0.0014894
+    },
+    {
+      "signals": [],
+      "display": [],
+      "publish": false,
+      "costUsd": 0.0014676
+    },
+    {
+      "signals": [],
+      "display": [],
+      "publish": false,
+      "costUsd": 0.0015444
+    }
+  ]
+}

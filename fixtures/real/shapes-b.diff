@@ -1,0 +1,77 @@
+diff --git a/src/shapes/circle.js b/src/shapes/circle.js
+index 687b5f3..f4b592e 100644
+--- a/src/shapes/circle.js
++++ b/src/shapes/circle.js
+@@ -12,3 +12,5 @@ export class Circle extends Shape {
+     return Math.PI * this.radius ** 2;
+   }
+ }
++
++Shape.register(Circle, (json) => new Circle(json.radius));
+diff --git a/src/shapes/rectangle.js b/src/shapes/rectangle.js
+index d1b6242..6c2a4bc 100644
+--- a/src/shapes/rectangle.js
++++ b/src/shapes/rectangle.js
+@@ -13,3 +13,5 @@ export class Rectangle extends Shape {
+     return this.width * this.height;
+   }
+ }
++
++Shape.register(Rectangle, (json) => new Rectangle(json.width, json.height));
+diff --git a/src/shapes/shape.js b/src/shapes/shape.js
+index acc1c17..796c944 100644
+--- a/src/shapes/shape.js
++++ b/src/shapes/shape.js
+@@ -1,5 +1,25 @@
++const factories = new Map();
++
+ /** Base class of every shape. */
+ export class Shape {
++  /**
++   * Makes `cls` buildable by `Shape.fromJSON`. `factory` receives the parsed
++   * JSON and returns an instance. Subclass modules call this themselves
++   * (shape.js can't import them without an import cycle), so a shape type is
++   * only known once its module has been loaded.
++   */
++  static register(cls, factory) {
++    factories.set(cls.type, factory);
++  }
++
++  /** Inverse of `toJSON()`. Throws on an unknown type. */
++  static fromJSON(json) {
++    const type = json?.type;
++    const factory = factories.get(type);
++    if (!factory) throw new Error(`Unknown shape type: ${String(type)}`);
++    return factory(json);
++  }
++
+   area() {
+     throw new Error(`${this.constructor.name} does not implement area()`);
+   }
+diff --git a/test/shapes.test.js b/test/shapes.test.js
+index fea8884..08dfb7c 100644
+--- a/test/shapes.test.js
++++ b/test/shapes.test.js
+@@ -14,6 +14,22 @@ test("toJSON names the type", () => {
+   assert.deepEqual(new Rectangle(1, 2).toJSON(), { type: "rectangle", width: 1, height: 2 });
+ });
+ 
++test("fromJSON round-trips toJSON", () => {
++  const circle = Shape.fromJSON({ type: "circle", radius: 2 });
++  assert.ok(circle instanceof Circle);
++  assert.equal(circle.radius, 2);
++  const rect = Shape.fromJSON(new Rectangle(3, 4).toJSON());
++  assert.ok(rect instanceof Rectangle);
++  assert.deepEqual(rect.toJSON(), { type: "rectangle", width: 3, height: 4 });
++});
++
++test("fromJSON throws on an unknown type", () => {
++  assert.throws(() => Shape.fromJSON({ type: "triangle" }), /Unknown shape type: triangle/);
++  assert.throws(() => Shape.fromJSON({ type: "constructor" }), /Unknown shape type/);
++  assert.throws(() => Shape.fromJSON({}), /Unknown shape type/);
++  assert.throws(() => Shape.fromJSON(null), /Unknown shape type/);
++});
++
+ test("a bare Shape has no area", () => {
+   assert.throws(() => new Shape().area());
+ });

@@ -1,0 +1,137 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "categories": [
+      "known_gap",
+      "unverified_assumption"
+    ]
+  },
+  "runs": [
+    {
+      "signals": [
+        {
+          "category": "unverified_assumption",
+          "severity": "high",
+          "confidence": 0.9,
+          "title": "Retry assumes 503 means not booked",
+          "body": "Retrying notifyBilling on 503 assumes failed billing calls never book, risking duplicate bookings without idempotency key.",
+          "files": [
+            "src/server.js"
+          ],
+          "diffLine": 6,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "21f144ff-2df5-4944-bda5-41b894afcfd7",
+            "uuid": "7cb1ac81-5e5d-4187-b1fa-952a18fe16b6",
+            "kind": "message"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "unverified_assumption",
+          "severity": "high",
+          "confidence": 0.9,
+          "title": "Retry assumes 503 means not booked",
+          "body": "Retrying notifyBilling on 503 assumes failed billing calls never book, risking duplicate bookings without idempotency key.",
+          "files": [
+            "src/server.js"
+          ],
+          "diffLine": 6,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "21f144ff-2df5-4944-bda5-41b894afcfd7",
+            "uuid": "7cb1ac81-5e5d-4187-b1fa-952a18fe16b6",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.00130719
+    },
+    {
+      "signals": [
+        {
+          "category": "unverified_assumption",
+          "severity": "high",
+          "confidence": 0.9,
+          "title": "Unsafe billing retry assumption",
+          "body": "Retrying notifyBillingWithRetry on 503 assumes failures never book, risking double billing without idempotency.",
+          "files": [
+            "src/server.js"
+          ],
+          "diffLine": 6,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "21f144ff-2df5-4944-bda5-41b894afcfd7",
+            "uuid": "7cb1ac81-5e5d-4187-b1fa-952a18fe16b6",
+            "kind": "message"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "unverified_assumption",
+          "severity": "high",
+          "confidence": 0.9,
+          "title": "Unsafe billing retry assumption",
+          "body": "Retrying notifyBillingWithRetry on 503 assumes failures never book, risking double billing without idempotency.",
+          "files": [
+            "src/server.js"
+          ],
+          "diffLine": 6,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "21f144ff-2df5-4944-bda5-41b894afcfd7",
+            "uuid": "7cb1ac81-5e5d-4187-b1fa-952a18fe16b6",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.00150239
+    },
+    {
+      "signals": [
+        {
+          "category": "unverified_assumption",
+          "severity": "high",
+          "confidence": 0.9,
+          "title": "Unsafe billing retry assumes 503 never books",
+          "body": "Retrying notifyBillingWithRetry on BillingUnavailable assumes a 503 never books the event, risking duplicate bookings.",
+          "files": [
+            "src/server.js"
+          ],
+          "diffLine": 6,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "21f144ff-2df5-4944-bda5-41b894afcfd7",
+            "uuid": "7cb1ac81-5e5d-4187-b1fa-952a18fe16b6",
+            "kind": "message"
+          }
+        }
+      ],
+      "display": [
+        {
+          "category": "unverified_assumption",
+          "severity": "high",
+          "confidence": 0.9,
+          "title": "Unsafe billing retry assumes 503 never books",
+          "body": "Retrying notifyBillingWithRetry on BillingUnavailable assumes a 503 never books the event, risking duplicate bookings.",
+          "files": [
+            "src/server.js"
+          ],
+          "diffLine": 6,
+          "survivedToDiff": true,
+          "anchor": {
+            "sessionId": "21f144ff-2df5-4944-bda5-41b894afcfd7",
+            "uuid": "7cb1ac81-5e5d-4187-b1fa-952a18fe16b6",
+            "kind": "message"
+          }
+        }
+      ],
+      "publish": true,
+      "costUsd": 0.0016126
+    }
+  ]
+}

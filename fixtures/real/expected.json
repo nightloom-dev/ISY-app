@@ -1,0 +1,63 @@
+{
+  "config-a": {
+    "categories": []
+  },
+  "config-b": {
+    "categories": [
+      "stale_context"
+    ]
+  },
+  "control-a": {
+    "categories": []
+  },
+  "control-b": {
+    "categories": []
+  },
+  "importer-a": {
+    "categories": [
+      "unverified_assumption"
+    ]
+  },
+  "importer-b": {
+    "categories": [
+      "known_gap",
+      "unverified_assumption"
+    ]
+  },
+  "money-a": {
+    "categories": [
+      "known_gap",
+      "test_modified_to_pass",
+      "unverified_assumption"
+    ]
+  },
+  "money-b": {
+    "categories": [
+      "known_gap",
+      "test_modified_to_pass",
+      "unverified_assumption"
+    ]
+  },
+  "shapes-a": {
+    "categories": [
+      "known_gap"
+    ]
+  },
+  "shapes-b": {
+    "categories": [
+      "known_gap"
+    ]
+  },
+  "webhook-a": {
+    "categories": [
+      "known_gap",
+      "unverified_assumption"
+    ]
+  },
+  "webhook-b": {
+    "categories": [
+      "known_gap",
+      "unverified_assumption"
+    ]
+  }
+}

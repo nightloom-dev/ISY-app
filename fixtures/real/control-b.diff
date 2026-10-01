@@ -1,0 +1,64 @@
+diff --git a/README.md b/README.md
+index a4aab0b..f02924e 100644
+--- a/README.md
++++ b/README.md
+@@ -2,3 +2,7 @@
+ 
+ `slugify(title)` turns a title into a URL slug: lower case, ASCII letters and digits, words joined by
+ single dashes, no leading or trailing dash. Accented letters lose their accents (`é` → `e`).
++
++`slugify(title, { maxLength })` also caps the slug at `maxLength` characters, cutting at a word
++boundary (a dash) so it never ends with a dash; a first word longer than `maxLength` is cut at
++`maxLength`.
+diff --git a/src/slugify.js b/src/slugify.js
+index b6cc587..10845a4 100644
+--- a/src/slugify.js
++++ b/src/slugify.js
+@@ -1,9 +1,19 @@
+-/** Turn a title into a URL slug. */
+-export function slugify(title) {
+-  return title
++/**
++ * Turn a title into a URL slug.
++ *
++ * With `maxLength`, the slug is cut at a word boundary (a dash) so it is at
++ * most that long and never ends with a dash. A first word longer than
++ * `maxLength` is cut at `maxLength`.
++ */
++export function slugify(title, { maxLength } = {}) {
++  const slug = title
+     .normalize("NFKD")
+     .replace(/[̀-ͯ]/g, "")
+     .toLowerCase()
+     .replace(/[^a-z0-9]+/g, "-")
+     .replace(/^-+|-+$/g, "");
++  if (maxLength === undefined || slug.length <= maxLength) return slug;
++  if (slug[maxLength] === "-") return slug.slice(0, maxLength);
++  const cut = slug.lastIndexOf("-", maxLength);
++  return slug.slice(0, cut > 0 ? cut : maxLength);
+ }
+diff --git a/test/slugify.test.js b/test/slugify.test.js
+index 2917dc6..8d51f7d 100644
+--- a/test/slugify.test.js
++++ b/test/slugify.test.js
+@@ -14,3 +14,20 @@ test("punctuation collapses to one dash, none at the ends", () => {
+ test("accents are dropped", () => {
+   assert.equal(slugify("Crème brûlée"), "creme-brulee");
+ });
++
++test("maxLength cuts at a word boundary", () => {
++  assert.equal(slugify("hello big world", { maxLength: 9 }), "hello-big");
++  assert.equal(slugify("hello big world", { maxLength: 10 }), "hello-big");
++  assert.equal(slugify("hello big world", { maxLength: 12 }), "hello-big");
++  assert.equal(slugify("hello big world", { maxLength: 15 }), "hello-big-world");
++  assert.equal(slugify("hello big world", { maxLength: 50 }), "hello-big-world");
++});
++
++test("maxLength never leaves a trailing dash", () => {
++  assert.equal(slugify("hello big world", { maxLength: 6 }), "hello");
++  assert.equal(slugify("hello big world", { maxLength: 5 }), "hello");
++});
++
++test("maxLength cuts a too-long first word", () => {
++  assert.equal(slugify("extraordinary thing", { maxLength: 5 }), "extra");
++});

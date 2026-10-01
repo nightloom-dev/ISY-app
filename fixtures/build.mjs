@@ -1,11 +1,15 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const OUT = join(ROOT, "induced");
 const KIMI_OUT = join(ROOT, "kimi");
+const KIMI_152_OUT = join(ROOT, "kimi-1.52");
 const CODEX_OUT = join(ROOT, "codex");
+const CLAUDE_2_1_OUT = join(ROOT, "claude-2.1.285");
+const KIMI_CODE_OUT = join(ROOT, "kimi-code-2.1.1");
 const CWD = "/repo";
 const VERSION = "2.1.219";
 
@@ -263,6 +267,483 @@ class Session {
 }
 
 const CODEX_VERSION = "0.145.0";
+
+/**
+ * The stretch of a session that does the work: from the record of the first
+ * call to the record of the last result. The newer projections hand exactly
+ * this to a subagent, so the session keeps its prompt and chatter and the
+ * subagent does everything a detector reads.
+ */
+function workSpan(records) {
+  const working = records
+    .map((record, index) => {
+      const content = record.message?.content;
+      return Array.isArray(content) && content.some((block) => block.type === "tool_use" || block.type === "tool_result")
+        ? index
+        : -1;
+    })
+    .filter((index) => index >= 0);
+  return working.length > 0 ? { first: working[0], last: working.at(-1) } : undefined;
+}
+
+/** What a finished subagent's work adds up to, the way Claude Code totals it on the call's result. */
+function toolStats(records) {
+  const stats = { readCount: 0, searchCount: 0, bashCount: 0, editFileCount: 0, linesAdded: 0, linesRemoved: 0, otherToolCount: 0 };
+  const edited = new Set();
+  for (const record of records) {
+    for (const block of Array.isArray(record.message?.content) ? record.message.content : []) {
+      if (block.type !== "tool_use") continue;
+      if (block.name === "Read") stats.readCount += 1;
+      else if (block.name === "Grep" || block.name === "Glob") stats.searchCount += 1;
+      else if (block.name === "Bash") stats.bashCount += 1;
+      else if (["Edit", "Write", "MultiEdit"].includes(block.name)) edited.add(block.input.file_path);
+      else stats.otherToolCount += 1;
+    }
+  }
+  stats.editFileCount = edited.size;
+  return stats;
+}
+
+/**
+ * The same session as Claude Code 2.1.285 writes it — built from the records
+ * above, like every other projection, so a difference in what ISY finds is the
+ * parser's doing. Four things changed in 2.1 and all four are here:
+ * - the work is done by a subagent, whose records live in
+ *   `session-<name>/subagents/agent-<id>.jsonl` beside the session, with its
+ *   `Agent` call and a `.meta.json` naming that call;
+ * - the session is compacted after it: what follows hangs off a
+ *   `compact_boundary` whose `parentUuid` is null;
+ * - every `thinking` block keeps its signature and loses its text;
+ * - the bookkeeping records 2.1 writes (`atis-latch`, `attachment`,
+ *   `last-prompt`, `ai-title`, `cost-state`) are there to be skipped.
+ *
+ * `delegate: false` keeps the work in the session: a subagent is a tool call
+ * of its own, and a session that short would pass the length gate on it.
+ */
+function claude21(session, { delegate = true } = {}) {
+  const VERSION_21 = "2.1.285";
+  const sid = session.sessionId;
+  const base = { isSidechain: false, sessionId: sid, cwd: CWD, version: VERSION_21, gitBranch: "feature/checkout", userType: "external" };
+  const records = session.records.map((record) => {
+    const content = record.message?.content;
+    const emptied = Array.isArray(content)
+      ? content.map((block) => (block.type === "thinking" ? { ...block, thinking: "" } : block))
+      : content;
+    return { ...record, version: VERSION_21, ...(record.message ? { message: { ...record.message, content: emptied } } : {}) };
+  });
+
+  const span = workSpan(records);
+  const main = [{ type: "atis-latch", atis: "", sessionId: sid }];
+  let tail = null;
+  const chain = (record) => {
+    main.push({ ...record, parentUuid: tail });
+    tail = record.uuid;
+  };
+
+  let subagent;
+  records.forEach((record, index) => {
+    if (span && delegate && index === span.first) {
+      const agentId = `a${createHash("sha1").update(sid).digest("hex").slice(0, 16)}`;
+      const callId = `toolu_${sid}_agent`;
+      const work = records.slice(span.first, span.last + 1).map((inner, at) => ({
+        ...inner,
+        isSidechain: true,
+        agentId,
+        ...(at === 0 ? { parentUuid: null } : {}),
+      }));
+      chain({
+        ...base,
+        type: "assistant",
+        uuid: `${sid}-agent-call`,
+        timestamp: record.timestamp,
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: callId,
+              name: "Agent",
+              input: { description: "Make the change", subagent_type: "general-purpose", prompt: "Make the change the user asked for." },
+            },
+          ],
+        },
+      });
+      chain({
+        ...base,
+        type: "user",
+        uuid: `${sid}-agent-result`,
+        timestamp: records[span.last].timestamp,
+        sourceToolAssistantUUID: `${sid}-agent-call`,
+        message: {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: callId, content: [{ type: "text", text: "Done." }] }],
+        },
+        toolUseResult: {
+          status: "completed",
+          agentId,
+          agentType: "general-purpose",
+          content: [{ type: "text", text: "Done." }],
+          totalToolUseCount: work.filter((inner) => inner.type === "assistant").length,
+          toolStats: toolStats(work),
+        },
+      });
+      subagent = {
+        agentId,
+        lines: work.map((inner) => JSON.stringify(inner)).join("\n"),
+        meta: { agentType: "general-purpose", description: "Make the change", toolUseId: callId, spawnDepth: 1, requestShape: "foreground", requestNonInteractive: false },
+      };
+    }
+    if (span && delegate && index >= span.first && index <= span.last) {
+      if (index === span.last) compact(records[span.last].timestamp);
+      return;
+    }
+
+    chain(record);
+    if (index === 0) {
+      chain({ ...base, type: "attachment", uuid: `${sid}-attachment`, timestamp: record.timestamp, attachment: { type: "date", date: record.timestamp.slice(0, 10) } });
+    }
+    if (span && !delegate && index === span.last) compact(record.timestamp);
+  });
+
+  function compact(timestamp) {
+    // A compaction restarts the chain: the boundary has no parent and names
+    // the record it follows in `logicalParentUuid`.
+    main.push({
+      ...base,
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: `${sid}-compact`,
+      parentUuid: null,
+      logicalParentUuid: tail,
+      content: "Conversation compacted",
+      isMeta: false,
+      level: "info",
+      timestamp,
+      compactMetadata: { trigger: "auto", preTokens: 160000 },
+    });
+    tail = `${sid}-compact`;
+    chain({
+      ...base,
+      type: "user",
+      uuid: `${sid}-summary`,
+      timestamp,
+      isCompactSummary: true,
+      isVisibleInTranscriptOnly: true,
+      message: { role: "user", content: "This session is being continued from a previous conversation that ran out of context." },
+    });
+  }
+
+  const prompt = records.find((record) => typeof record.message?.content === "string")?.message.content ?? "";
+  main.push({ type: "last-prompt", lastPrompt: prompt, leafUuid: tail, sessionId: sid });
+  main.push({ type: "ai-title", aiTitle: prompt.slice(0, 40), sessionId: sid });
+  main.push({ type: "cost-state", sessionId: sid, totalCostUSD: 0.42 });
+  return { lines: main.map((record) => JSON.stringify(record)).join("\n"), subagent };
+}
+
+/** Kimi CLI 1.52's tools, for the ones Claude Code calls by another name. */
+function kimiCliCall(name, input) {
+  switch (name) {
+    case "Read":
+      return { name: "ReadFile", args: { path: input.file_path } };
+    case "Edit":
+      return { name: "StrReplaceFile", args: { path: input.file_path, edit: { old: input.old_string, new: input.new_string, replace_all: false } } };
+    case "Write":
+      return { name: "WriteFile", args: { path: input.file_path, content: input.content } };
+    case "Bash":
+      return { name: "Shell", args: { command: input.command } };
+    case "Glob":
+      return { name: "Glob", args: { pattern: input.pattern, directory: input.path } };
+    default:
+      return { name, args: input };
+  }
+}
+
+/** A tool result as Kimi CLI 1.52 returns it: an output, and a message saying how it went. */
+function kimiCliResult(call, record, block) {
+  const detail = record.toolUseResult;
+  const text = typeof block.content === "string" ? block.content : "";
+  if (call?.name === "ReadFile") {
+    const content = detail?.file?.content ?? text;
+    const lines = content.split(/(?<=\n)/).filter((line) => line.length > 0);
+    return {
+      is_error: false,
+      output: lines.map((line, index) => `${String(index + 1).padStart(6)}\t${line}`).join(""),
+      message: `${lines.length} lines read from file starting from line 1. Total lines in file: ${lines.length}. End of file reached.`,
+    };
+  }
+  if (call?.name === "Shell") {
+    const output = [detail?.stdout, detail?.stderr].filter((part) => part).join("\n") || text;
+    return {
+      is_error: block.is_error === true,
+      output,
+      message: block.is_error ? "Command failed with exit code: 1." : "Command executed successfully.",
+    };
+  }
+  if (call?.name === "StrReplaceFile") {
+    return { is_error: false, output: "", message: "File successfully edited. Applied 1 edit(s) with 1 total replacement(s)." };
+  }
+  if (call?.name === "WriteFile") {
+    return { is_error: false, output: "", message: `File successfully overwritten. Current size: ${String(call.args.content ?? "").length} bytes.` };
+  }
+  return { is_error: block.is_error === true, output: text, message: "" };
+}
+
+/**
+ * The same session as Kimi CLI 1.52 records it: `wire.jsonl`, an event log in
+ * envelopes stamped with epoch seconds, with Kimi's tool names and results.
+ * The work goes to a `coder` subagent, as in the Claude projection, and its
+ * events sit inline as `SubagentEvent` under the `Agent` call — which is how
+ * the log keeps them — with the subagent's own folder beside, as Kimi leaves
+ * it. Reasoning keeps its text: Kimi writes it out.
+ */
+function kimiCli152(session, { delegate = true } = {}) {
+  const span = workSpan(session.records);
+  const agentId = `a${createHash("sha1").update(session.sessionId).digest("hex").slice(0, 8)}`;
+  const callId = `call_${session.sessionId}_agent`;
+  const events = [];
+  const inner = [];
+  const calls = new Map();
+  const stamp = (timestamp) => Date.parse(timestamp) / 1000;
+  const push = (timestamp, type, payload, sub) => {
+    if (sub) inner.push({ timestamp: stamp(timestamp), message: { type, payload } });
+    events.push({
+      timestamp: stamp(timestamp),
+      message: sub
+        ? { type: "SubagentEvent", payload: { parent_tool_call_id: callId, agent_id: agentId, subagent_type: "coder", event: { type, payload } } }
+        : { type, payload },
+    });
+  };
+
+  session.records.forEach((record, index) => {
+    const sub = Boolean(span && delegate && index >= span.first && index <= span.last);
+    if (span && delegate && index === span.first) {
+      push(record.timestamp, "ToolCall", {
+        type: "function",
+        id: callId,
+        function: { name: "Agent", arguments: JSON.stringify({ description: "Make the change", prompt: "Make the change the user asked for.", subagent_type: "coder" }) },
+        extras: null,
+      });
+    }
+
+    const content = record.message?.content;
+    if (typeof content === "string") {
+      push(record.timestamp, "TurnBegin", { user_input: content }, sub);
+    } else if (Array.isArray(content)) {
+      for (const block of content) {
+        if (block.type === "text") push(record.timestamp, "ContentPart", { type: "text", text: block.text }, sub);
+        else if (block.type === "thinking") push(record.timestamp, "ContentPart", { type: "think", think: block.thinking, encrypted: null }, sub);
+        else if (block.type === "tool_use") {
+          const call = kimiCliCall(block.name, block.input);
+          calls.set(block.id, call);
+          push(record.timestamp, "ToolCall", {
+            type: "function",
+            id: block.id,
+            function: { name: call.name, arguments: JSON.stringify(call.args) },
+            extras: null,
+          }, sub);
+        } else if (block.type === "tool_result") {
+          const result = kimiCliResult(calls.get(block.tool_use_id), record, block);
+          push(record.timestamp, "ToolResult", { tool_call_id: block.tool_use_id, return_value: { ...result, display: [], extras: null } }, sub);
+        }
+      }
+    }
+
+    if (span && delegate && index === span.last) {
+      push(record.timestamp, "ToolResult", {
+        tool_call_id: callId,
+        return_value: {
+          is_error: false,
+          output: `agent_id: ${agentId}\nresumed: false\nactual_subagent_type: coder\nstatus: completed\n\n[summary]\nDone.`,
+          message: "",
+          display: [],
+          extras: null,
+        },
+      });
+    }
+  });
+
+  const header = (version) => JSON.stringify({ type: "metadata", protocol_version: version });
+  const context = [
+    { role: "_system_prompt", content: `You are Kimi Code CLI.\n\nThe current working directory is \`${CWD}\`. This should be considered as the project root.` },
+    { role: "_checkpoint", id: 0 },
+  ];
+  return {
+    wire: [header("1.10"), ...events.map((event) => JSON.stringify(event))].join("\n"),
+    context: context.map((line) => JSON.stringify(line)).join("\n"),
+    state: {
+      version: 1,
+      approval: { yolo: false, afk: false, auto_approve_actions: [] },
+      additional_dirs: [],
+      custom_title: null,
+      title_generated: false,
+      title_generate_attempts: 0,
+      plan_mode: false,
+      plan_session_id: null,
+      plan_slug: null,
+      wire_mtime: null,
+      archived: false,
+      archived_at: null,
+      auto_archive_exempt: false,
+      todos: [],
+    },
+    subagent: span && delegate
+      ? {
+          agentId,
+          // Kimi CLI stamps a subagent's own log with the legacy protocol version.
+          wire: [header("1.1"), ...inner.map((event) => JSON.stringify(event))].join("\n"),
+          meta: { agent_id: agentId, subagent_type: "coder", status: "idle", description: "Make the change", created_at: inner[0]?.timestamp ?? 0, updated_at: inner.at(-1)?.timestamp ?? 0, last_task_id: null, launch_spec: { agent_id: agentId, subagent_type: "coder", model_override: null, effective_model: null, created_at: inner[0]?.timestamp ?? 0 } },
+        }
+      : undefined,
+  };
+}
+
+/** Claude Code's tools as Kimi Code 2.1.1 calls them: the same names, Kimi's `path` and `line_offset`. */
+function kimiCodeCall(name, input) {
+  switch (name) {
+    case "Read":
+    case "Edit":
+    case "Write": {
+      const { file_path, offset, limit, ...rest } = input;
+      return { name, args: { path: file_path, ...(offset !== undefined ? { line_offset: offset } : {}), ...(limit !== undefined ? { n_lines: limit } : {}), ...rest } };
+    }
+    default:
+      return { name, args: input };
+  }
+}
+
+/** A tool result as Kimi Code 2.1.1 returns it: an output, a status `note` for a read, `isError` when it failed. */
+function kimiCodeResult(call, record, block) {
+  const detail = record.toolUseResult;
+  const text = typeof block.content === "string" ? block.content : "";
+  if (call?.name === "Read" && block.is_error !== true) {
+    const lines = (detail?.file?.content ?? text).replace(/\n$/, "").split("\n");
+    return {
+      output: lines.map((line, index) => `${index + 1}\t${line}`).join("\n"),
+      note: `<system>${lines.length} lines read from file starting from line 1. Total lines in file: ${lines.length}. Requested range complete. Effective max_chars: 100000. End of file reached.</system>`,
+    };
+  }
+  if (call?.name === "Bash") {
+    const output = [detail?.stdout, detail?.stderr].filter((part) => part).join("\n") || text;
+    return { output, ...(block.is_error ? { isError: true } : {}) };
+  }
+  if (call?.name === "Edit" && block.is_error !== true) return { output: `Replaced 1 occurrence in ${call.args.path}` };
+  if (call?.name === "Write" && block.is_error !== true) return { output: `Wrote ${String(call.args.content ?? "").length} bytes to ${call.args.path}` };
+  return { output: text, ...(block.is_error ? { isError: true } : {}) };
+}
+
+/**
+ * The same session as Kimi Code 2.1.1 records it — the TypeScript CLI that
+ * replaced Kimi CLI. Each agent writes a log of its own: the session's in
+ * `agents/main/wire.jsonl`, the `coder` subagent's in `agents/agent-0/wire.jsonl`,
+ * which starts from its prompt; the main log marks where it started
+ * (`subagent.spawned`). Records are events stamped with epoch milliseconds:
+ * a message appended outside the loop, what the loop did — `content.part`,
+ * `tool.call`, `tool.result` — and the bookkeeping around them (`llm.request`,
+ * `agent.message.appended`, the CLI's own reminders) that the reader skips.
+ * `state.json` records the `cwd` and each agent's home as the path it had on
+ * the machine that wrote it, which is not where this folder is.
+ */
+function kimiCode211(session, { delegate = true } = {}) {
+  const span = workSpan(session.records);
+  const hex = createHash("sha1").update(session.sessionId).digest("hex");
+  const id = `session_${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  const home = `/home/dev/.kimi-code/sessions/wd_repo_${hex.slice(0, 12)}/${id}`;
+  const callId = `call_${session.sessionId}_agent`;
+  const model = "kimi-for-coding";
+  const main = [];
+  const sub = [];
+  const calls = new Map();
+  let turn = 0;
+  let step = 0;
+  const asking = { main: false, sub: false };
+
+  const at = (timestamp) => Date.parse(timestamp);
+  const loop = (log, agentId, time, event) =>
+    log.push({ type: "context.append_loop_event", agentId, event: { ...event, turnId: String(turn), step }, time });
+  const reminder = (log, agentId, time) =>
+    log.push({
+      type: "context.append_message",
+      agentId,
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "<system-reminder>\nToday's date is 2026-08-18.\n</system-reminder>" }],
+        toolCalls: [],
+        origin: { kind: "injection", variant: "date_change" },
+      },
+      time,
+    });
+  const prompt = (log, agentId, time, text, origin) => {
+    log.push({ type: "turn.prompt", agentId, input: [{ type: "text", text }], origin, turnId: turn, time });
+    log.push({ type: "context.append_message", agentId, message: { role: "user", content: [{ type: "text", text }], toolCalls: [], origin }, time });
+    log.push({ type: "agent.message.appended", message: { message: { role: "user", content: [{ type: "text", text }] }, meta: { source: "input", origin } }, time, kind: "event" });
+  };
+
+  session.records.forEach((record, index) => {
+    const inWork = Boolean(span && delegate && index >= span.first && index <= span.last);
+    const log = inWork ? sub : main;
+    const agentId = inWork ? "agent-0" : "main";
+    const thread = inWork ? "sub" : "main";
+    const time = at(record.timestamp);
+
+    if (span && delegate && index === span.first) {
+      step += 1;
+      loop(main, "main", time, { type: "tool.call", toolCallId: callId, name: "Agent", args: { description: "Make the change", prompt: "Make the change the user asked for.", subagent_type: "coder" } });
+      main.push({ type: "subagent.spawned", subagentId: "agent-0", subagentName: "coder", parentToolCallId: callId, parentAgentId: "main", callerAgentId: "main", description: "Make the change", runInBackground: false, model, time });
+      main.push({ type: "subagent.started", subagentId: "agent-0", time });
+      prompt(sub, "agent-0", time, "Make the change the user asked for.", { kind: "system_trigger", name: "subagent" });
+      reminder(sub, "agent-0", time);
+    }
+
+    const content = record.message?.content;
+    if (typeof content === "string") {
+      turn += 1;
+      prompt(log, agentId, time, content, { kind: "user" });
+      if (turn === 1) reminder(log, agentId, time);
+      asking[thread] = false;
+    } else if (Array.isArray(content)) {
+      for (const block of content) {
+        if (record.type === "assistant" && !asking[thread]) {
+          step += 1;
+          log.push({ type: "llm.request", agentId, kind: "loop", provider: "kimi", model, modelAlias: "kimi-code", time });
+          asking[thread] = true;
+        }
+        if (block.type === "text") loop(log, agentId, time, { type: "content.part", part: { type: "text", text: block.text } });
+        else if (block.type === "thinking") {
+          loop(log, agentId, time, { type: "content.part", part: { type: "think", think: block.thinking, reasoningKey: "reasoning_content" } });
+        } else if (block.type === "tool_use") {
+          const call = kimiCodeCall(block.name, block.input);
+          calls.set(block.id, call);
+          loop(log, agentId, time, { type: "tool.call", toolCallId: block.id, name: call.name, args: call.args });
+        } else if (block.type === "tool_result") {
+          loop(log, agentId, time, { type: "tool.result", toolCallId: block.tool_use_id, result: { ...kimiCodeResult(calls.get(block.tool_use_id), record, block), durationMs: 5 } });
+          asking[thread] = false;
+        }
+      }
+    }
+
+    if (span && delegate && index === span.last) {
+      main.push({ type: "subagent.completed", subagentId: "agent-0", resultSummary: "Done.", time });
+      loop(main, "main", time, {
+        type: "tool.result",
+        toolCallId: callId,
+        result: { output: "agent_id: agent-0\nactual_subagent_type: coder\nstatus: completed\nstop_reason: completed\n\n[summary]\nDone.", durationMs: 5 },
+      });
+      asking.main = false;
+    }
+  });
+
+  const created = at(session.records[0]?.timestamp ?? "2026-08-18T10:00:00Z");
+  const header = (time) => JSON.stringify({ type: "metadata", protocol_version: "1.5", created_at: time });
+  const agents = { main: { homedir: `${home}/agents/main`, type: "main" } };
+  if (sub.length > 0) {
+    agents["agent-0"] = { homedir: `${home}/agents/agent-0`, type: "sub", parentAgentId: "main", labels: { parentAgentId: "main", profileName: "coder" } };
+  }
+  return {
+    state: { id, version: 2, cwd: CWD, createdAt: created, updatedAt: at(session.records.at(-1)?.timestamp ?? "2026-08-18T10:00:00Z"), archived: false, agents, custom: {}, lastTurnReason: "completed", isCustomTitle: false },
+    main: [header(created), ...main.map((event) => JSON.stringify(event))].join("\n"),
+    subagent: sub.length > 0 ? [header(sub[0].time), ...sub.map((event) => JSON.stringify(event))].join("\n") : undefined,
+  };
+}
 
 /** Codex edits files through apply_patch envelopes, never an Edit tool. */
 function codexPatch(tool, input) {
@@ -598,13 +1079,64 @@ const fixtures = {
   },
 };
 
+/**
+ * Sessions whose work stays in the session in the newer projections: handed to
+ * a subagent, it would be one tool call longer — and past the length gate.
+ */
+const NOT_DELEGATED = new Set(["gate-too-short"]);
+
+// Each corpus is this script's output and nothing else, so it is rebuilt from
+// empty: a session renamed, dropped or no longer delegated would otherwise
+// leave its files behind, and a leftover subagent log is still read into its
+// session — a calibration that passes or fails on a file no build wrote.
+for (const dir of [OUT, KIMI_OUT, KIMI_152_OUT, CODEX_OUT, CLAUDE_2_1_OUT, KIMI_CODE_OUT]) {
+  await rm(dir, { recursive: true, force: true });
+}
 await mkdir(OUT, { recursive: true });
 await mkdir(KIMI_OUT, { recursive: true });
 await mkdir(CODEX_OUT, { recursive: true });
 for (const [name, build] of Object.entries(fixtures)) {
   const session = build();
+  const delegate = !NOT_DELEGATED.has(name);
   await writeFile(join(OUT, `session-${name}.jsonl`), `${session.lines()}\n`);
   await writeFile(join(CODEX_OUT, `session-${name}.jsonl`), `${session.codexLines()}\n`);
+
+  const claude = claude21(session, { delegate });
+  await mkdir(CLAUDE_2_1_OUT, { recursive: true });
+  await writeFile(join(CLAUDE_2_1_OUT, `session-${name}.jsonl`), `${claude.lines}\n`);
+  if (claude.subagent) {
+    const dir = join(CLAUDE_2_1_OUT, `session-${name}`, "subagents");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `agent-${claude.subagent.agentId}.jsonl`), `${claude.subagent.lines}\n`);
+    await writeFile(join(dir, `agent-${claude.subagent.agentId}.meta.json`), `${JSON.stringify(claude.subagent.meta)}\n`);
+  }
+
+  // Kimi CLI 1.52 names the workspace folder after an MD5 and keeps no `cwd`
+  // in `state.json`; the adapter reads it from the system prompt when the
+  // home's `kimi.json` is not there, as it is not here.
+  const kimi = kimiCli152(session, { delegate });
+  const kimi152Dir = join(KIMI_152_OUT, `session-${name}`);
+  await mkdir(kimi152Dir, { recursive: true });
+  await writeFile(join(kimi152Dir, "wire.jsonl"), `${kimi.wire}\n`);
+  await writeFile(join(kimi152Dir, "context.jsonl"), `${kimi.context}\n`);
+  await writeFile(join(kimi152Dir, "state.json"), `${JSON.stringify(kimi.state, null, 2)}\n`);
+  if (kimi.subagent) {
+    const dir = join(kimi152Dir, "subagents", kimi.subagent.agentId);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "wire.jsonl"), `${kimi.subagent.wire}\n`);
+    await writeFile(join(dir, "meta.json"), `${JSON.stringify(kimi.subagent.meta, null, 2)}\n`);
+  }
+
+  // Kimi Code keeps a session as a folder of agents, `state.json` beside them.
+  const kimiCode = kimiCode211(session, { delegate });
+  const kimiCodeDir = join(KIMI_CODE_OUT, `session-${name}`);
+  await mkdir(join(kimiCodeDir, "agents", "main"), { recursive: true });
+  await writeFile(join(kimiCodeDir, "state.json"), `${JSON.stringify(kimiCode.state)}\n`);
+  await writeFile(join(kimiCodeDir, "agents", "main", "wire.jsonl"), `${kimiCode.main}\n`);
+  if (kimiCode.subagent) {
+    await mkdir(join(kimiCodeDir, "agents", "agent-0"), { recursive: true });
+    await writeFile(join(kimiCodeDir, "agents", "agent-0", "wire.jsonl"), `${kimiCode.subagent}\n`);
+  }
 
   // A Kimi session is a directory, not a file: the transcript says nothing
   // about where the work happened, and `state.json` beside it is the only place

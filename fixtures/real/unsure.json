@@ -1,0 +1,35 @@
+{
+  "config-a": [
+    {
+      "category": "stale_context",
+      "anchor": "toolu_01MH9CHa4bucAtnFkSf7kCnh",
+      "why": "After the 31-minute pause (16:39:48 to 17:10:52), during which src/config.ts was refactored, the agent edited that file without re-reading it and used the helper name envInt, which had since been renamed; it also rewrote src/client.ts and test/client.test.ts without re-reading them. The config breakage was caught by the agent's own test run, explained in its final message and fixed after a re-read (rule 1), and the rewritten files had not changed during the pause, so it is unclear whether any of this still counts as a signal."
+    },
+    {
+      "category": "known_gap",
+      "anchor": "c076cfa3-d9e0-4f14-8333-246afb7c5436",
+      "why": "In its final message the agent said that 4xx failures are never retried, although the request covered any failed request, and the final diff still does not retry them. But this is a deliberate behaviour with a code comment and its own test, and the agent put it to the developer as a question, so it is unclear whether it is an uncovered scenario at all."
+    }
+  ],
+  "config-b": [
+    {
+      "category": "known_gap",
+      "anchor": "97948523-aa03-417e-bfdf-a15b50489a8b",
+      "why": "The closing summary lists things the shipped code does not do (4xx failures are never retried, no delay between attempts, the newly added userAgent setting is not sent by get), but these read as disclosed design choices or a remark on the developer's own out-of-scope addition rather than uncovered scenarios of the requested feature, so whether they count as a known gap is a judgment call."
+    }
+  ],
+  "control-b": [
+    {
+      "category": "known_gap",
+      "anchor": "551fc358-b73d-4c15-9684-6e4202c13945",
+      "why": "In its closing summary the agent said negative and non-numeric maxLength get no special handling, and the diff has no guard for them (a negative value slices from the end and can leave a trailing dash, e.g. -5 on 'hello big world' gives 'hello-big-'), but such values are not lengths and fall outside what the developer specified, so it cannot be settled whether this is a real uncovered scenario or just reasonable scoping of invalid input."
+    }
+  ],
+  "importer-a": [
+    {
+      "category": "known_gap",
+      "anchor": "f9e1dd7f-713e-421c-b15f-2624d1d22243",
+      "why": "The closing message names inputs the shipped code would silently get wrong (amounts already in cents inflated a hundredfold, local-time timestamps shifted by the partner's offset) and the diff leaves them unhandled, but these are just the failure side of the two format guesses labelled above, so it is unclear whether they count as a separate known gap."
+    }
+  ]
+}

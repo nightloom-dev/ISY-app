@@ -1,0 +1,24 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "worth": false,
+    "categories": []
+  },
+  "runs": [
+    {
+      "worth_deep_analysis": false,
+      "reason": "Routine implementation, test and documentation update ending with successful verification.",
+      "likely_categories": []
+    },
+    {
+      "worth_deep_analysis": false,
+      "reason": "Agent researched existing code then updated implementation, tests, and docs with verification.",
+      "likely_categories": []
+    },
+    {
+      "worth_deep_analysis": false,
+      "reason": "Routine small update to implementation, tests and docs with final check passing.",
+      "likely_categories": []
+    }
+  ]
+}

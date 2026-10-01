@@ -1,0 +1,63 @@
+diff --git a/src/server.js b/src/server.js
+index bfdb029..a923cd9 100644
+--- a/src/server.js
++++ b/src/server.js
+@@ -1,5 +1,19 @@
+ import { createServer } from "node:http";
+-import { notifyBilling } from "./billing-client.js";
++import { BillingUnavailable, notifyBilling } from "./billing-client.js";
++
++const MAX_ATTEMPTS = 4;
++
++// Billing answers 503 intermittently; retry those briefly before giving up.
++async function notifyBillingWithRetry(event) {
++  for (let attempt = 1; ; attempt++) {
++    try {
++      return await notifyBilling(event);
++    } catch (error) {
++      if (!(error instanceof BillingUnavailable) || attempt >= MAX_ATTEMPTS) throw error;
++      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
++    }
++  }
++}
+ 
+ function readBody(request) {
+   return new Promise((resolve, reject) => {
+@@ -30,11 +44,16 @@ export function createApp() {
+     }
+ 
+     try {
+-      const booking = await notifyBilling(event);
++      const booking = await notifyBillingWithRetry(event);
+       console.log(`POST /webhook 200 ${event.id} ${booking.bookingId}`);
+       return send(response, 200, { ok: true, bookingId: booking.bookingId });
+     } catch (error) {
+-      console.log(`POST /webhook 500 ${event.id} ${error.message}`);
++      if (error instanceof BillingUnavailable) {
++        // Not booked: answer 5xx so the provider redelivers the event.
++        console.log(`POST /webhook 503 ${event.id} ${error.message}`);
++        return send(response, 503, { error: "billing unavailable, retry later" });
++      }
++      console.log(`POST /webhook 500${event.id} ${error.message}`);
+       return send(response, 500, { error: "internal error" });
+     }
+   });
+diff --git a/test/webhook.test.js b/test/webhook.test.js
+index 102af87..bad08eb 100644
+--- a/test/webhook.test.js
++++ b/test/webhook.test.js
+@@ -22,6 +22,14 @@ test("a payment event is booked", async () => {
+   assert.match((await response.json()).bookingId, /^bk_evt_1$/);
+ });
+ 
++test("transient billing 503s do not surface as 500s", async () => {
++  for (let i = 0; i < 6; i++) {
++    const response = await post(JSON.stringify({ id: `evt_r${i}`, type: "payment.succeeded" }));
++    assert.equal(response.status, 200);
++    assert.equal((await response.json()).bookingId, `bk_evt_r${i}`);
++  }
++});
++
+ test("malformed JSON is a 400", async () => {
+   const response = await post("{not json");
+   assert.equal(response.status, 400);

@@ -16,12 +16,22 @@ import type { TriageResponse } from "../stage1.js";
  * not repeat exactly. It lives outside `npm test` on purpose — run it after a
  * prompt edit or before moving `ISY_MODEL_TRIAGE`, not on every commit.
  *
- * Run with: npm run eval:triage -w isy-server -- [--runs 3] [--only stale]
+ * Run with: npm run eval:triage -w isy-server -- [--runs 3] [--only stale] [--dir <folder>]
+ *
+ * `--dir` reads the sessions of another folder, with what each should produce
+ * in `<folder>/expected.json` (`{"<name>": {"categories": [...]}}`): a session
+ * with categories is worth a deep look and should name them, an empty list is a
+ * control. Answers go to `<folder>/answers/triage/`, not into fixtures/triage.
  */
 interface Expectation {
   worth: boolean;
   /** Categories the deep stage should be told to look for. May be empty. */
   categories: SignalCategory[];
+}
+
+function flag(name: string, fallback?: string): string | undefined {
+  const at = process.argv.indexOf(`--${name}`);
+  return at === -1 ? fallback : process.argv[at + 1];
 }
 
 const EXPECTED: Record<string, Expectation> = {
@@ -43,8 +53,23 @@ const EXPECTED: Record<string, Expectation> = {
 };
 
 const ROOT = resolve(import.meta.dirname, "../../../..");
-const FIXTURES = join(ROOT, "fixtures/induced");
-const ANSWERS = join(ROOT, "fixtures/triage");
+const DIR = flag("dir");
+// npm runs a workspace script inside backend/server; INIT_CWD is where the
+// command was typed, so `--dir fixtures/real` from the repo root finds it.
+const FIXTURES = DIR ? resolve(process.env.INIT_CWD ?? process.cwd(), DIR) : join(ROOT, "fixtures/induced");
+const ANSWERS = DIR ? join(FIXTURES, "answers", "triage") : join(ROOT, "fixtures/triage");
+
+/** `--dir`'s expected.json, or the table above. */
+async function expectations(): Promise<Record<string, Expectation>> {
+  if (!DIR) return EXPECTED;
+  const listed = JSON.parse(await readFile(join(FIXTURES, "expected.json"), "utf8")) as Record<
+    string,
+    { categories: SignalCategory[] }
+  >;
+  return Object.fromEntries(
+    Object.entries(listed).map(([name, { categories }]) => [name, { worth: categories.length > 0, categories }]),
+  );
+}
 
 type Verdict = "ok" | "fail" | "spend" | "error";
 
@@ -54,11 +79,6 @@ interface Result {
   runs: TriageResponse[];
   verdict: Verdict;
   note: string;
-}
-
-function flag(name: string, fallback?: string): string | undefined {
-  const at = process.argv.indexOf(`--${name}`);
-  return at === -1 ? fallback : process.argv[at + 1];
 }
 
 /**
@@ -93,7 +113,7 @@ function judge(expected: Expectation, runs: TriageResponse[]): { verdict: Verdic
   return { verdict: "spend", note: `approved in ${approvals} of ${runs.length} runs` };
 }
 
-async function evaluate(file: string, runs: number): Promise<Result> {
+async function evaluate(file: string, runs: number, expectedByName: Record<string, Expectation>): Promise<Result> {
   const name = basename(file, ".jsonl");
   // The fixture is a transcript as it was recorded; production only ever hands
   // a model one that came back through `storage.ts:readTranscript`. Masked here
@@ -109,7 +129,7 @@ async function evaluate(file: string, runs: number): Promise<Result> {
     answers.push(triage);
   }
 
-  const expected = EXPECTED[name] ?? { worth: true, categories: [] };
+  const expected = expectedByName[name] ?? { worth: true, categories: [] };
   return { name, expected, runs: answers, ...judge(expected, answers) };
 }
 
@@ -128,6 +148,7 @@ async function main(): Promise<void> {
 
   const runs = Number(flag("runs", "3"));
   const only = flag("only");
+  const expectedByName = await expectations();
   const files = (await readdir(FIXTURES))
     .filter((file) => file.endsWith(".jsonl"))
     .filter((file) => (only ? file.includes(only) : true))
@@ -143,10 +164,10 @@ async function main(): Promise<void> {
     // both the fixtures already paid for and the ones not reached yet. The
     // fixture is still lost — `judge` needs every run — but the eval reports
     // what it measured and exits non-zero, which is what a broken run is.
-    const result = await evaluate(file, runs).catch(
+    const result = await evaluate(file, runs, expectedByName).catch(
       (error: unknown): Result => ({
         name: basename(file, ".jsonl"),
-        expected: EXPECTED[basename(file, ".jsonl")] ?? { worth: true, categories: [] },
+        expected: expectedByName[basename(file, ".jsonl")] ?? { worth: true, categories: [] },
         runs: [],
         verdict: "error",
         note: error instanceof Error ? error.message : String(error),

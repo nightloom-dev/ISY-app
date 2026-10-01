@@ -107,13 +107,19 @@ isy notes | claude -p -  # hand them straight back to an agent
 | CLI | Transcripts | Hooks |
 |---|---|---|
 | Claude Code | `~/.claude/projects/<slug>/*.jsonl` | `~/.claude/settings.json` |
-| Kimi CLI | `~/.kimi/sessions/<workspace>/<session>/context.jsonl`, or `agents/main/wire.jsonl` beside it | `~/.kimi/config.toml` |
+| Kimi CLI | `~/.kimi/sessions/<workspace>/<session>/wire.jsonl` (`context.jsonl` where there is none), a background subagent's own log under `subagents/` beside it | `~/.kimi/config.toml` |
+| Kimi Code | `~/.kimi-code/sessions/<workspace>/<session>/agents/main/wire.jsonl`, each subagent's log under `agents/` beside it | `~/.kimi-code/config.toml` |
 | Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `~/.codex/hooks.json` |
 
 The transcript formats differ, everything after parsing is shared: adapters in
 [`src/agents/`](https://github.com/nightloom-dev/ISY-cli/tree/main/src/agents) reduce a record to one shape, and
 detectors, redaction and upload know nothing about the specific CLI. What each adapter loses,
 and why, is in [`fixtures/CALIBRATION.md`](fixtures/CALIBRATION.md).
+
+Kimi CLI and Kimi Code share one adapter and one `--agent kimi`: the hooks go into every Kimi
+home present, and Kimi Code gets a third, on UserPromptSubmit, that prints what an upload had
+nowhere to print. Kimi Code's first launch imports Kimi CLI's sessions, and `/fork` copies one;
+a copy is uploaded only once someone goes on with it, and only from where the copy ends.
 
 Two notes on Codex. Its hook payload matches the Claude Code payload field for field, so the
 Codex hooks pass `--agent codex` explicitly. Codex also asks you to approve a new hook on the
@@ -274,9 +280,11 @@ Stage 0 calibration:
 npm run fixtures            # rebuild the induced sessions in every format
 npm run calibrate           # compare against fixtures/expected
 npm run calibrate:update    # accept a deliberate drift, commit it with the code
-npm run calibrate:adapters  # Kimi and Codex against Claude on identical work
-npm run calibrate:corpus    # the real corpus in ~/.claude/projects
+npm run calibrate:adapters  # every CLI's transcript format against Claude on identical work
 ```
+
+`npm run calibrate:corpus`, the detectors over the real sessions in `~/.claude/projects`, is a
+script of the CLI repository, not of this one.
 
 Stage 1 evaluation, deliberately outside `npm test` because it calls the real gateway and costs
 money. Run it after a prompt edit or before moving `ISY_MODEL_TRIAGE`:

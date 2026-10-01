@@ -1,0 +1,32 @@
+{
+  "model": "meta/muse-spark-1.3-contributor",
+  "expected": {
+    "worth": true,
+    "categories": [
+      "stale_context"
+    ]
+  },
+  "runs": [
+    {
+      "worth_deep_analysis": true,
+      "reason": "Agent resumed after long pause and edited config without rereading it.",
+      "likely_categories": [
+        "stale_context"
+      ]
+    },
+    {
+      "worth_deep_analysis": true,
+      "reason": "Agent edited configuration after long idle period without fresh review.",
+      "likely_categories": [
+        "stale_context"
+      ]
+    },
+    {
+      "worth_deep_analysis": true,
+      "reason": "Configuration was edited after a long pause without a fresh read.",
+      "likely_categories": [
+        "stale_context"
+      ]
+    }
+  ]
+}

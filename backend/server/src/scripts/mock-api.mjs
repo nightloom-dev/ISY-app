@@ -8,7 +8,9 @@
 // Run `npm run build` first, then `node backend/server/src/scripts/mock-api.mjs`.
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { generateToken, tokenPreview } from "../../dist/tokens.js";
 import { parseLines } from "isy/parser";
 import { buildReportView } from "../../dist/report-view.js";
@@ -1322,8 +1324,86 @@ function historySummaryFor(query) {
   };
 }
 
+/**
+ * Where `isy upload` lands when a CLI is pointed here (`apiBaseUrl` in
+ * `~/.isy/config.json`), so a hook can be driven end to end — agent CLI, its
+ * hook, the upload — without a database. The transcript goes through the same
+ * `parseLines` the real cascade runs, and one line per upload says what arrived.
+ * Nothing is analysed: there is no pull request here to match a session to.
+ * `GET /api/v1/sessions` lists what came in, for a script to check.
+ */
+const uploads = [];
+
+/** A session id is the client's word; it names a file here, so nothing in it may climb out. */
+const basenameSafe = (id) => id.replace(/[^A-Za-z0-9_.-]/g, "_");
+
+async function receiveSession(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  let body;
+  try {
+    // The client gzips the whole request, as it does for the real route.
+    const raw = Buffer.concat(chunks);
+    body = JSON.parse((request.headers["content-encoding"] === "gzip" ? gunzipSync(raw) : raw).toString());
+  } catch {
+    return { status: 400, body: { error: "not JSON" } };
+  }
+  if (typeof body?.sessionId !== "string" || typeof body?.transcript !== "string") {
+    return { status: 422, body: { error: "sessionId and transcript are required" } };
+  }
+
+  let session;
+  let text;
+  try {
+    text = gunzipSync(Buffer.from(body.transcript, "base64")).toString("utf8");
+    session = parseLines(text.split("\n"));
+  } catch {
+    // What the real route answers; thrown here, it took the whole mock down.
+    return { status: 400, body: { error: "transcript must be base64-encoded gzip" } };
+  }
+  // The transcript exactly as the client sent it — subagents spliced in, paths
+  // masked, secrets redacted — which is what an eval has to read to measure
+  // what production reads. The newest upload of a session replaces the last.
+  if (process.env.MOCK_API_KEEP) {
+    mkdirSync(process.env.MOCK_API_KEEP, { recursive: true });
+    writeFileSync(join(process.env.MOCK_API_KEEP, `${basenameSafe(body.sessionId)}.jsonl`), text);
+  }
+  const deduplicated = uploads.some((upload) => upload.contentHash === body.contentHash);
+  const summary = {
+    sessionId: body.sessionId,
+    agent: body.agent ?? "claude",
+    claudeVersion: body.claudeVersion,
+    contentHash: body.contentHash,
+    repo: body.git?.remote,
+    branch: body.git?.branch,
+    records: session.records.length,
+    toolUses: session.toolUses.length,
+    tools: [...new Set(session.toolUses.map((use) => use.name))],
+    sidechainRecords: session.meta.sidechainRecords,
+    hasFileEdits: session.meta.hasFileEdits,
+    model: session.records.find((record) => typeof record.message?.model === "string")?.message.model,
+    deduplicated,
+    // When it arrived: a script timing a hook against the end of a session needs it.
+    receivedAt: new Date().toISOString(),
+  };
+  if (!deduplicated) uploads.push(summary);
+  console.log(`upload ${summary.agent} ${summary.sessionId}: ${JSON.stringify(summary)}`);
+  // A slow network, for a script measuring whether anything waits on the upload.
+  const delay = Number(process.env.MOCK_API_DELAY_MS) || 0;
+  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+  return { status: 200, body: { sessionId: body.sessionId, deduplicated } };
+}
+
 createServer(async (request, response) => {
   const [path, search = ""] = request.url.split("?");
+
+  if (path === "/api/v1/sessions") {
+    const { status, body } =
+      request.method === "POST" ? await receiveSession(request) : { status: 200, body: { uploads } };
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify(body));
+    return;
+  }
 
   if (path.startsWith("/r/")) {
     response.writeHead(302, { location: `/pr/${encodeURIComponent(decodeURIComponent(path.slice(3)))}` });

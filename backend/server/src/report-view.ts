@@ -5,7 +5,7 @@ import { structuredPatch } from "diff";
 import type { ContentBlock, ParsedSession, ToolUse, TranscriptRecord } from "isy/types";
 import { EDIT_TOOLS } from "isy/parser";
 import { detailOf } from "./evidence.js";
-import { uiAgent, uiPrTitle, uiSeverity } from "./serialize.js";
+import { uiAgent, uiModel, uiPrTitle, uiSeverity } from "./serialize.js";
 import type { UiAgent, UiSeverity } from "./serialize.js";
 import type { Signal } from "./stage2.js";
 
@@ -175,7 +175,14 @@ const KIND_BY_TOOL: Record<string, NodeKind> = {
   Bash: "exec",
   BashOutput: "exec",
   KillShell: "exec",
+  // Claude Code 2.1's names for the same calls: `Agent` was `Task`, and
+  // `TaskOutput`/`TaskStop` took over from `BashOutput`/`KillShell`.
+  PowerShell: "exec",
+  TaskOutput: "exec",
+  TaskStop: "exec",
+  LSP: "read",
   Task: "delegate",
+  Agent: "delegate",
   TodoWrite: "meta",
 };
 
@@ -300,6 +307,10 @@ const VERB: Record<string, string> = {
 /** Bookkeeping whose tool name is the harness's word rather than the reader's. */
 const NAMED: Record<string, string> = {
   TodoWrite: "Updating todo list",
+  TaskCreate: "Adding a task",
+  TaskUpdate: "Updating a task",
+  TaskList: "Checking the task list",
+  TaskGet: "Checking a task",
   // Codex asking the person at the terminal. The question is left out of the
   // label, the way a message's text is.
   request_user_input: "Asking the user",
@@ -830,8 +841,10 @@ export function transcriptMessages(session: ParsedSession): TranscriptMessageDat
 
     const output = use.result?.text ?? "";
     const failed = use.result?.isError === true;
+    // Any shell, not just `Bash`: 2.1 runs PowerShell on Windows, and its feed
+    // label already shows the command the drawer would otherwise leave out.
     const command =
-      use.name === "Bash" && typeof use.input.command === "string" ? use.input.command : undefined;
+      kindOfTool(use.name) === "exec" && typeof use.input.command === "string" ? use.input.command : undefined;
     // A failed read has an error message where the file would be, and that
     // belongs in the output rather than in a block pretending to be code.
     const code = use.name === "Read" && !failed ? codeOfRead(use) : undefined;
@@ -935,16 +948,22 @@ export interface ReportSource {
 }
 
 /**
- * Which model wrote the session, as the transcript recorded it. There is no
- * column for this and no need for one — the records carry it, and a report is
- * the only place that asks.
+ * The session's own model, as a person names it (`serialize.ts:uiModel`).
+ * There is no column for it and no need for one — the records carry it, and a
+ * report is the only place that asks. A subagent can run on another model, so
+ * the session's own records go first, and Claude Code stamps the messages it
+ * makes up itself — an interrupted turn, an API error — `<synthetic>`, which
+ * names no model at all.
  */
 function modelOf(session: ParsedSession): string | undefined {
+  let delegated: string | undefined;
   for (const record of session.records) {
     const model = record.message?.model;
-    if (typeof model === "string" && model.length > 0) return model;
+    if (typeof model !== "string" || model.length === 0 || model === "<synthetic>") continue;
+    if (record.isSidechain !== true) return uiModel(model);
+    delegated ??= model;
   }
-  return undefined;
+  return delegated === undefined ? undefined : uiModel(delegated);
 }
 
 /**

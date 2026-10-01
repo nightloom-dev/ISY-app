@@ -39,6 +39,14 @@ const REDACTION = [
     what: "A tool call touching a file whose name starts with .env loses its content, its old and new strings and its result — and so does the result that call returned.",
   },
   {
+    term: "Email addresses",
+    what: "Anything shaped like name@domain.tld, wherever it appears — a git log, a config file, a commit author.",
+  },
+  {
+    term: "Agent context",
+    what: "What Claude Code records for the model beside the conversation — your account's email and organisation, the system prompt with your CLAUDE.md and memory, connector instructions — goes up as its kind alone, with the content cut.",
+  },
+  {
     term: "Absolute paths",
     what: "Rewritten rather than blanked, because the path is what makes a note legible: under the working directory a path becomes repo-relative (src/a.ts), elsewhere under your home directory it becomes ~/…. Paths with no name in them — /etc, /usr, /root — are left alone.",
   },

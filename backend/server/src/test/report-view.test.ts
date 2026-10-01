@@ -519,8 +519,8 @@ test("sessions are sections with their own clock, not one glued timeline", () =>
   assert.equal(first.id, "sess-1");
   assert.equal(next.id, "sess-2");
   assert.equal(next.agent, "codex-cli");
-  // Read off the transcript: there is no column for it.
-  assert.equal(next.model, "claude-sonnet-4-5");
+  // Read off the transcript — there is no column for it — and named as a person would.
+  assert.equal(next.model, "Sonnet 4.5");
   assert.equal(first.model, undefined);
 
   // The second section restarts at zero instead of opening at +24:00:00.
@@ -985,6 +985,17 @@ test("a bash call carries its command apart from its output, and says it failed"
   assert.equal(message?.code, undefined);
 });
 
+test("a PowerShell call carries its command the way a bash call does", () => {
+  const session = parseLines([
+    assistant("a1", 0, [use("t1", "PowerShell", { command: "npm test" })]),
+    toolResult("r1", 1, "t1", "done"),
+  ]);
+
+  const [message] = transcriptMessages(session);
+  assert.equal(message?.command, "npm test");
+  assert.equal(message?.content, "done");
+});
+
 test("a read becomes a code block instead of output text", () => {
   const session = parseLines([
     assistant("a1", 0, [use("t1", "Read", { file_path: "src/a.ts" })]),
@@ -1225,4 +1236,59 @@ test("a duplicated transcript does not double the iteration count", () => {
   });
 
   assert.equal(report.friction.iterations, 1);
+});
+
+test("a section names the session's own model, not a subagent's or a made-up one", () => {
+  const record = (uuid: string, model: string, extra: object = {}) =>
+    JSON.stringify({
+      type: "assistant",
+      uuid,
+      timestamp: at(4),
+      message: { role: "assistant", model, content: [{ type: "text", text: "ok" }] },
+      ...extra,
+    });
+
+  const report = buildReportView({
+    analysisId: "an5",
+    repoFullName: "acme/api",
+    prNumber: 10,
+    prTitle: "Models",
+    signals: [],
+    tokens: 0,
+    sessions: [
+      {
+        id: "s1",
+        claudeSessionId: "sess-1",
+        agent: "claude",
+        startedAt: new Date(START),
+        endedAt: new Date(Date.parse(START) + 6_000),
+        parsed: parseLines([
+          // A subagent spliced in ahead of the session's first reply, and a
+          // message Claude Code wrote itself after an interrupted turn.
+          record("s1", "claude-haiku-4-5-20251001", { isSidechain: true }),
+          record("x1", "<synthetic>"),
+          record("m1", "claude-opus-5-5"),
+        ]),
+      },
+      {
+        id: "s2",
+        claudeSessionId: "sess-2",
+        agent: "claude",
+        startedAt: new Date(Date.parse(START) + 60_000),
+        endedAt: new Date(Date.parse(START) + 66_000),
+        parsed: parseLines([record("s2", "claude-haiku-4-5-20251001", { isSidechain: true })]),
+      },
+    ],
+  });
+
+  assert.deepEqual(report.sessions.map((section) => section.model), ["Opus 5.5", "Haiku 4.5"]);
+});
+
+test("a Claude Code 2.1 subagent call is a delegation, not bookkeeping", () => {
+  const session = parseLines([
+    assistant("a1", 0, [use("t1", "Agent", { description: "Fix the limiter", prompt: "fix" })]),
+    toolResult("r1", 5, "t1", "done"),
+  ]);
+  const [node] = feedNodes(session, Date.parse(START));
+  assert.equal(node?.kind, "delegate");
 });

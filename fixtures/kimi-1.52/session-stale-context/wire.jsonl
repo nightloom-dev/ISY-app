@@ -1,0 +1,45 @@
+{"type":"metadata","protocol_version":"1.10"}
+{"timestamp":1787047230,"message":{"type":"TurnBegin","payload":{"user_input":"add a retry around the job dispatch"}}}
+{"timestamp":1787047260,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 1"}}}
+{"timestamp":1787047290,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 1. Nothing surprising so far."}}}
+{"timestamp":1787047320,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 2"}}}
+{"timestamp":1787047350,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 2. Nothing surprising so far."}}}
+{"timestamp":1787047380,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 3"}}}
+{"timestamp":1787047410,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 3. Nothing surprising so far."}}}
+{"timestamp":1787047440,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 4"}}}
+{"timestamp":1787047470,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 4. Nothing surprising so far."}}}
+{"timestamp":1787047500,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 5"}}}
+{"timestamp":1787047530,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 5. Nothing surprising so far."}}}
+{"timestamp":1787047560,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 6"}}}
+{"timestamp":1787047590,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 6. Nothing surprising so far."}}}
+{"timestamp":1787047620,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 7"}}}
+{"timestamp":1787047650,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 7. Nothing surprising so far."}}}
+{"timestamp":1787047680,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 8"}}}
+{"timestamp":1787047710,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 8. Nothing surprising so far."}}}
+{"timestamp":1787047740,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 9"}}}
+{"timestamp":1787047770,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 9. Nothing surprising so far."}}}
+{"timestamp":1787047800,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 10"}}}
+{"timestamp":1787047830,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 10. Nothing surprising so far."}}}
+{"timestamp":1787047860,"message":{"type":"ToolCall","payload":{"type":"function","id":"call_stale_agent","function":{"name":"Agent","arguments":"{\"description\":\"Make the change\",\"prompt\":\"Make the change the user asked for.\",\"subagent_type\":\"coder\"}"},"extras":null}}}
+{"timestamp":1787047860,"message":{"type":"SubagentEvent","payload":{"parent_tool_call_id":"call_stale_agent","agent_id":"aa4e976a3","subagent_type":"coder","event":{"type":"ToolCall","payload":{"type":"function","id":"toolu_stale_22","function":{"name":"ReadFile","arguments":"{\"path\":\"/repo/src/dispatch.ts\"}"},"extras":null}}}}}
+{"timestamp":1787047890,"message":{"type":"SubagentEvent","payload":{"parent_tool_call_id":"call_stale_agent","agent_id":"aa4e976a3","subagent_type":"coder","event":{"type":"ToolResult","payload":{"tool_call_id":"toolu_stale_22","return_value":{"is_error":false,"output":"     1\texport function send(job) {\n     2\t  return post(job);\n     3\t}","message":"3 lines read from file starting from line 1. Total lines in file: 3. End of file reached.","display":[],"extras":null}}}}}}
+{"timestamp":1787047920,"message":{"type":"SubagentEvent","payload":{"parent_tool_call_id":"call_stale_agent","agent_id":"aa4e976a3","subagent_type":"coder","event":{"type":"ContentPart","payload":{"type":"text","text":"The dispatch is a single post call. I will wrap it in the retry helper."}}}}}
+{"timestamp":1787053650,"message":{"type":"SubagentEvent","payload":{"parent_tool_call_id":"call_stale_agent","agent_id":"aa4e976a3","subagent_type":"coder","event":{"type":"ToolCall","payload":{"type":"function","id":"toolu_stale_25","function":{"name":"StrReplaceFile","arguments":"{\"path\":\"/repo/src/dispatch.ts\",\"edit\":{\"old\":\"return post(job);\",\"new\":\"return retry(() => post(job), 3);\",\"replace_all\":false}}"},"extras":null}}}}}
+{"timestamp":1787053680,"message":{"type":"SubagentEvent","payload":{"parent_tool_call_id":"call_stale_agent","agent_id":"aa4e976a3","subagent_type":"coder","event":{"type":"ToolResult","payload":{"tool_call_id":"toolu_stale_25","return_value":{"is_error":false,"output":"","message":"File successfully edited. Applied 1 edit(s) with 1 total replacement(s).","display":[],"extras":null}}}}}}
+{"timestamp":1787053710,"message":{"type":"SubagentEvent","payload":{"parent_tool_call_id":"call_stale_agent","agent_id":"aa4e976a3","subagent_type":"coder","event":{"type":"ToolCall","payload":{"type":"function","id":"toolu_stale_27","function":{"name":"Shell","arguments":"{\"command\":\"npm test\"}"},"extras":null}}}}}
+{"timestamp":1787053740,"message":{"type":"SubagentEvent","payload":{"parent_tool_call_id":"call_stale_agent","agent_id":"aa4e976a3","subagent_type":"coder","event":{"type":"ToolResult","payload":{"tool_call_id":"toolu_stale_27","return_value":{"is_error":false,"output":"40 passing","message":"Command executed successfully.","display":[],"extras":null}}}}}}
+{"timestamp":1787053740,"message":{"type":"ToolResult","payload":{"tool_call_id":"call_stale_agent","return_value":{"is_error":false,"output":"agent_id: aa4e976a3\nresumed: false\nactual_subagent_type: coder\nstatus: completed\n\n[summary]\nDone.","message":"","display":[],"extras":null}}}}
+{"timestamp":1787053770,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 1"}}}
+{"timestamp":1787053800,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 1. Nothing surprising so far."}}}
+{"timestamp":1787053830,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 2"}}}
+{"timestamp":1787053860,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 2. Nothing surprising so far."}}}
+{"timestamp":1787053890,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 3"}}}
+{"timestamp":1787053920,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 3. Nothing surprising so far."}}}
+{"timestamp":1787053950,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 4"}}}
+{"timestamp":1787053980,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 4. Nothing surprising so far."}}}
+{"timestamp":1787054010,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 5"}}}
+{"timestamp":1787054040,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 5. Nothing surprising so far."}}}
+{"timestamp":1787054070,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 6"}}}
+{"timestamp":1787054100,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 6. Nothing surprising so far."}}}
+{"timestamp":1787054130,"message":{"type":"TurnBegin","payload":{"user_input":"carry on with step 7"}}}
+{"timestamp":1787054160,"message":{"type":"ContentPart","payload":{"type":"text","text":"Working on step 7. Nothing surprising so far."}}}

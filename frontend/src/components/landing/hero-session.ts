@@ -237,7 +237,7 @@ export const HERO_REPORT_SESSION: ReportSession = {
   startedAt: "2026-08-26T16:58:00.000Z",
   durationSec: 232,
   agent: "claude-code",
-  model: "claude-sonnet-5",
+  model: "Sonnet 5",
   endedAtSec: 232,
   items: FEED,
 }

@@ -1,0 +1,16 @@
+{
+  "agent_id": "a7632cf0b",
+  "subagent_type": "coder",
+  "status": "idle",
+  "description": "Make the change",
+  "created_at": 1787047860,
+  "updated_at": 1787048370,
+  "last_task_id": null,
+  "launch_spec": {
+    "agent_id": "a7632cf0b",
+    "subagent_type": "coder",
+    "model_override": null,
+    "effective_model": null,
+    "created_at": 1787047860
+  }
+}

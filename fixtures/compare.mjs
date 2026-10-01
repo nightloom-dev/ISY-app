@@ -1,12 +1,19 @@
 // Runs every induced session through stage 0 once per CLI: as Claude Code
-// stored it, as Kimi CLI would have, as Codex CLI would have. Every file
-// describes the same session, so a difference is that CLI's adapter losing or
-// inventing something.
+// stored it, as Kimi CLI would have (the older `context.jsonl` and the 1.52
+// event log), as Kimi Code 2.1.1 writes it (a log per agent), as Codex CLI
+// would have, and as Claude Code 2.1.285 writes it now — a subagent's file
+// beside the session, a compaction the rest of the session is read past,
+// reasoning with no text. Every file describes the same session, so a
+// difference is that format's reader losing or inventing something.
+//
+// The main path crossing a compaction is not tested here: stage 0 needs it
+// only for a rewind before one, and no induced session rewinds. The CLI's own
+// `parser.test.ts` covers it ("follows a compaction back to the work before it").
 //
 // Record indices legitimately differ between the two shapes, so this compares
 // what the signal actually is — category, file, wording — not where it sat.
 import { execFile } from "node:child_process";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -24,13 +31,22 @@ async function analyse(dir) {
 
   const report = JSON.parse(stdout);
   const byName = new Map();
+  const twice = new Set();
   for (const session of report.sessions) {
-    // A Kimi session is a directory (`session-<name>/context.jsonl`), the other
-    // two are files, so the name is whichever of the two carries it.
-    const name = session.file
-      .replace(/^.*session-/, "")
-      .replace(/\/[^/]*$/, "")
+    // A session is the corpus entry its file sits in: `session-<name>.jsonl`,
+    // or a `session-<name>/` folder — a Kimi session, or the subagents beside
+    // a Claude one. Two results under one name are a subagent's file analysed
+    // as a session of its own, which a reader must never do: kept apart, the
+    // subagent alone reproduces most of its session's findings, and would
+    // pass for it.
+    const name = relative(join(ROOT, "fixtures", dir), session.file)
+      .split(/[\\/]/)[0]
+      .replace(/^session-/, "")
       .replace(/\.jsonl$/, "");
+    if (byName.has(name)) {
+      twice.add(name);
+      continue;
+    }
     byName.set(name, {
       eligible: session.eligible,
       reason: session.reason ?? null,
@@ -40,7 +56,7 @@ async function analyse(dir) {
         .sort(),
     });
   }
-  return byName;
+  return { byName, twice };
 }
 
 /**
@@ -71,18 +87,41 @@ const KNOWN_DETAIL_DIFFERENCES = {
   },
 };
 
+/**
+ * Session-level flags a format must report differently, keyed by adapter and
+ * session: the value is required, not merely allowed, since a reader that
+ * lost the difference would otherwise pass.
+ *
+ * Claude Code 2.1.285 — the projection keeps each `thinking` block's signature
+ * and drops its text, which is how 2.1 records most reasoning. `known_gap` is
+ * read out of that text by stage 2, so with none left it is unreachable: the
+ * flag says what the transcript holds, not what the model thought.
+ */
+const EXPECTED_FLAGS = {
+  "claude-2.1.285": {
+    "known-gap": { knownGapReachable: false },
+  },
+};
+
 const signalKey = (signal) => signal.split(" :: ")[0];
 
 const ADAPTERS = [
-  { dir: "kimi", label: "Kimi" },
+  { dir: "kimi", label: "Kimi (context.jsonl)" },
+  { dir: "kimi-1.52", label: "Kimi CLI 1.52" },
+  { dir: "kimi-code-2.1.1", label: "Kimi Code 2.1.1" },
   { dir: "codex", label: "Codex" },
+  { dir: "claude-2.1.285", label: "Claude Code 2.1.285" },
 ];
 
-const claude = await analyse("induced");
+const { byName: claude, twice: claudeTwice } = await analyse("induced");
 let failed = 0;
+if (claudeTwice.size > 0) {
+  failed += claudeTwice.size;
+  console.log(`\nClaude Code: analysed twice — ${[...claudeTwice].join(", ")}`);
+}
 
 for (const adapter of ADAPTERS) {
-  const other = await analyse(adapter.dir);
+  const { byName: other, twice } = await analyse(adapter.dir);
   const allowedFor = KNOWN_DETAIL_DIFFERENCES[adapter.dir] ?? {};
   console.log(`\n${adapter.label} vs Claude Code`);
 
@@ -92,12 +131,18 @@ for (const adapter of ADAPTERS) {
 
     const problems = [];
     const notes = [];
+    if (twice.has(name)) problems.push("analysed twice: a subagent's file read as a session of its own");
     if (!b) problems.push(`missing from the ${adapter.label} corpus`);
     else {
       if (a.eligible !== b.eligible) problems.push(`eligible ${a.eligible} vs ${b.eligible}`);
       if (a.reason !== b.reason) problems.push(`reason ${a.reason} vs ${b.reason}`);
-      if (a.knownGapReachable !== b.knownGapReachable) {
-        problems.push(`knownGapReachable ${a.knownGapReachable} vs ${b.knownGapReachable}`);
+      const expected = EXPECTED_FLAGS[adapter.dir]?.[name]?.knownGapReachable;
+      if (expected !== undefined && b.knownGapReachable !== expected) {
+        problems.push(`knownGapReachable ${b.knownGapReachable}, expected ${expected}`);
+      } else if (a.knownGapReachable !== b.knownGapReachable) {
+        const flag = `knownGapReachable ${a.knownGapReachable} vs ${b.knownGapReachable}`;
+        if (expected !== undefined) notes.push(`${flag}, as expected`);
+        else problems.push(flag);
       }
       const allowed = allowedFor[name] ?? [];
       const accepted = (signal) => {
@@ -132,6 +177,14 @@ for (const adapter of ADAPTERS) {
     failed += 1;
     console.log(`  DIFFERS  ${name}`);
     for (const problem of problems) console.log(`             ${problem}`);
+  }
+
+  // A session the reference corpus does not have is one the reader made up.
+  for (const name of [...other.keys()].sort()) {
+    if (claude.has(name)) continue;
+    failed += 1;
+    console.log(`  DIFFERS  ${name}`);
+    console.log("             not in the Claude Code corpus");
   }
 }
 
