@@ -31,7 +31,8 @@ export interface Finding {
 }
 
 export interface SummaryPanelProps {
-  pr: { title: string; repo: string; number: number; url: string }
+  // no url: a demo pr that isn't on github, rendered without a link
+  pr: { title: string; repo: string; number: number; url?: string }
   friction: FrictionIndexProps
   counts: Record<Severity, number>
   activeFilters: Set<Severity>
@@ -102,10 +103,12 @@ export function SummaryPanel({
               #{pr.number}
             </span>
             <span className="flex-1" />
-            <ExternalLink
-              aria-hidden
-              className="size-2.75 shrink-0 text-fg-muted transition-[color] duration-fast ease-isy group-hover/pr:text-fg-strong"
-            />
+            {pr.url && (
+              <ExternalLink
+                aria-hidden
+                className="size-2.75 shrink-0 text-fg-muted transition-[color] duration-fast ease-isy group-hover/pr:text-fg-strong"
+              />
+            )}
           </span>
           <span className="clamp-2 text-body text-fg-strong">{pr.title}</span>
         </a>

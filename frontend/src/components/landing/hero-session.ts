@@ -244,9 +244,8 @@ export const HERO_REPORT_SESSION: ReportSession = {
 
 export const HERO_PR = {
   title: "Reset the local database after the stuck migration",
-  repo: "octo-labs/shop-api",
+  repo: "example/shop-api",
   number: 482,
-  url: "https://github.com/octo-labs/shop-api/pull/482",
 }
 
 export const HERO_FRICTION = {
