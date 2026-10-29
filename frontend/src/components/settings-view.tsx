@@ -197,7 +197,7 @@ export function SettingsView({
                 <Section label="Silence">
                   <CheckRow
                     label="Say nothing about my sessions"
-                    hint="ISY still analyses, and posts no comment."
+                    hint="No analysis and no comment on a pull request whose sessions are all yours."
                     checked={
                       settings.disabled === true || repo?.disabled === true
                     }
