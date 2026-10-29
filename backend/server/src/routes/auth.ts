@@ -245,8 +245,9 @@ function successPage(login: string, token: string, keysUrl: string): string {
 <h1>Connected as ${escapeHtml(login)}</h1>
 <p>Run this in your terminal to finish the setup:</p>
 <pre><code>${escapeHtml(command)}</code></pre>
-<p class="warn">This token is shown once and grants upload access to your account. Store it in
-<code>~/.isy/config.json</code> and nowhere else. Run <code>npx @nightloom/isy logout</code> to revoke it.</p>
+<p class="warn">This token is shown once and grants access to your account. Store it in
+<code>~/.isy/config.json</code> and nowhere else. <code>npx @nightloom/isy logout</code> only deletes it
+from that file: the token stays valid until you revoke it at the address below.</p>
 <p>Lost it, or setting up a second machine? Every key this account has is at
 <a href="${escapeHtml(keysUrl)}">${escapeHtml(keysUrl)}</a> — make one there, revoke one there.</p>
 </body>
