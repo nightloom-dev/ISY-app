@@ -112,6 +112,19 @@ export function analyzePrJob(event: unknown): AnalyzePrPayload | undefined {
   };
 }
 
+/**
+ * The pull request this event shows as a draft. A draft is not analysed, and an
+ * upload must not replay the payload stored before it became one either: that
+ * payload's head goes stale with the next push. `ready_for_review` stores a
+ * fresh one.
+ */
+export function draftPr(event: unknown): { repoFullName: string; prNumber: number } | undefined {
+  const { number, pull_request: pullRequest, repository } = (event ?? {}) as PullRequestEvent;
+  const repoFullName = repository?.full_name;
+  if (pullRequest?.draft !== true || !repoFullName || typeof number !== "number") return undefined;
+  return { repoFullName, prNumber: number };
+}
+
 export type PrState = "open" | "closed" | "merged";
 
 export interface PrStateEvent {

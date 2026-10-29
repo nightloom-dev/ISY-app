@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { analyzePrJob, prStateEvent, verifySignature } from "../webhooks.js";
+import { analyzePrJob, draftPr, prStateEvent, verifySignature } from "../webhooks.js";
 
 const SECRET = "webhook-secret";
 const HEAD_SHA = "a".repeat(40);
@@ -118,6 +118,15 @@ test("analyzePrJob names the author of a pull request from a fork, and only then
     analyzePrJob(event({ pull_request: { ...(head({ full_name: "stranger/api" }) as object), user: undefined } })),
     undefined,
   );
+});
+
+test("draftPr names a pull request that is a draft now, whatever the action", () => {
+  const draft = pullRequest({ draft: true });
+  for (const action of ["converted_to_draft", "synchronize", "opened", "reopened"]) {
+    assert.deepEqual(draftPr(event({ action, pull_request: draft })), { repoFullName: "acme/api", prNumber: 42 });
+  }
+  assert.equal(draftPr(event({ action: "ready_for_review" })), undefined);
+  assert.equal(draftPr(event({ pull_request: draft, repository: {} })), undefined);
 });
 
 test("a close carries whether it was a merge, and a reopen undoes both", () => {

@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { prisma } from "../db.js";
+import { Prisma } from "../generated/prisma/client.js";
 import { enqueueAnalyzePr } from "../queue.js";
-import { analyzePrJob, prStateEvent, verifySignature } from "../webhooks.js";
+import { analyzePrJob, draftPr, prStateEvent, verifySignature } from "../webhooks.js";
 
 /** PR events are a few kilobytes; the default 1 MB limit would already do. */
 const WEBHOOK_BODY_BYTES = 1024 * 1024;
@@ -52,6 +53,11 @@ export async function registerWebhookRoutes(app: FastifyInstance): Promise<void>
         create: state,
         update: { state: state.state },
       });
+    }
+
+    const draft = draftPr(request.body);
+    if (draft) {
+      await prisma.prState.updateMany({ where: draft, data: { analyzePayload: Prisma.DbNull } });
     }
 
     const payload = analyzePrJob(request.body);
