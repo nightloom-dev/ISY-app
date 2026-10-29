@@ -81,6 +81,16 @@ export async function matchSessions(input: MatchInput): Promise<Match> {
   return pickMatch(byShas, byBranch);
 }
 
+/** The sessions of one GitHub login: a fork's pull request takes no one else's. */
+export async function authoredBy(login: string, sessions: Session[]): Promise<Session[]> {
+  const users = await prisma.user.findMany({
+    where: { githubLogin: { equals: login, mode: "insensitive" } },
+    select: { id: true },
+  });
+  const ids = new Set(users.map((user) => user.id));
+  return sessions.filter((session) => ids.has(session.userId));
+}
+
 /**
  * The matched sessions whose authors work on the repository.
  *

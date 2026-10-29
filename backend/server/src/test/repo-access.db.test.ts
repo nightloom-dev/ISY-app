@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Octokit } from "@octokit/rest";
 import { reposOf, userRepos } from "../auth.js";
 import { prisma } from "../db.js";
-import { matchSessions, withRepoAccess } from "../matching.js";
+import { authoredBy, matchSessions, withRepoAccess } from "../matching.js";
 
 const database = await prisma.$queryRaw`select 1`.then(
   () => true,
@@ -122,6 +122,11 @@ test("naming a repository in an upload opens nothing: GitHub decides who reads i
   assert.deepEqual(
     kept.map((session) => session.id).sort(),
     [own.id, owned.id].sort(),
+  );
+  // A fork's pull request: a teammate's session on the same branch stays out.
+  assert.deepEqual(
+    (await authoredBy(stranger.githubLogin.toUpperCase(), sessions)).map((session) => session.claudeSessionId),
+    ["stranger-session"],
   );
   // Here an outage throws, so the job retries instead of dropping everyone.
   await assert.rejects(withRepoAccess(github(() => 502), REPO, sessions));

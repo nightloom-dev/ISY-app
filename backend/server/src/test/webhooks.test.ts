@@ -17,7 +17,8 @@ function pullRequest(overrides: Record<string, unknown> = {}): unknown {
     draft: false,
     created_at: CREATED_AT,
     title: "Add the API",
-    head: { sha: HEAD_SHA, ref: "feat/api" },
+    head: { sha: HEAD_SHA, ref: "feat/api", repo: { full_name: "acme/api" } },
+    user: { login: "dev" },
     ...overrides,
   };
 }
@@ -100,6 +101,23 @@ test("analyzePrJob returns what the worker needs, and nothing when a field is mi
   );
   assert.equal(analyzePrJob({}), undefined);
   assert.equal(analyzePrJob(undefined), undefined);
+});
+
+test("analyzePrJob names the author of a pull request from a fork, and only then", () => {
+  const head = (repo: unknown) => pullRequest({ head: { sha: HEAD_SHA, ref: "main", repo } });
+
+  assert.equal(analyzePrJob(event())?.forkAuthor, undefined);
+  assert.equal(
+    analyzePrJob(event({ pull_request: head({ full_name: "Acme/API" }) }))?.forkAuthor,
+    undefined,
+  );
+  assert.equal(analyzePrJob(event({ pull_request: head({ full_name: "stranger/api" }) }))?.forkAuthor, "dev");
+  // A deleted fork: GitHub sends `head.repo: null`.
+  assert.equal(analyzePrJob(event({ pull_request: head(null) }))?.forkAuthor, "dev");
+  assert.equal(
+    analyzePrJob(event({ pull_request: { ...(head({ full_name: "stranger/api" }) as object), user: undefined } })),
+    undefined,
+  );
 });
 
 test("a close carries whether it was a merge, and a reopen undoes both", () => {

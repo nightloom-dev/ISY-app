@@ -25,7 +25,7 @@ import {
   llmTimeoutMs,
   loggingProvider,
 } from "./llm.js";
-import { matchSessions, withRepoAccess } from "./matching.js";
+import { authoredBy, matchSessions, withRepoAccess } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderFailed, renderNoSignals, renderReport, renderStarted } from "./report.js";
 import { candidateAllowed, combineUserSettings, narrow, parseUserSettings } from "./repo-config.js";
@@ -565,7 +565,10 @@ async function analyzePr(
   });
   // Before anything reads them: every row below records these ids, and a
   // recorded id puts the repository's runs on its author's meter (`auth.ts:reposOf`).
-  const sessions = await withRepoAccess(octokit, payload.repoFullName, match.sessions);
+  const matched = payload.forkAuthor
+    ? await authoredBy(payload.forkAuthor, match.sessions)
+    : match.sessions;
+  const sessions = await withRepoAccess(octokit, payload.repoFullName, matched);
   const matchedBy = match.matchedBy;
 
   const context = {
@@ -576,9 +579,15 @@ async function analyzePr(
     matchedBy,
   };
 
-  if (sessions.length < match.sessions.length) {
+  if (matched.length < match.sessions.length) {
+    log.info(
+      { ...context, dropped: match.sessions.length - matched.length },
+      "dropped sessions a fork's author did not write",
+    );
+  }
+  if (sessions.length < matched.length) {
     log.warn(
-      { ...context, dropped: match.sessions.length - sessions.length },
+      { ...context, dropped: matched.length - sessions.length },
       "dropped sessions whose authors do not work on this repository",
     );
   }

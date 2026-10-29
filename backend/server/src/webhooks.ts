@@ -24,6 +24,14 @@ export interface AnalyzePrPayload {
   prTitle: string;
   /** ISO string: the payload is stored as JSON, which has no date type. */
   prCreatedAt: string;
+  /**
+   * Set when the head lives in another repository. A fork's branch name and
+   * commits are its owner's to choose, so either could match sessions of the
+   * base repository's own people — who pass `matching.ts:withRepoAccess` — into a
+   * comment and a report link on a stranger's pull request. Only this login's
+   * sessions may join one.
+   */
+  forkAuthor?: string;
 }
 
 /** Checks `X-Hub-Signature-256` against the raw body. */
@@ -44,7 +52,8 @@ interface PullRequestEvent {
     merged?: boolean;
     created_at?: string;
     title?: string;
-    head?: { sha?: string; ref?: string };
+    head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
+    user?: { login?: string };
   };
   repository?: { full_name?: string };
   installation?: { id?: number };
@@ -73,7 +82,12 @@ export function analyzePrJob(event: unknown): AnalyzePrPayload | undefined {
   const branch = pullRequest?.head?.ref;
   const prCreatedAt = pullRequest?.created_at;
   const installationId = installation?.id;
+  // A deleted fork arrives with `head.repo: null`, so anything but the base's own
+  // name counts as a fork.
+  const fromFork = pullRequest?.head?.repo?.full_name?.toLowerCase() !== repoFullName?.toLowerCase();
+  const author = pullRequest?.user?.login;
   if (
+    (fromFork && !author) ||
     !repoFullName ||
     !prHeadSha ||
     !branch ||
@@ -94,6 +108,7 @@ export function analyzePrJob(event: unknown): AnalyzePrPayload | undefined {
     // Not part of the required set: a title is a label, and a missing one is no
     // reason to skip an analysis.
     prTitle: pullRequest?.title ?? "",
+    ...(fromFork ? { forkAuthor: author } : {}),
   };
 }
 
