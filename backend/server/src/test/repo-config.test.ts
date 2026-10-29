@@ -108,6 +108,58 @@ ignore_paths:
   assert.ok(pathIgnored("./vendor/x.js", config));
 });
 
+test("ignore_paths globs match exactly what their regular expressions used to", () => {
+  // The translation the matcher replaced, kept as the reference.
+  const reference = (glob: string) =>
+    new RegExp(
+      `^${glob
+        .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+        .replace(/\*\*\//g, "\u0000")
+        .replace(/\*\*/g, "\u0001")
+        .replace(/\*/g, "[^/]*")
+        .replace(/\?/g, "[^/]")
+        .split("\u0000")
+        .join("(?:.*/)?")
+        .split("\u0001")
+        .join(".*")}$`,
+    );
+  const normalize = (path: string) => path.replace(/^\.?\/+/, "");
+  const globs = ["vendor/**", "**/*.generated.*", "src/*.ts", "a?c", "**", "*", "**/", "x/**/",
+    "**/x/**/y", "docs/**/*.md", "a**b", "a*b*c", "*.{js}", "(a)+[b]", "a.b", "./vendor/*"];
+  const paths = ["vendor/x.js", "vendor/", "vendor", "src/a.ts", "src/a/b.ts", "abc", "a/c", "x/y",
+    "q/x/r/y", "x/y/", "x/", "docs/a.md", "docs/a/b/c.md", "ab", "a/b", "a/x/b", "abcbc", "", "/",
+    "api.generated.ts", "src/db/schema.generated.ts", "*.{js}", "(a)+[b]", "a.b", "axb", "./vendor/x"];
+  for (const glob of globs) {
+    const config: RepoConfig = { ...DEFAULT_CONFIG, ignorePaths: [glob] };
+    for (const path of paths) {
+      assert.equal(
+        pathIgnored(path, config),
+        reference(normalize(glob)).test(normalize(path)),
+        `${glob} against ${path}`,
+      );
+    }
+  }
+});
+
+test("a glob of nothing but stars against a long path still answers at once", () => {
+  const config = parseRepoConfig(
+    `ignore_paths:\n  - "${"*a".repeat(60)}b"\n  - "${"**a".repeat(60)}b"\n`,
+  );
+  assert.equal(config.ignorePaths.length, 2);
+  const started = performance.now();
+  assert.ok(!pathIgnored("a".repeat(4000), config));
+  assert.ok(performance.now() - started < 1000);
+});
+
+test("ignore_paths keeps at most fifty globs of a sane length", () => {
+  const many = Array.from({ length: 60 }, (_, i) => `  - "dir${i}/**"`).join("\n");
+  assert.equal(parseRepoConfig(`ignore_paths:\n${many}\n`).ignorePaths.length, 50);
+  assert.deepEqual(
+    parseRepoConfig(`ignore_paths:\n  - "${"x".repeat(201)}"\n  - "vendor/**"\n`).ignorePaths,
+    ["vendor/**"],
+  );
+});
+
 test("a signal is dropped only when every file it names is ignored", () => {
   const config: RepoConfig = { ...DEFAULT_CONFIG, ignorePaths: ["vendor/**"] };
 

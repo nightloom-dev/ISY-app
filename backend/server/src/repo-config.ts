@@ -76,9 +76,21 @@ function readCategories(
   return known;
 }
 
+/**
+ * Every glob is matched against every flagged path, so both the count and the
+ * length are bounded: the shapes in use are a few characters long.
+ */
+const MAX_GLOBS = 50;
+const MAX_GLOB_LENGTH = 200;
+
 function readStrings(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value.filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
+  return value
+    .filter(
+      (entry): entry is string =>
+        typeof entry === "string" && entry.length > 0 && entry.length <= MAX_GLOB_LENGTH,
+    )
+    .slice(0, MAX_GLOBS);
 }
 
 /**
@@ -121,28 +133,58 @@ export function parseRepoConfig(text: string, log?: FastifyBaseLogger): RepoConf
   };
 }
 
-/** Stand-ins held while the single stars translate, so `**` survives them. */
-// Escaped, never raw bytes: a NUL in the source makes git treat the file as binary.
-const ANY_DIRS = "\u0000";
-const ANY = "\u0001";
+// A glob as tokens: `**/` is any run of whole directories, `**` anything, `*`
+// and `?` anything inside one segment; every other character stands for itself.
+// Enough for the two shapes `.isy.yml` actually uses, `vendor/**` and
+// `**/*.generated.*`. Line comments, because a block comment ends at `**/`.
+function globTokens(glob: string): string[] {
+  return glob.match(/\*\*\/|\*\*|[^]/g) ?? [];
+}
 
-// ponytail: one regular expression per glob — `**` crosses separators, `*` and
-// `?` do not. Enough for the two shapes `.isy.yml` actually uses, `vendor/**`
-// and `**/*.generated.*`; reach for a matcher library only when a repository
-// turns up needing brace expansion or negation.
-function globToRegExp(glob: string): RegExp {
-  const source = glob
-    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    // `**/` is zero or more directories, so `**/x.ts` has to match a bare `x.ts` too.
-    .replace(/\*\*\//g, ANY_DIRS)
-    .replace(/\*\*/g, ANY)
-    .replace(/\*/g, "[^/]*")
-    .replace(/\?/g, "[^/]")
-    .split(ANY_DIRS)
-    .join("(?:.*/)?")
-    .split(ANY)
-    .join(".*");
-  return new RegExp(`^${source}$`);
+// Steps every place the glob could be at through the path together, instead of
+// trying them one after another the way a regular expression does. Both sides
+// are an uploader's — the glob from their settings or `.isy.yml`, the path from
+// their transcript — and backtracking a handful of stars over a long enough
+// path holds the one process that also serves the API for minutes.
+//
+// A state `n` waits at token `n`; `~n` is inside the `**/` at `n` and still owes
+// the slash that ends it.
+function globMatches(tokens: readonly string[], path: string): boolean {
+  let states = withEmpty(tokens, [0]);
+  for (let i = 0; i < path.length && states.size > 0; i++) {
+    const char = path[i];
+    const next: number[] = [];
+    for (const state of states) {
+      if (state < 0) {
+        next.push(state);
+        if (char === "/") next.push(~state + 1);
+        continue;
+      }
+      const token = tokens[state];
+      if (token === "**/") {
+        next.push(~state);
+        if (char === "/") next.push(state + 1);
+      } else if (token === "**" || (token === "*" && char !== "/")) {
+        next.push(state);
+      } else if (token === "?" ? char !== "/" : token === char) {
+        next.push(state + 1);
+      }
+    }
+    states = withEmpty(tokens, next);
+  }
+  return states.has(tokens.length);
+}
+
+/** The states plus everything a wildcard reaches by matching nothing. */
+function withEmpty(tokens: readonly string[], states: number[]): Set<number> {
+  const reached = new Set<number>();
+  for (let state = states.pop(); state !== undefined; state = states.pop()) {
+    if (reached.has(state)) continue;
+    reached.add(state);
+    const token = tokens[state];
+    if (token === "**/" || token === "**" || token === "*") states.push(state + 1);
+  }
+  return reached;
 }
 
 /** Paths arrive from a model reading a transcript, so they are normalised first. */
@@ -150,9 +192,13 @@ function normalizePath(path: string): string {
   return path.replace(/^\.?\/+/, "");
 }
 
+/** No file has a longer path (Linux's PATH_MAX), so nothing past it is worth matching. */
+const MAX_PATH_LENGTH = 4096;
+
 export function pathIgnored(path: string, config: RepoConfig): boolean {
   const normalized = normalizePath(path);
-  return config.ignorePaths.some((glob) => globToRegExp(normalizePath(glob)).test(normalized));
+  if (normalized.length > MAX_PATH_LENGTH) return false;
+  return config.ignorePaths.some((glob) => globMatches(globTokens(normalizePath(glob)), normalized));
 }
 
 function categoryEnabled(category: string, config: RepoConfig): boolean {
