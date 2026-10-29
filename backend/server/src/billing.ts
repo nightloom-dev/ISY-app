@@ -117,14 +117,21 @@ export async function billingAccounts(
   const owners = [...new Set(userIds)];
   if (owners.length === 0) return [];
 
-  const seats = await prisma.membership.findMany({
-    where: { workspace: { members: { some: { userId: { in: owners } } } } },
-    select: {
-      userId: true,
-      workspaceId: true,
-      workspace: { select: { plan: true, seats: true, renewsAt: true } },
-    },
-  });
+  // A seat ends with the workspace's term, and nothing deletes the row when it
+  // does. A lapsed workspace is therefore no pool at all: its members are back
+  // on their own plans, a seat each — read the way `auth.ts:userTier` reads it,
+  // and not as free times the seats it once paid for.
+  const now = new Date();
+  const seats = (
+    await prisma.membership.findMany({
+      where: { workspace: { members: { some: { userId: { in: owners } } } } },
+      select: {
+        userId: true,
+        workspaceId: true,
+        workspace: { select: { plan: true, seats: true, renewsAt: true } },
+      },
+    })
+  ).filter((seat) => effectiveTier(seat.workspace.plan, seat.workspace.renewsAt, now) !== "free");
 
   const byWorkspace = new Map<
     string,
@@ -146,7 +153,7 @@ export async function billingAccounts(
           select: { id: true, plan: true, renewsAt: true },
         });
 
-  // A seat ends with the workspace's term, whatever its holder's own plan says.
+  // A running seat wins over its holder's own plan, whatever that one says.
   const accounts = [...byWorkspace].map(([workspaceId, { workspace, members }]) =>
     accountOf(members[0]!, workspace.plan, workspace.renewsAt, members, {
       id: workspaceId,

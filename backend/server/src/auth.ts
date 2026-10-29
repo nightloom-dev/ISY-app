@@ -135,9 +135,9 @@ export async function requirePaid(request: FastifyRequest, reply: FastifyReply):
 
 /**
  * The plan this account is on. A seat in a workspace is what the person is on;
- * `User.plan` is what they fall back to when they leave it, which is why the
- * seat wins rather than the more generous of the two — a team seat is a plan
- * someone else is paying for.
+ * `User.plan` is what they fall back to when they leave it or its term ends,
+ * which is why the seat wins rather than the more generous of the two — a team
+ * seat is a plan someone else is paying for.
  */
 export async function userTier(userId: string): Promise<Tier> {
   const row = await prisma.user.findUnique({
@@ -149,12 +149,14 @@ export async function userTier(userId: string): Promise<Tier> {
     },
   });
   // A seat has no end date of its own — the workspace is paid for as a whole —
-  // so a seat ends when the workspace's term does, whatever the personal one says.
+  // so a seat ends when the workspace's term does. Nothing deletes the row
+  // then, so a lapsed seat reads as no seat: the holder is back on their own
+  // plan, which may still be running (`billing.ts:billingAccounts` agrees).
   const now = new Date();
-  if (row?.membership) {
-    return effectiveTier(row.membership.workspace.plan, row.membership.workspace.renewsAt, now);
-  }
-  return effectiveTier(row?.plan, row?.renewsAt, now);
+  const seat = row?.membership
+    ? effectiveTier(row.membership.workspace.plan, row.membership.workspace.renewsAt, now)
+    : "free";
+  return seat !== "free" ? seat : effectiveTier(row?.plan, row?.renewsAt, now);
 }
 
 /**

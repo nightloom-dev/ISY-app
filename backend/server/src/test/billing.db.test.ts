@@ -403,8 +403,21 @@ test("team seats are bought for a term, and a lapsed term is a lapsed seat", { s
       where: { id: resized.id },
       data: { renewsAt: new Date(now.getTime() - 1000) },
     });
-    assert.equal((await accountFor(ownerId)).tier, "free");
+    // The row is still there, and it is no pool: one seat of the owner's own
+    // plan, not free times the four seats the team once paid for.
+    const lapsed = await accountFor(ownerId);
+    assert.equal(lapsed.kind, "user");
+    assert.equal(lapsed.tier, "free");
+    assert.equal(lapsed.analyses, PLANS.free.analyses);
     assert.equal(await userTier(ownerId), "free");
+
+    // So a personal plan still running underneath is what the owner is on again.
+    await prisma.user.update({
+      where: { id: ownerId },
+      data: { plan: "solo", renewsAt: new Date(now.getTime() + 100 * DAY_MS) },
+    });
+    assert.equal((await accountFor(ownerId)).tier, "solo");
+    assert.equal(await userTier(ownerId), "solo");
   } finally {
     await prisma.workspace.deleteMany({ where: { members: { some: { userId: ownerId } } } });
     await prisma.user.delete({ where: { id: ownerId } });
