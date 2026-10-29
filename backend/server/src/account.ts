@@ -461,10 +461,11 @@ export function visibleRepos(tier: Tier, repos: readonly string[]): string[] {
  * calendar month, in UTC for the same reason `daysLeft` is computed here — a
  * month boundary read in two zones is two different months.
  *
- * `renewsAt` deliberately does not move this boundary. Nothing writes that
- * column (`schema.prisma`), so a cycle anchored to it would be anchored to
- * nothing; when a provider starts writing it, this is the single function that
- * has to learn about it.
+ * `renewsAt` deliberately does not move this boundary: the cycle is the
+ * calendar month whatever day a term was bought, as `/terms` says, and the term
+ * itself is counted in days (`TERM_DAYS`). A cycle anchored to the term would
+ * need the day it started, which no column holds; if that changes, this is the
+ * single function that has to learn about it.
  */
 export function cycleWindow(now: Date): { start: Date; end: Date } {
   const year = now.getUTCFullYear();
