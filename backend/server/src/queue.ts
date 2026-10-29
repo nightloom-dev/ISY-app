@@ -270,10 +270,20 @@ export async function claimJob(): Promise<Job | undefined> {
   return rows[0];
 }
 
-/** Returns jobs whose worker died mid-run to the queue. */
+/**
+ * Returns jobs whose worker died mid-run to the queue. One whose retries are
+ * spent fails instead: a job that kills the process every time it runs would
+ * otherwise take it down again every fifteen minutes, for good.
+ */
 async function reclaimStale(log: FastifyBaseLogger): Promise<void> {
+  const stale = { status: "running", lockedAt: { lt: new Date(Date.now() - STALE_LOCK_MS) } };
+  const spent = await prisma.job.updateMany({
+    where: { ...stale, attempts: { gt: RETRY_DELAYS_MS.length } },
+    data: { status: "failed", lockedAt: null, lastError: "the worker stopped mid-run with no attempts left" },
+  });
+  if (spent.count > 0) log.error({ count: spent.count }, "failed stale jobs with no attempts left");
   const { count } = await prisma.job.updateMany({
-    where: { status: "running", lockedAt: { lt: new Date(Date.now() - STALE_LOCK_MS) } },
+    where: stale,
     data: { status: "pending", lockedAt: null },
   });
   if (count > 0) log.warn({ count }, "returned stale running jobs to the queue");

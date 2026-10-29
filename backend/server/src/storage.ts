@@ -6,6 +6,13 @@ import { maskTranscript } from "./mask.js";
 
 const gunzipAsync = promisify(gunzip);
 
+/**
+ * An upload is checked only for the gzip magic, and a few megabytes of it can
+ * inflate to more memory than the host has. Past this a transcript would not
+ * fit in one string anyway: V8 stops a little over 512 MB.
+ */
+export const MAX_TRANSCRIPT_BYTES = 256 * 1024 * 1024;
+
 function dataDir(): string {
   return resolve(process.env.ISY_DATA_DIR ?? "data");
 }
@@ -45,7 +52,7 @@ export async function storeTranscript(
  */
 export async function readTranscript(rawPath: string): Promise<string> {
   const compressed = await readFile(rawPath);
-  const plain = await gunzipAsync(compressed);
+  const plain = await gunzipAsync(compressed, { maxOutputLength: MAX_TRANSCRIPT_BYTES });
   return maskTranscript(plain.toString("utf8"));
 }
 

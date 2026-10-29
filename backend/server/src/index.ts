@@ -27,7 +27,11 @@ app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, bo
 
   if (/\bgzip\b/i.test(request.headers["content-encoding"] ?? "")) {
     try {
-      raw = gunzipSync(raw, { maxOutputLength: MAX_BODY_BYTES * 2 });
+      // Each route's own limit, not the upload's: this runs before any handler,
+      // so a webhook would otherwise inflate 100 MB for a sender whose signature
+      // nobody has checked yet.
+      const limit = request.routeOptions.bodyLimit ?? MAX_BODY_BYTES;
+      raw = gunzipSync(raw, { maxOutputLength: limit * 2 });
     } catch (cause) {
       const tooLarge = (cause as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE";
       done(
