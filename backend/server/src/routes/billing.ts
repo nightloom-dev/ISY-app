@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { PLANS, effectiveTier, parsePurchase, purchasePrice } from "../account.js";
 import type { Purchase } from "../account.js";
 import { authenticate } from "../auth.js";
-import { accountFor, applyPurchase } from "../billing.js";
+import { accountFor, applyPurchase, planRefusal } from "../billing.js";
 import { prisma } from "../db.js";
 import { createInvoice, heleketConfig, orderData, readOrder, verifyNotice } from "../heleket.js";
 import { createRateLimiter, randomId } from "../tokens.js";
@@ -34,7 +34,8 @@ const OFF = "payments are not switched on on this server";
 
 /**
  * Why this account may not buy this, or nothing. A purchase that would change
- * nothing the account can see is refused before money moves, not after.
+ * nothing the account can see, or take away what it already paid for, is
+ * refused before money moves, not after.
  */
 async function refusal(userId: string, purchase: Purchase): Promise<string | undefined> {
   if (purchase.item === "credits") {
@@ -42,8 +43,11 @@ async function refusal(userId: string, purchase: Purchase): Promise<string | und
     const { tier } = await accountFor(userId);
     return PLANS[tier].credits ? undefined : "credits are spent only on a paid plan — choose a plan first";
   }
-  // A seat wins over the personal plan (`auth.ts:userTier`), so a plan bought
-  // under one would sit unused until the seat is gone. A lapsed seat is gone.
+  // A personal plan under a running seat, or over another plan's running term,
+  // would cost days the account already has (`billing.ts:planRefusal`).
+  if (purchase.item !== "team") return planRefusal(userId, purchase.item);
+  // Seats are the owner's to renew: a member paying would be moved out of the
+  // team they sit in (`billing.ts:extendWorkspace`). A lapsed seat is gone.
   const seat = await prisma.membership.findUnique({
     where: { userId },
     select: { role: true, workspace: { select: { plan: true, renewsAt: true } } },
@@ -51,9 +55,7 @@ async function refusal(userId: string, purchase: Purchase): Promise<string | und
   if (!seat || effectiveTier(seat.workspace.plan, seat.workspace.renewsAt, new Date()) === "free") {
     return undefined;
   }
-  if (seat.role !== "owner") return "this account holds a team seat, and the team's owner renews it";
-  if (purchase.item !== "team") return "this account owns a team — renew its seats instead";
-  return undefined;
+  return seat.role === "owner" ? undefined : "this account holds a team seat, and the team's owner renews it";
 }
 
 export async function registerBillingRoutes(app: FastifyInstance): Promise<void> {

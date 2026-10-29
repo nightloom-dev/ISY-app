@@ -55,6 +55,7 @@ export async function registerCodeRoutes(app: FastifyInstance): Promise<void> {
 
       const result = await redeemCode(userId, String(request.body?.code ?? ""));
       if (result.refusal) return reply.code(400).send({ error: REFUSAL[result.refusal] });
+      if (result.conflict) return reply.code(409).send({ error: result.conflict });
 
       return {
         award: result.award,

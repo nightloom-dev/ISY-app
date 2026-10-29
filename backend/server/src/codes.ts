@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { PLANS, parseTier } from "./account.js";
 import type { Tier } from "./account.js";
-import { extendPlan, grantCredits } from "./billing.js";
+import { extendPlan, grantCredits, planRefusal } from "./billing.js";
 import { prisma } from "./db.js";
 
 /**
@@ -149,6 +149,8 @@ async function award(
 
 export interface Redeemed {
   refusal?: RedeemRefusal;
+  /** The code is fine and the account is not: what redeeming it now would cost, in words. */
+  conflict?: string;
   award?: Award;
   kind?: string;
 }
@@ -188,6 +190,13 @@ export async function redeemCode(userId: string, typed: string, now = new Date()
       where: { userId, code: { kind: "referral" } },
     });
     if (invited > 0) return { refusal: "already" };
+  }
+
+  // Asked before the redemption is written, so a refused code is still there to
+  // redeem once the plan in its way has ended.
+  if (row.grant === "plan") {
+    const conflict = await planRefusal(userId, parseTier(row.plan), now);
+    if (conflict) return { conflict };
   }
 
   try {

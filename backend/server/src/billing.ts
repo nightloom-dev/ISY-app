@@ -264,9 +264,12 @@ export async function grantCredits(
  *
  * Extending rather than replacing, but only when it is the same plan: a code
  * redeemed a week early should not eat the week, and converting the rest of one
- * plan into days of another would need a rate nobody could check. Used by a
- * redeemed code (`codes.ts`) and by a subscription payment — both are somebody
- * being put on a plan until a date. `db` is the payment's transaction.
+ * plan into days of another would need a rate nobody could check. A different
+ * plan therefore replaces the running term, which is why the checkout and a
+ * plan code ask `planRefusal` first; what still lands here — an account that
+ * changed between the invoice and the payment — is applied as it was paid.
+ * Used by a redeemed code (`codes.ts`) and by a subscription payment — both are
+ * somebody being put on a plan until a date. `db` is the payment's transaction.
  */
 export async function extendPlan(
   userId: string,
@@ -288,6 +291,49 @@ export async function extendPlan(
   const until = new Date(from.getTime() + days * DAY_MS);
   await db.user.update({ where: { id: userId }, data: { plan: tier, renewsAt: until } });
   return until;
+}
+
+/**
+ * Why putting this account on `plan` now would cost it something it already
+ * has, or nothing. Asked before anything is spent — the checkout before the
+ * invoice (`routes/billing.ts`), a plan code before it is redeemed
+ * (`codes.ts`) — because `extendPlan` cannot refuse: the money has moved by then.
+ *
+ * A running seat wins over the personal plan (`auth.ts:userTier`), so a plan
+ * put under one would run out unseen. A different plan replaces the running
+ * term instead of stacking on it, so a Solo year switched to a Pro month would
+ * lose ten paid months without a word: the switch waits until the term is down
+ * to its last day. A plan with no end date has nothing to stack on, only an end
+ * to put on it.
+ */
+export async function planRefusal(
+  userId: string,
+  plan: Tier,
+  now = new Date(),
+): Promise<string | undefined> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      plan: true,
+      renewsAt: true,
+      membership: { select: { role: true, workspace: { select: { plan: true, renewsAt: true } } } },
+    },
+  });
+  const seat = user?.membership;
+  if (seat && effectiveTier(seat.workspace.plan, seat.workspace.renewsAt, now) !== "free") {
+    return seat.role === "owner"
+      ? "this account owns a team — renew its seats instead"
+      : "this account holds a team seat, and the team's owner renews it";
+  }
+
+  const standing = effectiveTier(user?.plan, user?.renewsAt, now);
+  const until = user?.renewsAt;
+  if (standing === "free") return undefined;
+  if (until && (standing === plan || until.getTime() - now.getTime() <= DAY_MS)) return undefined;
+  const name = standing[0]!.toUpperCase() + standing.slice(1);
+  return until
+    ? `this account is on ${name} until ${until.toISOString().slice(0, 10)} — another plan would replace those days, not add to them`
+    : `this account is on ${name} with no end date, and a term would only put one on it`;
 }
 
 /**

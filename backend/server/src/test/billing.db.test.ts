@@ -8,6 +8,7 @@ import {
   checkQuota,
   creditBalance,
   grantCredits,
+  planRefusal,
   poolUsage,
   spendCredit,
 } from "../billing.js";
@@ -421,5 +422,45 @@ test("team seats are bought for a term, and a lapsed term is a lapsed seat", { s
   } finally {
     await prisma.workspace.deleteMany({ where: { members: { some: { userId: ownerId } } } });
     await prisma.user.delete({ where: { id: ownerId } });
+  }
+});
+
+test("a plan that would cut a running one short is refused, and the same plan still stacks", { skip: !database }, async () => {
+  const now = new Date();
+  const userId = await buyer(-101, "billing-db-test-switcher");
+  const until = (days: number) => new Date(now.getTime() + days * DAY_MS);
+  try {
+    assert.equal(await planRefusal(userId, "pro", now), undefined);
+
+    // Three hundred paid days of Solo: more Solo stacks on them (`extendPlan`),
+    // and Pro would replace them with thirty, so it is refused in words that
+    // name what is running and until when.
+    await prisma.user.update({ where: { id: userId }, data: { plan: "solo", renewsAt: until(300) } });
+    assert.equal(await planRefusal(userId, "solo", now), undefined);
+    assert.equal(
+      await planRefusal(userId, "pro", now),
+      `this account is on Solo until ${until(300).toISOString().slice(0, 10)} — another plan would replace those days, not add to them`,
+    );
+
+    // The last day is not worth stopping anybody for.
+    await prisma.user.update({ where: { id: userId }, data: { renewsAt: until(0.5) } });
+    assert.equal(await planRefusal(userId, "pro", now), undefined);
+
+    // A plan with no end date would only be given one, whichever plan it is.
+    await prisma.user.update({ where: { id: userId }, data: { renewsAt: null } });
+    assert.match((await planRefusal(userId, "solo", now)) ?? "", /no end date/);
+
+    // A running seat hides any personal plan; a lapsed one hides nothing.
+    await prisma.user.update({ where: { id: userId }, data: { plan: "free" } });
+    await applyPurchase(userId, { item: "team", term: "month", seats: 2, credits: 0 }, "heleket-db-test-switch", now);
+    assert.match((await planRefusal(userId, "pro", now)) ?? "", /owns a team/);
+    await prisma.workspace.updateMany({
+      where: { members: { some: { userId } } },
+      data: { renewsAt: new Date(now.getTime() - 1000) },
+    });
+    assert.equal(await planRefusal(userId, "pro", now), undefined);
+  } finally {
+    await prisma.workspace.deleteMany({ where: { members: { some: { userId } } } });
+    await prisma.user.delete({ where: { id: userId } });
   }
 });
