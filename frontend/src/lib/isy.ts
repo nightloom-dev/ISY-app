@@ -291,6 +291,7 @@ export type Verdict =
   | "published"
   | "reused"
   | "error"
+  | "over_limit"
   | "no_sessions"
   | "no_candidates"
   | "triage_declined"
@@ -301,6 +302,7 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
   published: "published",
   reused: "reused",
   error: "error",
+  over_limit: "over limit",
   no_sessions: "no sessions",
   no_candidates: "no candidates",
   triage_declined: "triage declined",
@@ -313,6 +315,7 @@ export const VERDICT_HINT: Record<Verdict, string> = {
   published: "A comment was posted on the pull request.",
   reused: "Nothing changed since the last run, so no model was called.",
   error: "The run failed before it reached a verdict.",
+  over_limit: "The plan's analyses, or its runs on this pull request, ran out before a model was called.",
   no_sessions: "No uploaded session matched this pull request.",
   no_candidates: "The detectors found nothing worth paying a model for.",
   triage_declined: "Triage read the session and judged it not worth a deep analysis.",
