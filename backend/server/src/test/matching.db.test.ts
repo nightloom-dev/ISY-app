@@ -63,6 +63,16 @@ test("matchSessions falls back to the branch only when no SHA matches", {
   assert.equal(bySha.matchedBy, "sha");
   assert.deepEqual(bySha.sessions.map((session) => session.id).sort(), inWindow);
 
+  // The webhook spells the repository the way GitHub does, the session the way
+  // its clone URL did.
+  const otherCase = await matchSessions({
+    repoFullName: REPO.toUpperCase(),
+    branch: BRANCH,
+    prCreatedAt: PR_CREATED_AT,
+    commitShas: [sha("a"), sha("d")],
+  });
+  assert.deepEqual(otherCase.sessions.map((session) => session.id).sort(), inWindow);
+
   // Force-push: the recorded SHAs are gone, the branch still matches — except
   // for the session that ended before the 7 day window opened.
   const byBranch = await matchSessions({

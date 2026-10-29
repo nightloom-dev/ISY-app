@@ -44,13 +44,17 @@ export function pickMatch(byShas: Session[], byBranch: Session[]): Match {
  */
 const TOUCHED_FILES = { OR: [{ hasFileEdits: null }, { hasFileEdits: true }] };
 
+/**
+ * The repository is compared without case: a session names it the way its clone
+ * URL spelled it, the webhook the way GitHub does, and GitHub clones either.
+ */
 export async function matchSessions(input: MatchInput): Promise<Match> {
   const byShas =
     input.commitShas.length === 0
       ? []
       : await prisma.session.findMany({
           where: {
-            repoFullName: input.repoFullName,
+            repoFullName: { equals: input.repoFullName, mode: "insensitive" },
             AND: [
               {
                 OR: [
@@ -70,7 +74,7 @@ export async function matchSessions(input: MatchInput): Promise<Match> {
       ? []
       : await prisma.session.findMany({
           where: {
-            repoFullName: input.repoFullName,
+            repoFullName: { equals: input.repoFullName, mode: "insensitive" },
             branch: input.branch,
             endedAt: { gte: fallbackWindowStart(input.prCreatedAt) },
             ...TOUCHED_FILES,

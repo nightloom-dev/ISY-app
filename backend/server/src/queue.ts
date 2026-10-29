@@ -219,7 +219,11 @@ export async function enqueueForSession(session: {
   branch: string;
 }): Promise<string[]> {
   const rows = await prisma.prState.findMany({
-    where: { repoFullName: session.repoFullName, branch: session.branch, state: "open" },
+    where: {
+      repoFullName: { equals: session.repoFullName, mode: "insensitive" },
+      branch: session.branch,
+      state: "open",
+    },
   });
   // Null on a row a close event created on its own: there is no payload to
   // replay, and a closed pull request is not waiting for one.
