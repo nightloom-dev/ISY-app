@@ -319,8 +319,9 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 /**
  * A fresh account, told what to do rather than shown a row of zeroes — the same
- * choice `triage-view.tsx` makes on its first run. The command is `isy init`
- * without `npx`, matching the landing: the CLI is not published yet.
+ * choice `triage-view.tsx` makes on its first run. The command is the one the
+ * docs give: a bare `isy init` finds nothing on a machine that never installed
+ * the CLI.
  */
 function NotStarted() {
   return (
@@ -330,7 +331,7 @@ function NotStarted() {
         Run this once on your machine; the next commit is analyzed.
       </p>
       <code className="rounded-sm bg-raised px-2 py-1 font-mono text-code text-fg">
-        isy init
+        npx @nightloom/isy init
       </code>
     </div>
   )
