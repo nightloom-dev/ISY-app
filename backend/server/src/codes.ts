@@ -163,9 +163,10 @@ export interface Redeemed {
  * redeeming the last seat of a campaign at the same moment can both get it. The
  * ceiling is a marketing number and overshooting it by one costs one credit
  * grant; a `SELECT … FOR UPDATE` on the code row is the fix if a campaign ever
- * hands out something that cannot be overspent. The one race that would matter
- * — the same account redeeming twice — is closed in the database instead
- * (`@@unique([codeId, userId])`).
+ * hands out something that cannot be overspent. The races that would matter
+ * are closed in the database instead: the same account redeeming one code twice
+ * by `@@unique([codeId, userId])`, and two referral links at once by a lock on
+ * the account's row (below).
  */
 export async function redeemCode(userId: string, typed: string, now = new Date()): Promise<Redeemed> {
   const code = normalizeCode(typed);
@@ -182,17 +183,6 @@ export async function redeemCode(userId: string, typed: string, now = new Date()
   const refusal = redeemVerdict(row, userId, redeemed, mine > 0, now);
   if (refusal || !row) return { refusal: refusal ?? "unknown" };
 
-  // One invitation per account, ever. Not a rule about this code but about the
-  // kind: referral codes are public links, so without it an account could
-  // collect the signup credits from every link it could find — and being
-  // invited twice is not a thing that happens anyway.
-  if (row.kind === "referral") {
-    const invited = await prisma.redemption.count({
-      where: { userId, code: { kind: "referral" } },
-    });
-    if (invited > 0) return { refusal: "already" };
-  }
-
   // Asked before the redemption is written, so a refused code is still there to
   // redeem once the plan in its way has ended.
   if (row.grant === "plan") {
@@ -200,13 +190,32 @@ export async function redeemCode(userId: string, typed: string, now = new Date()
     if (conflict) return { conflict };
   }
 
+  let written: boolean;
   try {
-    await prisma.redemption.create({ data: { codeId: row.id, userId } });
+    written = await prisma.$transaction(async (tx) => {
+      // One invitation per account, ever. Not a rule about this code but about
+      // the kind: referral codes are public links, so without it an account
+      // could collect the signup credits from every link it could find — and
+      // being invited twice is not a thing that happens anyway. Two links are
+      // two codes, which the unique index does not cover, so the count and the
+      // insert run under a lock on the account's row: redemptions sent together
+      // wait for each other instead of all counting none.
+      if (row.kind === "referral") {
+        await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${userId} FOR UPDATE`;
+        const invited = await tx.redemption.count({
+          where: { userId, code: { kind: "referral" } },
+        });
+        if (invited > 0) return false;
+      }
+      await tx.redemption.create({ data: { codeId: row.id, userId } });
+      return true;
+    });
   } catch {
     // The unique index, which is the only thing this can be: the account
     // clicked twice and the second click is the one that lost.
     return { refusal: "already" };
   }
+  if (!written) return { refusal: "already" };
 
   return { award: await award(userId, { ...row, code }, now), kind: row.kind };
 }

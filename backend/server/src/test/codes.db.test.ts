@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { issueCode, redeemCode } from "../codes.js";
+import { creditBalance } from "../billing.js";
+import { REFERRAL_SIGNUP_CREDITS, issueCode, redeemCode, referralCodeFor } from "../codes.js";
 import { prisma } from "../db.js";
 
 // What redeeming does is a few reads and an insert, and their order is the
@@ -54,4 +55,23 @@ test("a plan code that would cut a running plan short is kept for later, not spe
   await prisma.user.update({ where: { id: holder }, data: { renewsAt: new Date(now.getTime() - 1000) } });
   const redeemed = await redeemCode(holder, code!, now);
   assert.equal(redeemed.award?.plan, "pro");
+});
+
+test("an account takes one referral, however many links it redeems at once", {
+  skip: !database,
+}, async (t) => {
+  const inviters = await Promise.all(
+    [-104, -105, -106, -107].map((githubId) => account(githubId, `codes-db-test-inviter${-githubId}`)),
+  );
+  const invited = await account(-108, "codes-db-test-invited");
+  t.after(() => prisma.user.deleteMany({ where: { id: { in: [...inviters, invited] } } }));
+
+  // Four links are four codes, so the unique index on (code, account) has
+  // nothing to say; all four arrive before any of them is written.
+  const links = await Promise.all(inviters.map((id) => referralCodeFor(id)));
+  const results = await Promise.all(links.map((code) => redeemCode(invited, code)));
+
+  assert.equal(results.filter((result) => result.award).length, 1);
+  assert.equal(results.filter((result) => result.refusal === "already").length, links.length - 1);
+  assert.equal(await creditBalance([invited]), REFERRAL_SIGNUP_CREDITS);
 });
