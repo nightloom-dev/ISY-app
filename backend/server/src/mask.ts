@@ -1,17 +1,18 @@
-import { maskDeep, maskPath, maskPaths, resolveRoots, rootOf } from "isy/mask-paths";
-import type { PreparedRoots } from "isy/mask-paths";
+import { maskPath, maskPaths } from "isy/mask-paths";
+import { BUILTIN_RULES, applyRules, redactLines } from "isy/redact";
 import type { Signal } from "./stage2.js";
 
 /**
- * Path masking as the server needs it.
+ * Redaction as the server needs it.
  *
- * The client masks on the way out (`isy/mask-paths`), so a transcript uploaded
- * by a current client arrives clean and everything here is a no-op — masking is
- * idempotent by construction. This exists for the two cases the client cannot
- * cover:
+ * The client redacts on the way out (`isy/redact`), so a transcript uploaded
+ * by a current client arrives clean and everything here is a no-op — redaction
+ * is idempotent by construction. This exists for the two cases the client
+ * cannot cover:
  *
- * - transcripts uploaded before masking shipped are still on disk, and every
- *   push re-renders a comment and a report page from them;
+ * - transcripts uploaded by an older client, before a path or a secret was
+ *   caught, are still on disk, and every push re-renders a comment and a
+ *   report page from them;
  * - `signal.files` is written by the model, not copied from the transcript, so
  *   it can carry a path no redaction ever saw.
  *
@@ -20,49 +21,19 @@ import type { Signal } from "./stage2.js";
  */
 
 /**
- * A stored transcript with every path masked, line by line.
- *
- * The working directory is learned the same way the client learns it — off the
- * first record that names one — so a file lands on the same repository-relative
- * path here as it would have on the developer's machine.
- *
- * Masking the JSON text would be wrong rather than merely crude: a Windows path
- * is escaped as `C:\\Users\\…` in JSON, and a matcher reading that sees a UNC
- * host where there is none. So each line is parsed and its values walked.
+ * A stored transcript as the current client would have uploaded it: paths
+ * masked, secrets cut, request records and harness fields stripped. `home` is
+ * empty because the home of the machine running this is the server's, not the
+ * developer's: the roots come from the first record that names a directory,
+ * the way the client learns them.
  */
 export function maskTranscript(raw: string): string {
-  let roots: PreparedRoots = {};
-  const out: string[] = [];
-
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0) {
-      out.push(line);
-      continue;
-    }
-
-    let record: unknown;
-    try {
-      record = JSON.parse(trimmed);
-    } catch {
-      // Not a record we can walk, but still a line that may name a path.
-      out.push(maskPaths(trimmed, roots));
-      continue;
-    }
-
-    if (!roots.cwd) {
-      const cwd = rootOf(record);
-      if (cwd) roots = resolveRoots({ cwd });
-    }
-
-    out.push(JSON.stringify(maskDeep(record, roots)));
-  }
-
-  return out.join("\n");
+  return redactLines(raw.split("\n"), { home: "" }).lines.join("\n");
 }
 
 /**
- * Any path inside a string the model wrote — a file, a title, a sentence. No
+ * Any path or secret inside a string the model wrote — a file, a title, a
+ * sentence; a step's detail is copied off a tool call and can hold a token. No
  * roots: the server never knew the developer's machine, so what is left to
  * recognise is the shape of a home directory.
  *
@@ -71,7 +42,7 @@ export function maskTranscript(raw: string): string {
  * wrong place to discover that.
  */
 export function maskText<T>(value: T): T {
-  return (typeof value === "string" ? maskPaths(value, {}) : value) as T;
+  return (typeof value === "string" ? applyRules(maskPaths(value, {}), BUILTIN_RULES) : value) as T;
 }
 
 /**

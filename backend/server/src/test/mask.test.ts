@@ -182,3 +182,34 @@ test("a list of paths is masked as a list of paths", () => {
   );
   assert.deepEqual((JSON.parse(masked) as { paths: string[] }).paths, ["My Notes/a.md"]);
 });
+
+test("a transcript an older client uploaded comes out under the current rules", () => {
+  const raw = transcript(
+    {
+      type: "api-request",
+      sessionId: "s1",
+      params: { safeguards: [{ type: "classifier", classifier_context: "User: alice. Home: /home/alice" }] },
+    },
+    {
+      type: "user",
+      uuid: "u1",
+      cwd: CWD,
+      timestamp: "2026-08-22T09:00:01.000Z",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "t1", content: "STRIPE_KEY=sk_live_FAKEFAKEFAKEFAKE0000" }],
+      },
+    },
+  );
+
+  const masked = maskTranscript(raw);
+
+  assert.ok(!masked.includes("sk_live_FAKEFAKEFAKEFAKE0000"));
+  assert.ok(!masked.includes("alice"));
+  assert.equal(parseLines(masked.split("\n")).records.length, 2);
+});
+
+test("a token the model copied into a note is cut", () => {
+  const detail = maskText("curl -H 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456' /api");
+  assert.ok(!detail.includes("abcdefghijklmnopqrstuvwxyz123456"));
+});
