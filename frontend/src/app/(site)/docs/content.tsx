@@ -180,7 +180,7 @@ const CONFIG_KEYS = [
   {
     term: "ignore_paths",
     what: "Glob list. A note is dropped when every file it names matches.",
-    note: "absent: nothing ignored",
+    note: "absent: nothing ignored; at most 50 globs of 200 characters",
   },
 ] as const
 
@@ -286,7 +286,7 @@ const SILENCE = [
   },
   {
     term: "No session matched",
-    what: "Sessions are matched by commit first. The branch is a fallback used only when no commit matched, and only for sessions that ended at most seven days before the pull request was opened.",
+    what: "Sessions are matched by commit first. The branch is a fallback used only when no commit matched, and only for sessions that ended at most seven days before the pull request was opened. A pull request from a fork takes only its author's own sessions.",
   },
   {
     term: "The session edited no files",
