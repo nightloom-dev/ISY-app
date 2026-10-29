@@ -433,8 +433,9 @@ test("a plan that would cut a running one short is refused, and the same plan st
     assert.equal(await planRefusal(userId, "pro", now), undefined);
 
     // Three hundred paid days of Solo: more Solo stacks on them (`extendPlan`),
-    // and Pro would replace them with thirty, so it is refused in words that
-    // name what is running and until when.
+    // and Pro would turn them into a hundred and fifty of Pro, which is not the
+    // month that was chosen, so it is refused in words that name what is
+    // running and until when.
     await prisma.user.update({ where: { id: userId }, data: { plan: "solo", renewsAt: until(300) } });
     assert.equal(await planRefusal(userId, "solo", now), undefined);
     assert.equal(
@@ -461,6 +462,31 @@ test("a plan that would cut a running one short is refused, and the same plan st
     assert.equal(await planRefusal(userId, "pro", now), undefined);
   } finally {
     await prisma.workspace.deleteMany({ where: { members: { some: { userId } } } });
+    await prisma.user.delete({ where: { id: userId } });
+  }
+});
+
+test("a different plan that is paid for anyway carries the rest of the term over at list price", {
+  skip: !database,
+}, async () => {
+  const now = new Date();
+  const userId = await buyer(-109, "billing-db-test-two-invoices");
+  try {
+    // Two invoices opened on free, both paid: the refusal never saw the second
+    // one coming. A Solo year lands, then a Pro month.
+    await applyPurchase(userId, { item: "solo", term: "year", seats: 1, credits: 0 }, "heleket-db-test-solo-year", now);
+    await applyPurchase(userId, { item: "pro", term: "month", seats: 1, credits: 0 }, "heleket-db-test-pro-month", now);
+    const pro = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { plan: true, renewsAt: true } });
+    assert.equal(pro.plan, "pro");
+    // 365 days at $12 are worth 182.5 at $24, and the paid month goes on top.
+    assert.equal(pro.renewsAt?.getTime(), now.getTime() + (182.5 + 30) * DAY_MS);
+
+    // And back down: the 212.5 Pro days are worth twice as many of Solo.
+    await applyPurchase(userId, { item: "solo", term: "month", seats: 1, credits: 0 }, "heleket-db-test-solo-month", now);
+    const solo = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { plan: true, renewsAt: true } });
+    assert.equal(solo.plan, "solo");
+    assert.equal(solo.renewsAt?.getTime(), now.getTime() + (2 * 212.5 + 30) * DAY_MS);
+  } finally {
     await prisma.user.delete({ where: { id: userId } });
   }
 });

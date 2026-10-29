@@ -1,5 +1,6 @@
 import {
   PLANS,
+  PLAN_PRICE_USD,
   REFERRAL_SHARE,
   TERM_DAYS,
   cycleWindow,
@@ -262,14 +263,16 @@ export async function grantCredits(
  * Put an account on a plan for a number of days, from now or from the end of
  * what it is already on.
  *
- * Extending rather than replacing, but only when it is the same plan: a code
- * redeemed a week early should not eat the week, and converting the rest of one
- * plan into days of another would need a rate nobody could check. A different
- * plan therefore replaces the running term, which is why the checkout and a
- * plan code ask `planRefusal` first; what still lands here — an account that
- * changed between the invoice and the payment — is applied as it was paid.
- * Used by a redeemed code (`codes.ts`) and by a subscription payment — both are
- * somebody being put on a plan until a date. `db` is the payment's transaction.
+ * Extending rather than replacing: a code redeemed a week early should not eat
+ * the week. The same plan stacks on the running term; a different one takes
+ * what is left of it along, converted at list price (`PLAN_PRICE_USD`, the
+ * numbers on /pricing), so ten days of Pro become twenty of Solo and nothing
+ * paid for is lost. The checkout and a plan code refuse such a switch first
+ * (`planRefusal`); this is the backstop for what lands anyway — two invoices
+ * opened on free and both paid, or an account that changed between the invoice
+ * and the payment. Every writer of the plan comes through here: a redeemed
+ * code (`codes.ts`), a subscription payment and the payments script. `db` is
+ * the payment's transaction.
  */
 export async function extendPlan(
   userId: string,
@@ -284,11 +287,13 @@ export async function extendPlan(
     select: { plan: true, renewsAt: true },
   });
   const standing = effectiveTier(user?.plan, user?.renewsAt, now);
-  const from =
-    standing === tier && user?.renewsAt && user.renewsAt.getTime() > now.getTime()
-      ? user.renewsAt
-      : now;
-  const until = new Date(from.getTime() + days * DAY_MS);
+  // Only a running term with an end has days to carry.
+  const left = standing !== "free" && user?.renewsAt ? user.renewsAt.getTime() - now.getTime() : 0;
+  const rate =
+    standing === tier || standing === "free" || tier === "free"
+      ? 1
+      : PLAN_PRICE_USD[standing] / PLAN_PRICE_USD[tier];
+  const until = new Date(now.getTime() + Math.floor(left * rate) + days * DAY_MS);
   await db.user.update({ where: { id: userId }, data: { plan: tier, renewsAt: until } });
   return until;
 }
@@ -300,11 +305,12 @@ export async function extendPlan(
  * (`codes.ts`) — because `extendPlan` cannot refuse: the money has moved by then.
  *
  * A running seat wins over the personal plan (`auth.ts:userTier`), so a plan
- * put under one would run out unseen. A different plan replaces the running
- * term instead of stacking on it, so a Solo year switched to a Pro month would
- * lose ten paid months without a word: the switch waits until the term is down
- * to its last day. A plan with no end date has nothing to stack on, only an end
- * to put on it.
+ * put under one would run out unseen. A different plan does not stack on the
+ * running term: `extendPlan` converts what is left of it at list price, so
+ * whoever picks a Pro month while ten months of Solo are left would find five
+ * of Pro instead — nothing lost, and not what they chose to buy. The switch
+ * waits until the term is down to its last day. A plan with no end date has
+ * nothing to stack on, only an end to put on it.
  */
 export async function planRefusal(
   userId: string,
@@ -341,8 +347,8 @@ export async function planRefusal(
  * if they own none, named after their login, with nobody else in it yet.
  *
  * Extended from the end of the running term only when the seat count is the one
- * already paid for, for the reason `extendPlan` gives: days bought at three
- * seats are not days at five. A different count starts the term over.
+ * already paid for: days bought at three seats are not days at five. A
+ * different count starts the term over.
  *
  * A payer holding somebody else's seat is moved out of it. The checkout refuses
  * that (`routes/billing.ts`), so this is a seat given between the invoice and
