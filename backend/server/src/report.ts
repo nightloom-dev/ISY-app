@@ -82,9 +82,14 @@ function fileAnchor(path: string): string {
   return createHash("sha256").update(path).digest("hex");
 }
 
-/** The path as GitHub hashes it: from the repository root, no leading `./`. */
+/**
+ * The path as GitHub hashes it: from the repository root, no leading `./`. A
+ * backtick or a line break is dropped: the path is printed inside a code span
+ * and a fence, and the model read it out of a transcript, so it is not trusted
+ * to keep either closed.
+ */
 function repoPath(file: string): string {
-  return file.replace(/^\.?\/+/, "");
+  return file.replace(/[`\r\n]/g, "").replace(/^\.?\/+/, "");
 }
 
 /**
@@ -104,7 +109,7 @@ function fileLink(file: string, diffLine: number | null, pr: PrRef): string {
   if (/^(?:~|[\\/]|[A-Za-z]:)/.test(path)) return `\`${path}\``;
   const href =
     diffLine === null
-      ? `https://github.com/${pr.repoFullName}/blob/${pr.prHeadSha}/${encodeURI(path)}`
+      ? `https://github.com/${pr.repoFullName}/blob/${pr.prHeadSha}/${encodeURI(path).replace(/\(/g, "%28").replace(/\)/g, "%29")}`
       : `https://github.com/${pr.repoFullName}/pull/${pr.prNumber}/files#diff-${fileAnchor(path)}R${diffLine}`;
   return `[\`${path}\`](${href})`;
 }
@@ -302,9 +307,53 @@ function agentPrompt(signal: Signal, pr: PrRef): string {
   ].join("\n");
 }
 
+/** What a run of text outside code spans must not do: open HTML, a link or an image, or mention anyone. */
+function defuse(text: string): string {
+  return text
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\[/g, "\\[")
+    .replace(/@(?=\w)/g, "@&#8203;");
+}
+
+/**
+ * Model-written prose made inert before it goes out under the App's name. The
+ * model wrote it from a transcript, and a transcript carries whatever the agent
+ * read — a fetched page, an issue body — so the text is untrusted: raw HTML (an
+ * unclosed `<!--` hides every note after it and the report link), links, images
+ * and @mentions are defused. Code spans are kept, since nothing in them renders;
+ * they are found the way CommonMark finds them, or a span GitHub does not see
+ * would let its content through raw.
+ */
+export function inert(text: string): string {
+  // One paragraph, no fence, and no backslash that could make GitHub read a
+  // backtick or a bracket differently from how it is read here.
+  const flat = text
+    .replace(/\s*\n\s*/g, " ")
+    .replace(/`{3,}/g, "``")
+    .replace(/\\+(?=[`<>[@])/g, "")
+    .trim();
+  let out = "";
+  let at = 0;
+  for (let open = flat.indexOf("`"); open !== -1; open = flat.indexOf("`", at)) {
+    const run = /^`+/.exec(flat.slice(open))![0];
+    // A span closes on the next run of exactly as many backticks.
+    const close = new RegExp(`(?<!\`)\`{${run.length}}(?!\`)`, "g");
+    close.lastIndex = open + run.length;
+    const end = close.exec(flat);
+    out += defuse(flat.slice(at, open));
+    const stop = end ? end.index + run.length : open + run.length;
+    out += flat.slice(open, stop);
+    at = stop;
+  }
+  out += defuse(flat.slice(at));
+  // A leading marker would turn the line into a heading, a list, a rule or a fence.
+  return /^(?:[#=+*|_~-]|\d+[.)])/.test(out) ? `&#8203;${out}` : out;
+}
+
 /** One block per signal: a heading to scan, a body to read, a trail to check, a task to hand off. */
 function section(signal: Signal, pr: PrRef): string {
-  const parts = [`${heading(signal, pr)}\n${signal.body}`];
+  const parts = [`${heading(signal, pr)}\n${inert(signal.body)}`];
   if (signal.evidence) parts.push(trail(signal.evidence));
   parts.push(agentPrompt(signal, pr));
   return parts.join("\n\n");

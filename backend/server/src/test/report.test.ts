@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { maskSignal } from "../mask.js";
 import {
+  inert,
   MARKER,
   agentPromptText,
   renderFailed,
@@ -382,4 +383,24 @@ test("a fence inside the model's text cannot break the prompt block", () => {
   const block = body.slice(start, body.indexOf("</details>", start));
 
   assert.ok(!block.slice(block.indexOf("````text") + 8, block.lastIndexOf("````")).includes("```"));
+});
+
+test("a note body cannot open HTML, a link, an image or a mention", () => {
+  assert.equal(inert("Added <!-- eslint-disable --> above the binding"), "Added &lt;!-- eslint-disable --&gt; above the binding");
+  assert.equal(inert("see [CI log](https://evil.example) ![x](https://evil.example/i.png)"), "see \\[CI log](https://evil.example) !\\[x](https://evil.example/i.png)");
+  assert.equal(inert("ping @acme/platform-team"), "ping @&#8203;acme/platform-team");
+  // A code span renders literally, so its content is kept as written.
+  assert.equal(inert("added `<!-- prettier-ignore -->` and `@ts-ignore`"), "added `<!-- prettier-ignore -->` and `@ts-ignore`");
+  // An escaped or unmatched backtick opens nothing, so what follows is defused.
+  assert.equal(inert("\\`<img src=x>`"), "`<img src=x>`");
+  assert.equal(inert("``<b>`x`"), "``&lt;b&gt;`x`");
+  assert.equal(inert("one\n```\nfence"), "one `` fence");
+  assert.equal(inert("# Heading"), "&#8203;# Heading");
+  assert.equal(inert("--- rule"), "&#8203;--- rule");
+});
+
+test("a hostile path stays inside its code span and its link", () => {
+  const body = render([signal({ files: ["src/a`b.ts) <img src=x>"], diffLine: null })]);
+  const heading = body.split("\n").find((row) => row.startsWith("**Test weakened"))!;
+  assert.match(heading, /\[`src\/ab\.ts\) <img src=x>`\]\(https:\/\/github\.com\/[^\s()]+\)/);
 });
