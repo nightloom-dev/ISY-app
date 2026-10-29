@@ -7,10 +7,11 @@ import { useRouter } from "next/navigation"
 import { RepoSelect, type Repo } from "@/components/repo-select"
 import { SettingsNav, type SettingsSectionId } from "@/components/settings-nav"
 import { Separator } from "@/components/ui/separator"
-import type {
-  RepoConfigData,
-  RepoConfigResponse,
-  UserSettings,
+import {
+  CATEGORY_LABEL,
+  type RepoConfigData,
+  type RepoConfigResponse,
+  type UserSettings,
 } from "@/lib/isy"
 import { cn } from "@/lib/utils"
 
@@ -22,23 +23,6 @@ export interface SettingsViewProps {
   config: RepoConfigResponse | null
   /** Which group to open on, for links arriving from the keys page. */
   initialSection?: SettingsSectionId
-}
-
-/**
- * The nine categories of §7, as the detectors name them. A category the server
- * knows and this map does not falls back to its raw name rather than vanishing
- * from the form.
- */
-const CATEGORY_LABEL: Record<string, string> = {
-  abandoned_approach: "Abandoned approach",
-  unverified_assumption: "Unverified assumption",
-  known_gap: "Known gap",
-  test_modified_to_pass: "Test modified to pass",
-  external_dependency: "External dependency",
-  unverified_fix: "Unverified fix",
-  error_suppressed: "Error suppressed",
-  destructive_command: "Destructive command",
-  user_correction_ignored: "User correction ignored",
 }
 
 const SOURCE_NOTE: Record<RepoConfigResponse["source"], string> = {
@@ -81,6 +65,8 @@ export function SettingsView({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const repo = config?.config ?? null
+  // Without a repository config this list is what a toggle stores, so it has
+  // to be every category: one missing here would be saved as silenced.
   const categories = config?.categories ?? Object.keys(CATEGORY_LABEL)
 
   /**
@@ -129,7 +115,7 @@ export function SettingsView({
     if (on) next.add(category)
     else next.delete(category)
     // Every category is what an absent key already means, and storing the list
-    // instead would freeze today's nine — a category added later would arrive
+    // instead would freeze today's — a category added later would arrive
     // already silenced.
     const all = categories.every((one) => next.has(one))
     set(
