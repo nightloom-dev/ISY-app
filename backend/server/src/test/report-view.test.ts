@@ -1292,3 +1292,64 @@ test("a Claude Code 2.1 subagent call is a delegation, not bookkeeping", () => {
   const [node] = feedNodes(session, Date.parse(START));
   assert.equal(node?.kind, "delegate");
 });
+
+test("the drawer says a prompt happened without quoting it", () => {
+  const session = parseLines([
+    user("u1", 0, "fix the payment rounding for ACME before Friday"),
+    assistant("a1", 1, [{ type: "text", text: "Looking at the rounding test." }]),
+  ]);
+
+  const [prompt, answer] = transcriptMessages(session);
+  assert.equal(prompt?.role, "user");
+  assert.doesNotMatch(prompt?.content ?? "", /ACME/);
+  assert.equal(answer?.content, "Looking at the rounding test.");
+});
+
+test("what the developer typed into a tool is not quoted either", () => {
+  const session = parseLines([
+    assistant("a1", 0, [use("t1", "AskUserQuestion", { questions: [] }), use("t2", "Bash", { command: "rm -rf dist" })]),
+    toolResult("r1", 1, "t1", 'User has answered your questions: "Which DB?"="the ACME replica"'),
+    toolResult(
+      "r2",
+      2,
+      "t2",
+      "The user doesn't want to proceed with this tool use. To tell you how to proceed, the user said:\nnot on the ACME box",
+    ),
+  ]);
+
+  const [asked, denied] = transcriptMessages(session);
+  assert.doesNotMatch(asked?.content ?? "", /ACME/);
+  assert.match(denied?.content ?? "", /^The user doesn't want to proceed/);
+  assert.doesNotMatch(denied?.content ?? "", /ACME/);
+});
+
+test("harness records are neither feed nodes nor drawer messages", () => {
+  const meta = (uuid: string, extra: Record<string, unknown>) =>
+    JSON.stringify({
+      type: "user",
+      uuid,
+      timestamp: at(1),
+      message: { role: "user", content: [{ type: "text", text: "Base directory for this skill: ~/x" }] },
+      ...extra,
+    });
+  const session = parseLines([
+    user("u1", 0, "go"),
+    meta("m1", { isMeta: true }),
+    meta("m2", { isCompactSummary: true }),
+    // Older clients uploaded request records whole; any type outside the
+    // conversation stays out, whatever blocks it carries.
+    JSON.stringify({
+      type: "progress",
+      uuid: "p1",
+      timestamp: at(2),
+      message: { role: "user", content: [{ type: "text", text: "# CLAUDE.md" }] },
+    }),
+    assistant("a1", 3, [{ type: "text", text: "done" }]),
+  ]);
+
+  assert.deepEqual(
+    transcriptMessages(session).map((message) => message.role),
+    ["user", "assistant"],
+  );
+  assert.equal(feedNodes(session, Date.parse(START)).length, 2);
+});

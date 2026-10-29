@@ -380,6 +380,21 @@ function identityOf(block: ContentBlock): string | undefined {
 }
 
 /**
+ * Whether a record is part of the conversation itself. The harness writes its
+ * own context in as `user` records — skill bodies, system reminders, the
+ * summary a compaction leaves — and files stored before the client learned to
+ * strip them still carry the requests it sent, CLAUDE.md and memory included.
+ * None of it is something the developer or the agent said.
+ */
+function isConversation(record: TranscriptRecord | undefined): boolean {
+  return (
+    (record?.type === "user" || record?.type === "assistant") &&
+    record.isMeta !== true &&
+    record.isCompactSummary !== true
+  );
+}
+
+/**
  * The session's blocks with every moment appearing once, each keeping the
  * position it holds in the transcript.
  *
@@ -404,6 +419,7 @@ export function distinctBlocks(session: ParsedSession): { block: ContentBlock; i
   const kept: { block: ContentBlock; index: number }[] = [];
 
   for (const [index, block] of session.blocks.entries()) {
+    if (!isConversation(session.records[block.recordIndex])) continue;
     const identity = identityOf(block);
     if (identity !== undefined) {
       if (seen.has(identity)) continue;
@@ -810,9 +826,19 @@ export function codeOfRead(use: ToolUse): CodeBlockData | undefined {
 }
 
 /**
- * The drawer's contents: what a person said, what the agent answered, and what
- * every tool call returned. `thinking` is left out on purpose — it is the most
- * sensitive part of a transcript and the design has no role for it.
+ * Stands in for what the developer typed. The drawer is behind the link in the
+ * pull request comment, which carries no permission check, and prompts are
+ * never quoted back anywhere in the product — the privacy page says so.
+ */
+const PROMPT_NOT_SHOWN = "Prompt not shown: ISY never quotes what you typed.";
+
+/** A denied call's result ends with the reason the developer typed. */
+const TYPED_REASON = /(the user said:)[\s\S]*/i;
+
+/**
+ * The drawer's contents: that a person spoke, what the agent answered, and
+ * what every tool call returned. `thinking` is left out on purpose — it is the
+ * most sensitive part of a transcript and the design has no role for it.
  */
 export function transcriptMessages(session: ParsedSession): TranscriptMessageData[] {
   const messages: TranscriptMessageData[] = [];
@@ -827,11 +853,11 @@ export function transcriptMessages(session: ParsedSession): TranscriptMessageDat
     if (block.type === "text") {
       const content = block.text?.trim();
       if (!content) continue;
-      const record = session.records[block.recordIndex];
+      const user = roleOf(session.records[block.recordIndex]) === "user";
       messages.push({
         id,
-        role: roleOf(record) === "user" ? "user" : "assistant",
-        content: shorten(content, MAX_CONTENT),
+        role: user ? "user" : "assistant",
+        content: user ? PROMPT_NOT_SHOWN : shorten(content, MAX_CONTENT),
       });
       continue;
     }
@@ -839,7 +865,11 @@ export function transcriptMessages(session: ParsedSession): TranscriptMessageDat
     const use = toolUseOf(session, block, useById);
     if (!use) continue;
 
-    const output = use.result?.text ?? "";
+    // The answers to a question the agent asked are the developer's own words.
+    const output =
+      use.name === "AskUserQuestion"
+        ? PROMPT_NOT_SHOWN
+        : (use.result?.text ?? "").replace(TYPED_REASON, "$1 (not shown)");
     const failed = use.result?.isError === true;
     // Any shell, not just `Bash`: 2.1 runs PowerShell on Windows, and its feed
     // label already shows the command the drawer would otherwise leave out.
