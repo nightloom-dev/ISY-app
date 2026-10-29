@@ -21,7 +21,13 @@ test("a gateway refusing the account ends the job on the first attempt", () => {
   const garbled = new CascadeError("pro", new MalformedAnswer("deep response does not match the schema"));
   assert.equal(isFinalAttempt(garbled, 1), true);
 
-  // Everything else still walks the backoff to the end.
+  // Everything else still walks the backoff to the end — a GitHub 403 included,
+  // which is how GitHub answers a secondary rate limit.
+  const limited = Object.assign(new Error("You have exceeded a secondary rate limit"), {
+    name: "HttpError",
+    status: 403,
+  });
+  assert.equal(isFinalAttempt(limited, 1), false);
   assert.equal(isFinalAttempt(new Error("socket hang up"), 1), false);
   assert.equal(isFinalAttempt(new Error("socket hang up"), 4), true);
 });

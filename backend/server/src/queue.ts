@@ -149,7 +149,18 @@ export function retryDelayMs(attempts: number): number | undefined {
  * shortened the run, a rejected key would leave that comment standing.
  */
 export function isFinalAttempt(cause: unknown, attempts: number): boolean {
-  return isPermanentLlmFailure(cause) || retryDelayMs(attempts) === undefined;
+  return (
+    (!isGitHubFailure(cause) && isPermanentLlmFailure(cause)) || retryDelayMs(attempts) === undefined
+  );
+}
+
+/**
+ * Octokit's errors carry a status too, and GitHub answers a secondary rate limit
+ * with 403 — the one case the backoff exists for, which the gateway's list of
+ * final statuses would end on the first attempt.
+ */
+function isGitHubFailure(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === "HttpError";
 }
 
 /**
@@ -188,11 +199,20 @@ export async function enqueueAnalyzePr(payload: AnalyzePrPayload): Promise<strin
         { payload: { path: ["prNumber"], equals: payload.prNumber } },
       ],
     },
-    select: { id: true },
+    select: { id: true, payload: true },
   });
 
   if (pending) {
-    await prisma.job.update({ where: { id: pending.id }, data: { payload: { ...payload } } });
+    // A pending row may be a run waiting out its backoff. A new head is new work:
+    // it must neither wait for that backoff nor inherit the attempts it spent.
+    // The same head keeps both, or every upload would retry a failing gateway.
+    const newHead = (pending.payload as AnalyzePrPayload | null)?.prHeadSha !== payload.prHeadSha;
+    await prisma.job.update({
+      where: { id: pending.id },
+      data: newHead
+        ? { payload: { ...payload }, attempts: 0, runAfter: new Date(), lastError: null }
+        : { payload: { ...payload } },
+    });
     return pending.id;
   }
 
