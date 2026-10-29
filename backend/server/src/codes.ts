@@ -100,8 +100,9 @@ export function redeemVerdict(
 
 /**
  * What the invited account gets for arriving: five analyses, one free cycle's
- * worth (`PLANS.free.analyses`) — enough to see the product work on their own
- * pull requests before deciding anything.
+ * worth (`PLANS.free.analyses`). They wait for a paid plan — credits are spent
+ * only on one (`billing.ts:checkQuota`) — so on free they are a head start on
+ * the first paid month, not extra runs.
  *
  * The other end of a referral is not a number here at all. Whoever invited them
  * earns a share of everything they ever pay (`account.ts:REFERRAL_SHARE`,

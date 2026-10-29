@@ -7,7 +7,7 @@ import { parseUserSettings, serializeUserSettings } from "../repo-config.js";
 import { deleteTranscript, storeTranscript } from "../storage.js";
 import { authenticate } from "../auth.js";
 import { accountFor, creditBalance, poolUsage } from "../billing.js";
-import { cycleWindow, remaining } from "../account.js";
+import { PLANS, cycleWindow, remaining } from "../account.js";
 import { createRateLimiter } from "../tokens.js";
 
 export const MAX_BODY_BYTES = 50 * 1024 * 1024;
@@ -53,7 +53,10 @@ async function planStatus(userId: string, now = new Date()) {
   return {
     tier: account.tier,
     analysesLeft: remaining(account.analyses, used),
-    credits,
+    // Only what the gate would spend: credits wait for a plan that holds them
+    // (`billing.ts:checkQuota`), and a balance free cannot touch would keep the
+    // CLI from ever saying the limit is reached.
+    credits: PLANS[account.tier].credits ? credits : 0,
     /** When the allowance comes back, so the CLI can say it without a calendar. */
     resetsAt: cycle.end.toISOString(),
   };

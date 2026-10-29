@@ -251,6 +251,26 @@ test("stores the commit chronology the client sends", { skip: !database }, async
   assert.deepEqual(row.commits, commits);
 });
 
+test("the plan block reports only credits the plan can spend", { skip: !database }, async (t) => {
+  // Five referral credits on free: the gate never spends them, so the CLI must
+  // not read them as room left.
+  await prisma.creditEntry.create({ data: { userId, delta: 5, reason: "referral" } });
+  t.after(async () => {
+    await prisma.creditEntry.deleteMany({ where: { userId } });
+    await prisma.user.update({ where: { id: userId }, data: { plan: "free", renewsAt: null } });
+  });
+
+  const onFree = await post(payload(`credits-free-${Date.now()}`, 2, "2026-08-20T10:00:00Z"));
+  assert.equal(onFree.json().plan.credits, 0);
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { plan: "solo", renewsAt: new Date(Date.now() + 24 * 60 * 60 * 1000) },
+  });
+  const onSolo = await post(payload(`credits-solo-${Date.now()}`, 2, "2026-08-20T10:00:00Z"));
+  assert.equal(onSolo.json().plan.credits, 5);
+});
+
 test("an upload with no pull request waiting queues nothing", { skip: !database }, async () => {
   const sessionId = `queued-${Date.now()}`;
   const before = await prisma.job.count();
