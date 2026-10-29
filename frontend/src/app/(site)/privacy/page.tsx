@@ -32,11 +32,11 @@ const UPDATED = "16 September 2026"
 const REDACTION = [
   {
     term: "Secrets",
-    what: "Private key blocks, JWTs, sk-ant- and sk- keys, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA identifiers, AIza keys, passwords inside connection strings, and any password, secret, token, api_key or private_key assignment of eight characters or more. Each is replaced by a placeholder that says what kind of thing was there.",
+    what: "Private key blocks, PGP ones included, JWTs, sk-ant- and sk- keys, Stripe secret and restricted keys, Slack xox tokens, npm_ tokens, bearer tokens, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA identifiers, AIza keys, the password in a URL of any scheme, and eight characters or more assigned to any name that holds password, secret, token, api_key, private_key or access_key — STRIPE_SECRET_KEY, PGPASSWORD and \"accessToken\" as much as the bare word. Each is replaced by a placeholder that says what kind of thing was there.",
   },
   {
     term: "Dotenv files",
-    what: "A tool call touching a file whose name starts with .env loses its content, its old and new strings and its result — and so does the result that call returned.",
+    what: "A tool call touching a file whose name starts with .env loses its content, its old and new strings and its result — and so does the result that call returned. A shell command that reads one — cat .env, grep KEY .env.local, source .env — keeps the command and loses its output.",
   },
   {
     term: "Email addresses",
@@ -44,11 +44,11 @@ const REDACTION = [
   },
   {
     term: "Agent context",
-    what: "What Claude Code records for the model beside the conversation — your account's email and organisation, the system prompt with your CLAUDE.md and memory, connector instructions — goes up as its kind alone, with the content cut.",
+    what: "What Claude Code records for the model beside the conversation — your account's email and organisation, the system prompt with your CLAUDE.md and memory, connector instructions, the request it sent with the user name, home directory and permission rules handed to its permission check — goes up as its kind alone, with the content cut. The copies of tool inputs and permission decisions kept beside a turn are dropped, and text the harness wrote in your place, such as a skill's body or a system reminder, goes up as a placeholder.",
   },
   {
     term: "Absolute paths",
-    what: "Rewritten rather than blanked, because the path is what makes a note legible: under the working directory a path becomes repo-relative (src/a.ts), elsewhere under your home directory it becomes ~/…. Paths with no name in them — /etc, /usr, /root — are left alone.",
+    what: "Rewritten rather than blanked, because the path is what makes a note legible: under the working directory a path becomes repo-relative (src/a.ts), elsewhere under your home directory it becomes ~/…, whether it was written the Windows way, from WSL or Cygwin (/mnt/c/Users/…), or escaped inside JSON or a terminal colour code. Paths with no name in them — /etc, /usr, /root — are left alone.",
   },
 ] as const
 
@@ -276,9 +276,10 @@ const SECTIONS: readonly LegalSection[] = [
         </P>
         <P>
           The stored file is never rewritten afterwards: it is the evidence behind
-          every note, and its content hash has to keep being true. Masking runs
-          again every time it is read instead, so the report, the trail in the
-          comment and the analysis itself all see the clean copy.
+          every note, and its content hash has to keep being true. Redaction runs
+          again, with the current rules, every time it is read instead, so the
+          report, the trail in the comment and the analysis itself all see the
+          clean copy — a transcript an older CLI uploaded included.
         </P>
         <P>
           One honest limit. Redaction matches shapes we know — the list above is
