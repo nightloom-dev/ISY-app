@@ -75,6 +75,24 @@ www.iseeyaai.com {
 	redir https://iseeyaai.com{uri} permanent
 }
 
+stats.iseeyaai.com {
+	encode zstd gzip
+	header -Server
+
+	@share {
+		method GET HEAD
+		path /share/* /_next/* /api/share/* /api/config /intl/* /images/* /favicon* /apple-touch-icon.png /site.webmanifest /datamaps.world.json /iso-3166-2.json /api/websites/be7cbc86-4482-45ad-8dce-6bbd0447718c /api/websites/be7cbc86-4482-45ad-8dce-6bbd0447718c/*
+	}
+	handle @share {
+		reverse_proxy umami:3000 {
+			header_up -Cookie
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+
 # Проверка здоровья в /opt/isy/deploy.sh ходит на http://127.0.0.1/healthz сквозь
 # caddy -> frontend -> backend. Без этого сайта Caddy отвечает ей редиректом 308 на
 # https, `curl -f` считает редирект успехом, и выкат с упавшим бэкендом не откатится.
