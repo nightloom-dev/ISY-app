@@ -5,6 +5,7 @@ import { normalizeCode, redeemCode } from "../codes.js";
 import { prisma } from "../db.js";
 import { DEFAULT_RETURN_TO, safeReturnTo } from "../return-to.js";
 import { createExpiringMap, generateToken, hashToken, tokenPreview } from "../tokens.js";
+import { issueCliKey } from "./keys.js";
 
 const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
@@ -206,14 +207,16 @@ async function fetchGithubUser(accessToken: string): Promise<{ id: number; login
 }
 
 /**
- * `kind` is what the keys screen tells a machine's key from the browser's own
- * session by. The preview is stored here because it cannot be recovered later:
- * after this function returns, only the hash of the token is left.
+ * The browser's own session. `kind` is what the keys screen tells it from a
+ * machine's key by; a machine's key is `routes/keys.ts:issueCliKey`'s to mint,
+ * because the plan counts those. The preview is stored here because it cannot
+ * be recovered later: after this function returns, only the hash of the token
+ * is left.
  */
-async function issueToken(userId: string, kind: "cli" | "web"): Promise<string> {
+async function issueToken(userId: string): Promise<string> {
   const token = generateToken();
   await prisma.apiToken.create({
-    data: { userId, kind, preview: tokenPreview(token), tokenHash: hashToken(token) },
+    data: { userId, kind: "web", preview: tokenPreview(token), tokenHash: hashToken(token) },
   });
   return token;
 }
@@ -226,14 +229,14 @@ function escapeHtml(value: string): string {
   );
 }
 
-function successPage(login: string, token: string, keysUrl: string): string {
-  const command = `npx @nightloom/isy init --token ${token}`;
+/** Where the CLI flow ends: a page this server renders itself, with a key or without one. */
+function cliPage(title: string, body: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ISY — connected</title>
+<title>ISY — ${title}</title>
 <style>
   body { font: 16px/1.6 system-ui, sans-serif; max-width: 42rem; margin: 4rem auto; padding: 0 1.5rem; }
   code { background: #f4f4f5; border-radius: 4px; padding: .15em .4em; }
@@ -242,16 +245,40 @@ function successPage(login: string, token: string, keysUrl: string): string {
 </style>
 </head>
 <body>
-<h1>Connected as ${escapeHtml(login)}</h1>
+${body}
+</body>
+</html>`;
+}
+
+function successPage(login: string, token: string, keysUrl: string): string {
+  const command = `npx @nightloom/isy init --token ${token}`;
+  return cliPage(
+    "connected",
+    `<h1>Connected as ${escapeHtml(login)}</h1>
 <p>Run this in your terminal to finish the setup:</p>
 <pre><code>${escapeHtml(command)}</code></pre>
 <p class="warn">This token is shown once and grants access to your account. Store it in
 <code>~/.isy/config.json</code> and nowhere else. <code>npx @nightloom/isy logout</code> only deletes it
 from that file: the token stays valid until you revoke it at the address below.</p>
 <p>Lost it, or setting up a second machine? Every key this account has is at
-<a href="${escapeHtml(keysUrl)}">${escapeHtml(keysUrl)}</a> — make one there, revoke one there.</p>
-</body>
-</html>`;
+<a href="${escapeHtml(keysUrl)}">${escapeHtml(keysUrl)}</a> — make one there, revoke one there.</p>`,
+  );
+}
+
+/**
+ * The plan's key limit or the hourly cap said no. The keys screen is the way
+ * on: revoking a key there makes room, and a key made there can be pasted into
+ * the terminal that is waiting for this page.
+ */
+function refusedPage(login: string, error: string, keysUrl: string): string {
+  return cliPage(
+    "no key issued",
+    `<h1>Signed in as ${escapeHtml(login)}</h1>
+<p class="warn">No key issued: ${escapeHtml(error)}.</p>
+<p>Every key this account has is at
+<a href="${escapeHtml(keysUrl)}">${escapeHtml(keysUrl)}</a> — revoke one there to make room, then
+make one there and paste it into the terminal.</p>`,
+  );
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
@@ -385,10 +412,9 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         }
       }
 
-      const token = await issueToken(user.id, web ? "web" : "cli");
-      request.log.info({ userId: user.id, login: user.githubLogin }, "issued api token");
-
       if (web) {
+        const token = await issueToken(user.id);
+        request.log.info({ userId: user.id, login: user.githubLogin }, "issued api token");
         // Same token as the CLI gets, kept in an HttpOnly cookie so the browser
         // never has to hold it in reachable storage.
         setSessionCookie(reply, token, config.redirectUri.startsWith("https:"));
@@ -400,10 +426,22 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           .redirect(webBaseUrl() + returnTo, 302);
       }
 
+      // A machine's key, minted where the keys screen and the pairing mint
+      // theirs. Made here directly, every visit would be one more active key
+      // past the plan's limit and outside the hourly cap.
+      const keysUrl = `${webBaseUrl()}${KEYS_PATH}`;
+      const issued = await issueCliKey({ userId: user.id }, undefined);
+      if (!issued.ok) {
+        const answer = reply.code(issued.status).type("text/html; charset=utf-8");
+        if (issued.retryAfter) answer.header("retry-after", issued.retryAfter);
+        return answer.send(refusedPage(user.githubLogin, issued.error, keysUrl));
+      }
+      request.log.info({ userId: user.id, login: user.githubLogin }, "issued api token");
+
       return reply
         .type("text/html; charset=utf-8")
         .header("cache-control", "no-store")
-        .send(successPage(user.githubLogin, token, `${webBaseUrl()}${KEYS_PATH}`));
+        .send(successPage(user.githubLogin, issued.token, keysUrl));
     },
   );
 

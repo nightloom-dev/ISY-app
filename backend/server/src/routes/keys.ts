@@ -63,7 +63,7 @@ export interface ApiKey {
  * `kind` is narrowed rather than passed through: it is a free-text column, and
  * a value the UI does not know would fall through its labels as a blank badge.
  */
-export function serializeKey(row: KeyRow, currentTokenId: string): ApiKey {
+export function serializeKey(row: KeyRow, currentTokenId?: string): ApiKey {
   return {
     id: row.id,
     name: row.name,
@@ -93,12 +93,16 @@ export type IssuedKey =
 /**
  * Mint one `cli` key, plan and rate limit included.
  *
- * Two doors reach it: this screen's form, and the pairing a waiting `isy init`
- * opened (`routes/pairing.ts`). One function rather than two, because both
+ * Three doors reach it: this screen's form, the pairing a waiting `isy init`
+ * opened (`routes/pairing.ts`), and the page the CLI sign-in ends on
+ * (`routes/auth.ts`). One function rather than three, because all of them
  * spend the same allowance — a second copy would be a second budget, and the
  * plan's one key would quietly become two.
  */
-export async function issueCliKey(auth: AuthContext, name: unknown): Promise<IssuedKey> {
+export async function issueCliKey(
+  auth: Pick<AuthContext, "userId">,
+  name: unknown,
+): Promise<IssuedKey> {
   // Per account, not per token: a script that lost its key and keeps asking
   // for another would otherwise get a fresh budget with every one it made.
   if (!createLimiter(auth.userId)) {
@@ -137,7 +141,8 @@ export async function issueCliKey(auth: AuthContext, name: unknown): Promise<Iss
     select: KEY_FIELDS,
   });
 
-  return { ok: true, token, key: serializeKey(row, auth.tokenId) };
+  // Minted just now, so never the token the request arrived with.
+  return { ok: true, token, key: serializeKey(row) };
 }
 
 export async function registerKeyRoutes(app: FastifyInstance): Promise<void> {
