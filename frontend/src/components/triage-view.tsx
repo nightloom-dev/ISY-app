@@ -208,7 +208,7 @@ function EmptyActive({
       </p>
       {firstRun ? (
         <p className="text-meta text-fg-muted">
-          <Link href="/settings" className="text-fg underline">
+          <Link href="/docs" className="text-fg underline">
             Connect a repository
           </Link>{" "}
           to get started.
