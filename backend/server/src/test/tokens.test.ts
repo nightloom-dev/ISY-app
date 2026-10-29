@@ -85,3 +85,14 @@ test("expiring map hands its value back once and forgets it after the ttl", () =
   states.issue("state-3", "", start);
   assert.equal(states.consume("state-3", start + 1), "");
 });
+
+test("an expiring map drops its oldest key once full", () => {
+  const states = createExpiringMap<string>(10_000, 2);
+  states.issue("a", "1", 0);
+  states.issue("b", "2", 0);
+  states.issue("c", "3", 0);
+
+  assert.equal(states.consume("a", 1), undefined);
+  assert.equal(states.consume("b", 1), "2");
+  assert.equal(states.consume("c", 1), "3");
+});

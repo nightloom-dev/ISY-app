@@ -43,6 +43,9 @@ import type { RepoConfig } from "../repo-config.js";
 import type { PrState } from "../webhooks.js";
 import { webhookHealth } from "./webhooks.js";
 
+/** Pull request numbers are stored as Postgres `int4`; a larger one would fail there as a 500. */
+const MAX_PR_NUMBER = 2_147_483_647;
+
 const ANALYSIS_FIELDS = {
   id: true,
   repoFullName: true,
@@ -254,7 +257,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
           properties: {
             repo: { type: "string" },
             branch: { type: "string" },
-            pr: { type: "integer", minimum: 1 },
+            pr: { type: "integer", minimum: 1, maximum: MAX_PR_NUMBER },
           },
         },
       },
@@ -491,7 +494,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         querystring: {
           type: "object",
           required: ["repo", "pr"],
-          properties: { repo: { type: "string" }, pr: { type: "integer", minimum: 1 } },
+          properties: { repo: { type: "string" }, pr: { type: "integer", minimum: 1, maximum: MAX_PR_NUMBER } },
         },
       },
     },

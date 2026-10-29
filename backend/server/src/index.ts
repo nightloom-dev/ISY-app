@@ -1,6 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import "dotenv/config";
 import Fastify from "fastify";
+import type { FastifyError } from "fastify";
 import { startWorker } from "./queue.js";
 import { registerAccountRoutes } from "./routes/account.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -54,6 +55,18 @@ app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, bo
   } catch {
     done(httpError(400, "body is not valid JSON"), undefined);
   }
+});
+
+// Fastify's default handler puts a thrown error's message in the response, and
+// for a 500 that is a database or library message about our internals. The
+// shape stays the default one; only the message is withheld, and logged.
+app.setErrorHandler<FastifyError>((error, request, reply) => {
+  const status = error.statusCode ?? 500;
+  if (status < 500) return reply.send(error);
+  request.log.error({ err: error }, "request failed");
+  return reply
+    .code(status)
+    .send({ statusCode: status, error: "Internal Server Error", message: "Internal Server Error" });
 });
 
 app.get("/healthz", async () => ({ ok: true }));

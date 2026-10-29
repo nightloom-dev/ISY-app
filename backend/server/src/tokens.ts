@@ -67,10 +67,14 @@ export interface ExpiringMap<T> {
  * which has to remember where the sign-in was headed: the callback cannot take
  * that from its own query string without handing anyone an open redirect.
  *
+ * Bounded, because issuing one costs nothing and needs no account: a loop on
+ * the sign-in URL would otherwise grow it for as long as the TTL lasts. Past
+ * `max` the oldest key goes, which costs that sign-in a retry.
+ *
  * ponytail: single-process only. With more than one instance, sign the state
  * and its payload with a server secret instead of remembering them.
  */
-export function createExpiringMap<T>(ttlMs: number): ExpiringMap<T> {
+export function createExpiringMap<T>(ttlMs: number, max = 10_000): ExpiringMap<T> {
   const issued = new Map<string, { value: T; expiresAt: number }>();
 
   const prune = (now: number) => {
@@ -82,6 +86,8 @@ export function createExpiringMap<T>(ttlMs: number): ExpiringMap<T> {
   return {
     issue(key, value, now = Date.now()) {
       prune(now);
+      // Insertion order: the first key is the oldest.
+      if (issued.size >= max) issued.delete(issued.keys().next().value!);
       issued.set(key, { value, expiresAt: now + ttlMs });
     },
     consume(key, now = Date.now()) {
