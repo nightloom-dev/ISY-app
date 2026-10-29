@@ -562,6 +562,7 @@ export type AccountData = {
     credits: number
     /** Seats sharing this pool. 1 outside a workspace. */
     seats: number
+    /** End of the running term; null when there is none or it has already ended. */
     renewsAt: string | null
     /** Counted on the server: a browser in another zone would round differently. */
     daysLeft: number | null

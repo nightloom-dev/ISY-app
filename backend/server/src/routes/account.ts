@@ -104,6 +104,7 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
       accountFor(userId),
     ]);
     const tier = billing.tier;
+    const running = billing.renewsAt && billing.renewsAt > now ? billing.renewsAt : null;
     // A seat counts what the pool has spent, not what this person has: the
     // allowance is shared, so a counter of one's own share would run out at a
     // moment nothing actually stops. Outside a workspace the pool is one person.
@@ -169,9 +170,14 @@ export async function registerAccountRoutes(app: FastifyInstance): Promise<void>
         credits,
         /** Seats sharing this pool. 1 outside a workspace, and the screen says so only above it. */
         seats: billing.seats,
-        /** The pool's term: a seat renews when its workspace does, not when its holder's own plan would. */
-        renewsAt: billing.renewsAt?.toISOString() ?? null,
-        daysLeft: daysLeft(billing.renewsAt, now),
+        /**
+         * The pool's term while it runs: a seat ends when its workspace does,
+         * not when its holder's own plan would. One that has ended is sent as
+         * none: the tier already reads free, nothing renews by itself, and a
+         * date in the past would read as ending today on every visit from then on.
+         */
+        renewsAt: running?.toISOString() ?? null,
+        daysLeft: daysLeft(running, now),
       },
       cycle: {
         start: cycle.start.toISOString(),

@@ -1,12 +1,14 @@
 import { ArrowUpRight, Hexagon } from "lucide-react"
+import Link from "next/link"
 
 import { AccountAvatar } from "@/components/account-avatar"
 import { CodesPanel } from "@/components/codes-panel"
 import { SignOut } from "@/components/sign-out"
 import { TelemetryPanel } from "@/components/telemetry-panel"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import { count, dayStamp, usd } from "@/lib/format"
 import type { AccountData, UserTier } from "@/lib/isy"
+import { PRICING_PATH } from "@/lib/routes"
 import { cn } from "@/lib/utils"
 
 /**
@@ -139,9 +141,9 @@ function Block({ children, last }: { children: React.ReactNode; last?: boolean }
  * the unit the gate spends (`billing.ts`), so the two numbers add up on the
  * screen instead of needing a rate nobody can check.
  *
- * The upgrade button is deliberately here and deliberately dead. A page that
- * shows a limit has to show the way past it, and a disabled control that says
- * when it opens is a promise; no control at all is a dead end.
+ * The upgrade link is deliberately here: a page that shows a limit has to show
+ * the way past it, and no control at all is a dead end. The term row says
+ * "Ends", not "Renews": a term is paid up front and nothing renews by itself.
  */
 function BillingSection({
   plan,
@@ -160,12 +162,10 @@ function BillingSection({
     // Only above one seat: "1 seat" on a personal plan is a word for nothing.
     ...(plan.seats > 1 ? ([["Seats", String(plan.seats)]] as [string, string][]) : []),
     [
-      "Renews",
+      "Ends",
       plan.daysLeft === null
         ? "—"
-        : plan.daysLeft === 0
-          ? "today"
-          : `in ${plan.daysLeft} ${plan.daysLeft === 1 ? "day" : "days"}`,
+        : `in ${plan.daysLeft} ${plan.daysLeft === 1 ? "day" : "days"}`,
     ],
     [`Spent · last ${spend.weeks} weeks`, usd(spend.costUsd, 4)],
   ]
@@ -178,13 +178,10 @@ function BillingSection({
           {plan.tier}
         </span>
         <span className="flex-1" />
-        <div className="flex items-center gap-2">
-          <Button variant="outline" disabled>
-            Upgrade
-            <ArrowUpRight aria-hidden className="size-3.5" />
-          </Button>
-          <span className="text-meta text-fg-faint">Coming soon</span>
-        </div>
+        <Link href={PRICING_PATH} className={buttonVariants({ variant: "outline" })}>
+          Upgrade
+          <ArrowUpRight aria-hidden className="size-3.5" />
+        </Link>
       </div>
 
       <dl className="flex flex-col">
@@ -201,8 +198,8 @@ function BillingSection({
       </dl>
 
       <p className="text-meta text-fg-faint">
-        Payments are not connected yet — nothing is charged, and credits are
-        added by hand.
+        Paid up front through Heleket. Nothing renews by itself: when the term
+        ends, the account returns to Free.
       </p>
     </>
   )
