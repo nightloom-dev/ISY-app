@@ -377,19 +377,31 @@ function callout(signals: readonly Signal[], analysisId: string): string | undef
   ].join("\n");
 }
 
+/**
+ * GitHub refuses a comment body over 65,536 characters, every time, so a run
+ * with many long notes would fail its retries and leave no comment at all.
+ */
+const MAX_COMMENT_CHARS = 60_000;
+
 /** The comment body for a pull request the gate cleared for publication. */
 export function renderReport({ signals: stored, sessionCount, analysisId, ...pr }: ReportInput): string {
   // The last gate before GitHub. Everything published here was masked when it
   // was stored; a comment re-rendered from an older analysis was not.
   const signals = maskSignals(stored);
-  return [
-    HEADING,
-    callout(signals, analysisId),
-    signals.map((signal) => section(signal, pr)).join("\n\n"),
-    footer(line(sessionsPhrase(sessionCount), reportLink(analysisId))),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const sections = signals.map((signal) => section(signal, pr));
+  const render = (shown: number) =>
+    [
+      HEADING,
+      callout(signals, analysisId),
+      sections.slice(0, shown).join("\n\n"),
+      shown < sections.length && `${sections.length - shown} more in the full report.`,
+      footer(line(sessionsPhrase(sessionCount), reportLink(analysisId))),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  let shown = sections.length;
+  while (shown > 1 && render(shown).length > MAX_COMMENT_CHARS) shown--;
+  return render(shown);
 }
 
 /**

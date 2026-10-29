@@ -374,57 +374,68 @@ async function settle(
   };
 
   let commentId: number | undefined;
-  if (publish) {
-    commentId = await upsertSticky(
-      octokit,
-      payload.repoFullName,
-      payload.prNumber,
-      existing,
-      renderReport({
-        signals: result.signals ?? [],
-        ...summary,
-        repoFullName: payload.repoFullName,
-        prNumber: payload.prNumber,
-        prHeadSha: payload.prHeadSha,
-      }),
-    );
-  } else if (summary.sessionCount > 0) {
-    // Replaces the in-progress body posted before the cascade. clearSticky would
-    // skip that write (started is marked emptied), so this path always upserts.
-    commentId = await upsertSticky(
-      octokit,
-      payload.repoFullName,
-      payload.prNumber,
-      existing,
-      renderNoSignals({ ...summary, hadSignals: hadPriorFindings }),
-      true,
-    );
-  } else if (matched > 0 && existing !== undefined) {
-    // Sessions matched but none reached the analysis: they edited no file, or
-    // their transcripts could not be read. The in-progress body posted before
-    // the cascade has to be replaced, and `clearSticky` would skip that write —
-    // the started body is already marked emptied. Counted as matched, because
-    // "no matching sessions" is the one thing that did not happen here.
-    commentId = await upsertSticky(
-      octokit,
-      payload.repoFullName,
-      payload.prNumber,
-      existing,
-      renderNoSignals({ ...summary, sessionCount: matched, hadSignals: hadPriorFindings }),
-      true,
-    );
-  } else if (existing !== undefined) {
-    // No sessions: retire prior findings, or skip if the comment is already empty.
-    commentId = await clearSticky(
-      octokit,
-      payload.repoFullName,
-      payload.prNumber,
-      existing,
-      renderNoSignals({ ...summary, hadSignals: true }),
-    );
-  } else {
-    // No sessions and no comment to retire: complete silence.
-    return analysisId;
+  try {
+    if (publish) {
+      commentId = await upsertSticky(
+        octokit,
+        payload.repoFullName,
+        payload.prNumber,
+        existing,
+        renderReport({
+          signals: result.signals ?? [],
+          ...summary,
+          repoFullName: payload.repoFullName,
+          prNumber: payload.prNumber,
+          prHeadSha: payload.prHeadSha,
+        }),
+      );
+    } else if (summary.sessionCount > 0) {
+      // Replaces the in-progress body posted before the cascade. clearSticky would
+      // skip that write (started is marked emptied), so this path always upserts.
+      commentId = await upsertSticky(
+        octokit,
+        payload.repoFullName,
+        payload.prNumber,
+        existing,
+        renderNoSignals({ ...summary, hadSignals: hadPriorFindings }),
+        true,
+      );
+    } else if (matched > 0 && existing !== undefined) {
+      // Sessions matched but none reached the analysis: they edited no file, or
+      // their transcripts could not be read. The in-progress body posted before
+      // the cascade has to be replaced, and `clearSticky` would skip that write —
+      // the started body is already marked emptied. Counted as matched, because
+      // "no matching sessions" is the one thing that did not happen here.
+      commentId = await upsertSticky(
+        octokit,
+        payload.repoFullName,
+        payload.prNumber,
+        existing,
+        renderNoSignals({ ...summary, sessionCount: matched, hadSignals: hadPriorFindings }),
+        true,
+      );
+    } else if (existing !== undefined) {
+      // No sessions: retire prior findings, or skip if the comment is already empty.
+      commentId = await clearSticky(
+        octokit,
+        payload.repoFullName,
+        payload.prNumber,
+        existing,
+        renderNoSignals({ ...summary, hadSignals: true }),
+      );
+    } else {
+      // No sessions and no comment to retire: complete silence.
+      return analysisId;
+    }
+  } catch (cause) {
+    // The verdict never reached the comment. Left as it was, the retry would
+    // reuse it, write nothing, and the in-progress body would stay up for good.
+    // The row stays — it is what the run cost — but no longer counts as settled.
+    await prisma.analysis.update({
+      where: { id: analysisId },
+      data: { outcome: "error", error: cause instanceof Error ? cause.message : String(cause) },
+    });
+    throw cause;
   }
 
   log.info(

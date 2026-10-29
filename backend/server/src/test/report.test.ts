@@ -64,6 +64,16 @@ test("a report carries a section per signal and the sticky marker", () => {
   assert.ok(body.endsWith(MARKER));
 });
 
+test("a report too long for GitHub keeps the first notes and points to the rest", () => {
+  const long = signal({ body: "x".repeat(4000) });
+  const body = render(Array.from({ length: 50 }, () => long), 2, "https://isy.test");
+
+  assert.ok(body.length <= 65_536, `${body.length} characters`);
+  assert.match(body, /\n\n\d+ more in the full report\.\n\n/);
+  assert.ok(body.endsWith(MARKER));
+  assert.doesNotMatch(render([signal()]), /more in the full report/);
+});
+
 test("categories reach the reviewer by name, never as machine keys", () => {
   const body = render([
     signal({ category: "abandoned_approach" }),
