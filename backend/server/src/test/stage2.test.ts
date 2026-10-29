@@ -256,6 +256,19 @@ test("records carry a clock rather than an ISO string, and a later day says so",
   assert.ok(!("timestamp" in first!), "the ISO string is replaced, not repeated");
 });
 
+test("harness turns and the 2.1.30x envelope stay out of the prompt", () => {
+  const raw = [
+    '{"type":"user","uuid":"u1","message":{"role":"user","content":"fix it"},"serverClassifierContext":{"git_state":"acme/private-repo"},"requestRef":"r1"}',
+    '{"type":"user","uuid":"m1","isMeta":true,"message":{"role":"user","content":"Base directory for this skill: ~/s"}}',
+    '{"type":"user","uuid":"c1","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued"}}',
+    '{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}],"input_transformations":[]},"wireToolInputs":{"t1":{"command":"ls"}}}',
+  ].join("\n");
+
+  const lines = trimForModel(raw).transcript.split("\n");
+  assert.equal(lines.length, 2);
+  assert.doesNotMatch(lines.join("\n"), /private-repo|requestRef|wireToolInputs|input_transformations|skill|continued/);
+});
+
 test("a transcript the filter does not understand is passed through whole", () => {
   // Better an unfiltered prompt than an empty one: nothing reads as a clean session.
   assert.equal(trimForModel("not jsonl at all").transcript, "not jsonl at all");

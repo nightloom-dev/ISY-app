@@ -462,6 +462,35 @@ const NOISE_FIELDS = [
   "attributionMcpTool",
   "classifierMetaLines",
   "isMeta",
+  // Claude Code 2.1.30x: the request and routing envelope of each turn, and
+  // `wireToolInputs`, an unclipped second copy of every tool input that would
+  // undo `compressUse`. `serverClassifierContext` also names the user's other
+  // repositories, which the model has no business seeing.
+  "wireToolInputs",
+  "serverClassifierContext",
+  "serverClassifierRequest",
+  "permissionDecision",
+  "wireIngestContext",
+  "requestRef",
+  "requestedModel",
+  "advisorModel",
+  "perTurnEffort",
+  "apiBlockIndex",
+  "mcpMeta",
+  "thinkingDurationMs",
+  "thinkingDisplay",
+  "sandboxed",
+  "turnPosition",
+  "turnOrigin",
+  "turnCompanion",
+  "queueSkipSlashCommands",
+  "queueSkipAttachments",
+  "queueTranscriptOnly",
+  "verifiedSlackHumanTurn",
+  "projectsUserTurn",
+  "isVisibleInTranscriptOnly",
+  "summarizedTurnPromptUuids",
+  "mergedSendUuids",
 ];
 
 /** API bookkeeping on `message`: the billing and stop-reason envelope, not the turn. */
@@ -476,6 +505,7 @@ const MESSAGE_NOISE = [
   "diagnostics",
   "container",
   "context_management",
+  "input_transformations",
 ];
 
 /**
@@ -720,6 +750,10 @@ export function trimForModel(raw: string): TrimmedTranscript {
     }
     if (!isObject(record)) continue;
     if (!MODEL_RECORD_TYPES.has(record.type as string)) continue;
+    // Harness text written as a user turn — skill bodies, system reminders, the
+    // summary a compaction leaves of turns still above it. Read as the
+    // developer's words, it would be quoted back as what they asked for.
+    if (record.isMeta === true || record.isCompactSummary === true) continue;
     records.push(record);
   }
 
