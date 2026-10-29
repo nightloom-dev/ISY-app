@@ -312,7 +312,7 @@ on the frontend origin (through the proxy in `next.config.ts`) and server compon
 with it. A sign-in
 that fails comes back as `/signin?error=state_expired|github_denied|exchange_failed|profile_failed`,
 with GitHub's own answer left in the server log. `POST /auth/logout` ends the session; the button
-for it is on `/settings`.
+for it is on `/account`.
 
 ## Deployment
 
@@ -438,15 +438,17 @@ Every account also has a referral link — `<PUBLIC_WEB_URL>/signin?ref=<code>`,
 `/account`. The invited account gets 5 credits for arriving. Whoever invited them earns **10%
 of everything that account ever pays** — subscriptions and credit packs alike, every time, for
 as long as they keep paying. The share is paid in credits, at the price credits sell for
-(40 cents an analysis, `account.ts:CREDIT_PRICE_USD`), because there is nowhere to pay dollars
+(50 cents an analysis, `account.ts:CREDIT_PRICE_USD`), because there is nowhere to pay dollars
 to yet.
 
-A share is owed when money moves, so payments have to be recorded. There is no provider yet,
-and this script is one:
+A share is owed when money moves, so payments have to be recorded. A purchase on `/pricing` is a
+Heleket invoice, and its webhook records the payment and pays the share
+(`billing.ts:applyPurchase`). Money that moved some other way is recorded with this script, which
+pays the share all the same:
 
 ```bash
 npm run payments -w isy-server -- subscription alice pro 30 24   # $24 charged, plan set, share paid
-npm run payments -w isy-server -- credits alice 40 16            # 40 credits sold for $16
+npm run payments -w isy-server -- credits alice 50 25            # 50 credits sold for $25
 npm run payments -w isy-server -- list alice
 ```
 
@@ -462,6 +464,7 @@ Postgres runs in Docker on port 5433 because the system Postgres usually holds 5
 |---|---|
 | `DATABASE_URL` | Postgres connection string |
 | `GITHUB_APP_*`, `GITHUB_OAUTH_*` | GitHub App identity, webhook secret, OAuth client |
+| `HELEKET_MERCHANT_ID`, `HELEKET_PAYMENT_KEY` | Heleket merchant UUID and Payment API key (not the payout one); empty turns payments off, and checkout and webhook answer 503 |
 | `ISY_LLM_URL` | Gateway, OpenAI compatible protocol, required and without a default |
 | `ISY_LLM_KEY` | Gateway key, `DEEPSEEK_API_KEY` still read as a fallback |
 | `ISY_MODEL_TRIAGE`, `ISY_MODEL_DEEP` | Model ids from the catalogue of that gateway, required and without a default |
