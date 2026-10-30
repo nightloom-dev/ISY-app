@@ -2,7 +2,7 @@
 <p align="center"><b>I See Ya</b></p>
 <p align="center">
   Reviews <i>how</i> an AI agent worked, not only the diff it left behind.<br>
-  One sticky comment on the pull request, and only when there is something to say.
+  One sticky comment on the pull request: notes when there is something to say, a short summary when there is not.
 </p>
 
 <p align="center">
@@ -18,8 +18,9 @@
 ---
 
 A hook captures the transcript of an agent session, the server matches it against a pull
-request, and a cascade of three stages decides whether anything is worth saying. On a clean
-pull request ISY stays quiet: no comment, no placeholder.
+request, and a cascade of three stages decides whether anything is worth saying. A clean
+pull request gets a short summary, so it reads differently from one ISY never looked at;
+only a pull request no session matched gets no comment.
 
 Repository map for AI assistants: [`AGENTS.md`](AGENTS.md).
 

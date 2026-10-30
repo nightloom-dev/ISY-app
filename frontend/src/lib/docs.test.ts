@@ -76,3 +76,11 @@ test("the README's quick start links the App", async () => {
 
   assert.ok(quickStart.includes(`(${GITHUB_APP_URL})`))
 })
+
+test("the README does not read silence as a clean pull request", async () => {
+  const readme = await readFile(new URL("../../../README.md", import.meta.url), "utf8")
+  const intro = readme.slice(0, readme.indexOf("## How it works"))
+
+  // Silence is also what a repository without the App looks like.
+  assert.ok(intro.includes("short summary"), intro)
+})
