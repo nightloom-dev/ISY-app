@@ -651,12 +651,6 @@ export async function analyzePr(
   const octokit = await octokitFor(payload.installationId);
   const commitShas = await prCommitShas(octokit, payload.repoFullName, payload.prNumber);
 
-  const match = await matchSessions({
-    repoFullName: payload.repoFullName,
-    branch: payload.branch,
-    prCreatedAt: new Date(payload.prCreatedAt),
-    commitShas,
-  });
   // Before anything reads them: every row below records these ids, and a
   // recorded id puts the repository's runs on its author's meter (`auth.ts:reposOf`).
   // A payload stored before forks were told apart is still replayed by uploads
@@ -665,14 +659,31 @@ export async function analyzePr(
     payload.forkAuthor === undefined
       ? await prForkAuthor(octokit, payload.repoFullName, payload.prNumber)
       : payload.forkAuthor;
-  const matched = forkAuthor === null ? match.sessions : await authoredBy(forkAuthor, match.sessions);
-  const allowed = await withRepoAccess(octokit, payload.repoFullName, matched);
-  // Matching lets through a session stage 0 has not answered for yet. Answered
-  // here, before anything below counts it, takes its author's settings or plan,
-  // or records its id: one that edited nothing leaves on this run, as it does on
-  // every later one.
-  await backfillDigests(allowed, log);
-  const sessions = allowed.filter((session) => session.hasFileEdits !== false);
+  const matchAndAdmit = async () => {
+    const match = await matchSessions({
+      repoFullName: payload.repoFullName,
+      branch: payload.branch,
+      prCreatedAt: new Date(payload.prCreatedAt),
+      commitShas,
+    });
+    const matched = forkAuthor === null ? match.sessions : await authoredBy(forkAuthor, match.sessions);
+    const allowed = await withRepoAccess(octokit, payload.repoFullName, matched);
+    // Matching lets through a session stage 0 has not answered for yet. Answered
+    // here, before anything below counts it, takes its author's settings or plan,
+    // or records its id: one that edited nothing leaves on this run, as it does on
+    // every later one.
+    await backfillDigests(allowed, log);
+    return { match, matched, allowed, sessions: allowed.filter((session) => session.hasFileEdits !== false) };
+  };
+
+  let admitted = await matchAndAdmit();
+  // A SHA hit shuts the branch fallback out, and one that just proved to have edited
+  // nothing is stored as that now: asked again, matching falls through as a later
+  // run would, and the session that did the work is not lost to one that only read.
+  if (admitted.match.matchedBy === "sha" && admitted.sessions.length === 0 && admitted.allowed.length > 0) {
+    admitted = await matchAndAdmit();
+  }
+  const { match, matched, allowed, sessions } = admitted;
   const matchedBy = match.matchedBy;
 
   const context = {

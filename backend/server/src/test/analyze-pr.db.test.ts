@@ -72,13 +72,14 @@ function risky(): string {
 
 /** GitHub as one installation sees it. A pull request's comment id is its number. */
 const comments = new Map<number, string>();
+/** With none, every session in here joins by its branch. */
+let prCommits: string[] = [];
 const github = {
   paginate: async (method: (params: unknown) => Promise<{ data: unknown }>, params: unknown) =>
     (await method(params)).data,
   rest: {
     pulls: {
-      // No commits to match: every session in here joins by its branch.
-      listCommits: async () => ({ data: [] }),
+      listCommits: async () => ({ data: prCommits.map((sha) => ({ sha })) }),
       get: async () => ({ data: "diff --git a/src/pay.ts b/src/pay.ts" }),
     },
     repos: {
@@ -179,6 +180,7 @@ async function upload(
   claudeSessionId: string,
   payload: AnalyzePrPayload,
   transcript: string,
+  headSha = "b".repeat(40),
 ) {
   const raw = gzipSync(transcript);
   const digest = createHash("sha256").update(raw).digest("hex");
@@ -200,7 +202,7 @@ async function upload(
       agent: "claude",
       repoFullName: REPO,
       branch: payload.branch,
-      headSha: "b".repeat(40),
+      headSha,
       recentShas: [],
       startedAt: new Date(NOW),
       endedAt: new Date(NOW),
@@ -280,6 +282,47 @@ test("a session that edited nothing is not counted, named or billed on the first
   assert.equal(view.noVerdict, null);
   // A recorded id puts the repository's runs on its author's meter.
   assert.deepEqual(await reposOf([teammate.id]), []);
+});
+
+test("a session that only read at the pull request's head does not shut out the one on its branch", { skip: !database }, async (t) => {
+  t.after(() => {
+    prCommits = [];
+  });
+  const payload = pullRequest();
+  prCommits = ["c".repeat(40)];
+  const editor = await upload(author.id, "sha-hit-editor", payload, edited(), "d".repeat(40));
+  await upload(teammate.id, "sha-hit-reader", payload, readOnly(), prCommits[0]);
+
+  await run(payload);
+
+  const row = await latestRow(payload);
+  assert.deepEqual(row.sessionIds, [editor.id]);
+  assert.match(comments.get(payload.prNumber) ?? "", /nothing to note[^]*1 session analysed/);
+  const view = await reportBehind(payload);
+  assert.equal(view.noVerdict, null);
+  assert.equal(view.friction?.score, 1);
+  assert.deepEqual(await reposOf([teammate.id]), []);
+});
+
+test("a session that only read at a new head leaves the findings standing", { skip: !database }, async (t) => {
+  t.after(() => {
+    prCommits = [];
+  });
+  const payload = pullRequest();
+  const editor = await upload(author.id, "new-head-editor", payload, risky(), "d".repeat(40));
+  await run(payload, publishing);
+  assert.equal((await latestRow(payload)).outcome, "published");
+
+  prCommits = ["e".repeat(40)];
+  await upload(teammate.id, "new-head-reader", payload, readOnly(), prCommits[0]);
+  await run({ ...payload, prHeadSha: prCommits[0]! }, publishing);
+
+  const row = await latestRow(payload);
+  assert.deepEqual(row.sessionIds, [editor.id]);
+  assert.equal(row.outcome, "published");
+  const body = comments.get(payload.prNumber) ?? "";
+  assert.match(body, /left-pad/);
+  assert.doesNotMatch(body, /no matching sessions/);
 });
 
 test("a snapshot with nothing in it yet does not read as clean, and the real upload still gets its verdict", { skip: !database }, async () => {
