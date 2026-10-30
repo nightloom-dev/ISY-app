@@ -164,11 +164,12 @@ test("a hit through recentShas alone counts only for sessions on the pull reques
     recentShas: [sha("f"), sha("a")],
     commits: [{ sha: sha("f"), records: 3 }],
   });
-  // Pushed under another name: the session made a itself.
-  const renamed = await seed("renamed", {
-    branch: "local-name",
+  // Made a itself, then moved on to a branch whose history does not hold it: the
+  // mark is the only thing left that says so.
+  const moved = await seed("moved", {
+    branch: "later-branch",
     headSha: sha("9"),
-    recentShas: [sha("9"), sha("a")],
+    recentShas: [sha("9")],
     commits: [{ sha: sha("a"), records: 2 }, { sha: sha("9"), records: 4 }],
   });
 
@@ -179,5 +180,5 @@ test("a hit through recentShas alone counts only for sessions on the pull reques
     commitShas: [sha("a")],
   });
   assert.equal(match.matchedBy, "sha");
-  assert.deepEqual(match.sessions.map((session) => session.id).sort(), [amended.id, renamed.id].sort());
+  assert.deepEqual(match.sessions.map((session) => session.id).sort(), [amended.id, moved.id].sort());
 });
