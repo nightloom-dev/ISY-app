@@ -3,7 +3,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Octokit } from "@octokit/rest";
 import { OUTPUT_TOKEN_WEIGHT, affordableParts, analysesFor } from "./account.js";
 import { CascadeError, prCandidateDigest, runCascade, sessionDigests } from "./cascade.js";
-import type { CascadeResult, SessionDigest } from "./cascade.js";
+import type { CascadeResult, CascadeStage, SessionDigest } from "./cascade.js";
 import { collectContext } from "./context.js";
 import { prisma } from "./db.js";
 import type { Prisma, Session } from "./generated/prisma/client.js";
@@ -438,8 +438,6 @@ async function settle(
   hadPriorFindings: boolean,
   log: FastifyBaseLogger,
   context: Record<string, unknown>,
-  /** Sessions the pull request matched, analysed or not: wording only. */
-  matched = 0,
 ): Promise<string> {
   const publish = result.publish === true;
 
@@ -484,20 +482,6 @@ async function settle(
         payload.prNumber,
         existing,
         renderNoSignals({ ...summary, hadSignals: hadPriorFindings }),
-        true,
-      );
-    } else if (matched > 0 && existing !== undefined) {
-      // Sessions matched but none reached the analysis: they edited no file, or
-      // their transcripts could not be read. The in-progress body posted before
-      // the cascade has to be replaced, and `clearSticky` would skip that write —
-      // the started body is already marked emptied. Counted as matched, because
-      // "no matching sessions" is the one thing that did not happen here.
-      commentId = await upsertSticky(
-        octokit,
-        payload.repoFullName,
-        payload.prNumber,
-        existing,
-        renderNoSignals({ ...summary, sessionCount: matched, hadSignals: hadPriorFindings }),
         true,
       );
     } else if (existing !== undefined) {
@@ -843,6 +827,32 @@ export async function analyzePr(
   );
   log.info({ ...context, commentId: stickyId }, "posted the analysis-started comment");
 
+  // The row names what the comment counts, so the report it links to lists the
+  // same sessions. The in-progress body is overwritten so it does not hang
+  // forever, and with a failure wording, not the clean one: this run found nothing
+  // because it read nothing. For the same reason no plan pays for the row
+  // (`billing.ts:PAID`).
+  const closeFailed = async (stage: CascadeStage, message: string): Promise<void> => {
+    const analysisId = await recordAnalysis(
+      payload,
+      { stage, sessionIds: sessions.map((session) => session.id), candidateHash },
+      "error",
+      message,
+    );
+    try {
+      await upsertSticky(
+        octokit,
+        payload.repoFullName,
+        payload.prNumber,
+        stickyId,
+        renderFailed({ sessionCount: sessions.length, analysisId }),
+        true,
+      );
+    } catch (err) {
+      log.warn({ err, ...context }, "failed to overwrite in-progress comment after final error");
+    }
+  };
+
   // Called by the cascade only if stage 2 actually runs, so a pull request that
   // goes silent earlier never spends a GitHub call on a diff nobody reads.
   const fetchDiff = async (): Promise<{ text: string; truncated: boolean }> => {
@@ -910,6 +920,13 @@ export async function analyzePr(
     );
     await storeDigests(result.digests);
 
+    // Every matched transcript is gone (`cascade.ts:load`): retrying cannot bring
+    // a lost file back, and an analysis of nothing is not a clean one.
+    if (result.sessionIds.length === 0) {
+      await closeFailed(result.stage, "no matched transcript could be read");
+      return;
+    }
+
     const analysisId = await settle(
       octokit,
       payload,
@@ -918,7 +935,6 @@ export async function analyzePr(
       hadPriorFindings,
       log,
       context,
-      sessions.length,
     );
 
     // Credits pay for what the plan had no room for: the whole run once the
@@ -932,30 +948,11 @@ export async function analyzePr(
     }
   } catch (cause) {
     // Only the last attempt is worth a row: earlier ones are still going to run.
-    // The in-progress body is overwritten so it does not hang forever, and with
-    // a failure wording, not the clean one: this run found nothing because it
-    // read nothing.
     if (isFinalAttempt(cause, attempts)) {
-      const stage = cause instanceof CascadeError ? cause.stage : "heuristics";
-      const message = cause instanceof Error ? cause.message : String(cause);
-      const analysisId = await recordAnalysis(
-        payload,
-        { stage, sessionIds: [], candidateHash },
-        "error",
-        message,
+      await closeFailed(
+        cause instanceof CascadeError ? cause.stage : "heuristics",
+        cause instanceof Error ? cause.message : String(cause),
       );
-      try {
-        await upsertSticky(
-          octokit,
-          payload.repoFullName,
-          payload.prNumber,
-          stickyId,
-          renderFailed({ sessionCount: sessions.length, analysisId }),
-          true,
-        );
-      } catch (err) {
-        log.warn({ err, ...context }, "failed to overwrite in-progress comment after final error");
-      }
     }
     throw cause;
   }

@@ -12,6 +12,7 @@ import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
 import type { LlmProvider } from "../llm.js";
 import { analyzePr } from "../queue.js";
+import { loadReportView } from "../routes/reports.js";
 import { storeTranscript } from "../storage.js";
 import { randomId } from "../tokens.js";
 import type { AnalyzePrPayload } from "../webhooks.js";
@@ -116,6 +117,44 @@ const declining: LlmProvider = {
   },
 };
 
+/** The answer a spent account gets: final on the first attempt. */
+const refused: LlmProvider = {
+  async complete() {
+    throw Object.assign(new Error("llm request failed: 402"), { status: 402 });
+  },
+};
+const publishing: LlmProvider = {
+  async complete(request) {
+    const triage = request.model === process.env.ISY_MODEL_TRIAGE;
+    return {
+      json: triage
+        ? {
+            worth_deep_analysis: true,
+            reason: "a package landed with no sign it was needed",
+            likely_categories: ["external_dependency"],
+          }
+        : {
+            signals: [
+              {
+                category: "external_dependency",
+                severity: "high",
+                confidence: 0.85,
+                title: "left-pad added mid-session",
+                body: "A padding helper was installed for one call site.",
+                files: ["package.json"],
+                diffLine: null,
+                anchor: { sessionId: "session-1", i: 1, kind: "tool_use" },
+                survivedToDiff: true,
+              },
+            ],
+          },
+      tokensIn: 1200,
+      tokensOut: 40,
+      costUsd: 0.0001,
+    };
+  },
+};
+
 let lastPr = 0;
 function pullRequest(): AnalyzePrPayload {
   lastPr += 1;
@@ -175,6 +214,18 @@ const latestRow = (payload: AnalyzePrPayload) =>
     orderBy: { createdAt: "desc" },
   });
 
+/** The count in the comment, held against the sessions the report it links to names. */
+async function reportBehind(payload: AnalyzePrPayload) {
+  const body = comments.get(payload.prNumber) ?? "";
+  const id = /\/r\/([^)\s]+)\)/.exec(body)?.[1];
+  assert.ok(id, `no report link in: ${body}`);
+  const report = await loadReportView(id);
+  assert.ok(report);
+  const count = /(\d+) sessions? (?:analysed|matched)/.exec(body)?.[1] ?? "0";
+  assert.equal(report.view.sessions.length, Number(count), body);
+  return report.view;
+}
+
 const PEOPLE = ["author", "teammate", "spent"] as const;
 const users = database
   ? await Promise.all(
@@ -223,6 +274,7 @@ test("a session that edited nothing is not counted, named or billed on the first
   assert.equal(row.outcome, "silent");
   assert.deepEqual(row.sessionIds, [editor.id]);
   assert.match(comments.get(payload.prNumber) ?? "", /1 session analysed/);
+  await reportBehind(payload);
   // A recorded id puts the repository's runs on its author's meter.
   assert.deepEqual(await reposOf([teammate.id]), []);
 });
@@ -249,6 +301,7 @@ test("a session that edited nothing does not disturb a verdict that stands", { s
   const payload = pullRequest();
   const editor = await upload(author.id, "reused-editor", payload, risky());
   await run(payload, declining);
+  await reportBehind(payload);
 
   await upload(teammate.id, "reused-reader", payload, readOnly());
   await run(payload);
@@ -283,4 +336,95 @@ test("a session that edited nothing lends its author's plan to nobody", { skip: 
   assert.equal(row.outcome, "over_limit");
   assert.deepEqual(row.sessionIds, [editor.id]);
   assert.equal(comments.get(payload.prNumber), undefined);
+});
+
+test("a failed run names the sessions its comment counts, and stays off the bill", { skip: !database }, async () => {
+  const payload = pullRequest();
+  const session = await upload(author.id, "failed", payload, risky());
+
+  await assert.rejects(run(payload, refused), /402/);
+
+  const row = await latestRow(payload);
+  assert.equal(row.outcome, "error");
+  assert.deepEqual(row.sessionIds, [session.id]);
+  // `billing.ts:PAID` sums only rows that read something.
+  assert.equal(row.tokensIn, null);
+  const body = comments.get(payload.prNumber) ?? "";
+  assert.match(body, /could not finish/);
+  assert.match(body, /1 session matched/);
+  await reportBehind(payload);
+});
+
+test("only the last of a run's attempts closes it as failed", { skip: !database }, async () => {
+  const payload = pullRequest();
+  const session = await upload(author.id, "flaky", payload, risky());
+  const flaky: LlmProvider = {
+    async complete() {
+      throw Object.assign(new Error("llm request failed: 503"), { status: 503 });
+    },
+  };
+
+  await assert.rejects(run(payload, flaky, 1), /503/);
+  assert.equal(await prisma.analysis.count({ where: { repoFullName: REPO, prNumber: payload.prNumber } }), 0);
+  assert.match(comments.get(payload.prNumber) ?? "", /in progress/i);
+
+  await assert.rejects(run(payload, flaky, 4), /503/);
+  assert.deepEqual((await latestRow(payload)).sessionIds, [session.id]);
+  assert.match(comments.get(payload.prNumber) ?? "", /could not finish/);
+});
+
+test("a run that could read no transcript failed: it did not find the pull request clean", { skip: !database }, async () => {
+  const payload = pullRequest();
+  const session = await upload(author.id, "gone", payload, edited());
+  await prisma.session.update({ where: { id: session.id }, data: { rawPath: join(dataDir, "gone.jsonl.gz") } });
+
+  // No retry to wait out: it would read the same missing file.
+  await run(payload);
+
+  const row = await latestRow(payload);
+  assert.equal(row.outcome, "error");
+  assert.deepEqual(row.sessionIds, [session.id]);
+  const body = comments.get(payload.prNumber) ?? "";
+  assert.match(body, /could not finish/);
+  assert.doesNotMatch(body, /nothing to note/);
+  await reportBehind(payload);
+});
+
+test("one lost transcript of two: the comment counts the session that was read", { skip: !database }, async () => {
+  const payload = pullRequest();
+  const read = await upload(author.id, "kept", payload, edited());
+  const lost = await upload(teammate.id, "lost", payload, edited());
+  await prisma.session.update({ where: { id: lost.id }, data: { rawPath: join(dataDir, "lost.jsonl.gz") } });
+
+  await run(payload);
+
+  assert.deepEqual((await latestRow(payload)).sessionIds, [read.id]);
+  assert.match(comments.get(payload.prNumber) ?? "", /nothing to note[^]*1 session analysed/);
+  await reportBehind(payload);
+});
+
+test("a published run counts what its report names", { skip: !database }, async () => {
+  const payload = pullRequest();
+  await upload(author.id, "published-one", payload, risky());
+  await upload(teammate.id, "published-two", payload, risky());
+
+  await run(payload, publishing);
+
+  assert.equal((await latestRow(payload)).outcome, "published");
+  assert.match(comments.get(payload.prNumber) ?? "", /2 sessions analysed/);
+  await reportBehind(payload);
+});
+
+test("a pull request left with no session says so, and names none", { skip: !database }, async () => {
+  const payload = pullRequest();
+  const session = await upload(author.id, "force-pushed", payload, risky());
+  await run(payload, publishing);
+
+  await prisma.session.update({ where: { id: session.id }, data: { branch: "elsewhere" } });
+  await run(payload);
+
+  assert.deepEqual((await latestRow(payload)).sessionIds, []);
+  const body = comments.get(payload.prNumber) ?? "";
+  assert.match(body, /no matching sessions/);
+  await reportBehind(payload);
 });

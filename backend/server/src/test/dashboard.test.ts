@@ -148,6 +148,11 @@ test("hot spots rank by severity first, count only inside a band", () => {
   assert.equal(items[1]!.dominant, "friction");
   // "Based on N sessions this week" counts sessions, not analyses.
   assert.equal(sessions, 2);
+  // A failed run names the sessions it matched, but it based nothing on them.
+  assert.equal(
+    hotSpots([...rows, analysis({ id: "an3", outcome: "error", sessionIds: ["s3"], signals: [] })]).sessions,
+    2,
+  );
 
   // Same severity: the file that keeps coming back goes first.
   const sameBand = hotSpots([

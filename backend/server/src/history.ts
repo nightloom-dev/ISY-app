@@ -9,7 +9,7 @@
  * bound and same reason as the dashboard. When a repository outgrows it, these
  * functions become SQL and their tests stay as they are.
  */
-import { signalsOf, durationSecOf, prKey, stateOf, SEVERITY_RANK } from "./dashboard.js";
+import { ranNothing, signalsOf, durationSecOf, prKey, stateOf, SEVERITY_RANK } from "./dashboard.js";
 import type { AnalysisRow, SessionLogSource, SessionRow, PrStates } from "./dashboard.js";
 import { dedupeKey } from "./gate.js";
 import { frictionScore } from "./report-view.js";
@@ -39,15 +39,6 @@ export type Verdict =
   | "triage_declined"
   | "below_threshold"
   | "nothing_found";
-
-/**
- * A run that produced no verdict at all: it crashed, or the plan stopped it
- * before the first model call (`billing.ts`). Neither one found anything and
- * neither one found nothing, so every counter on this screen has to skip both.
- */
-function ranNothing(outcome: string): boolean {
-  return outcome === "error" || outcome === "over_limit";
-}
 
 export function verdictOf(row: AnalysisRow): Verdict {
   if (row.outcome === "published") return "published";

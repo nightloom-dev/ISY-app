@@ -95,6 +95,16 @@ export interface HotSpot {
   dominant: UiSeverity;
 }
 
+/**
+ * A run that produced no verdict at all: it crashed, or the plan stopped it
+ * before the first model call (`billing.ts`). Neither one found anything and
+ * neither one found nothing, so every counter has to skip both, though they
+ * name the sessions they matched.
+ */
+export function ranNothing(outcome: string): boolean {
+  return outcome === "error" || outcome === "over_limit";
+}
+
 // Widened past `AnalysisRow` on purpose: the account screen reads one run per
 // pull request and selects nothing but the signals, and a door only one query
 // shape fits is a door the next query goes around.
@@ -198,7 +208,7 @@ function titleOf(row: AnalysisRow): string {
 export function latestPerPr(rows: readonly AnalysisRow[]): AnalysisRow[] {
   const seen = new Map<string, AnalysisRow>();
   for (const row of rows) {
-    if (row.outcome === "error" || row.outcome === "over_limit") continue;
+    if (ranNothing(row.outcome)) continue;
     const key = `${row.repoFullName}#${row.prNumber}`;
     if (!seen.has(key)) seen.set(key, row);
   }
@@ -307,7 +317,7 @@ export function hotSpots(rows: readonly AnalysisRow[]): { items: HotSpot[]; sess
   const sessions = new Set<string>();
 
   for (const row of rows) {
-    for (const id of row.sessionIds) sessions.add(id);
+    if (!ranNothing(row.outcome)) for (const id of row.sessionIds) sessions.add(id);
     for (const signal of signalsOf(row)) {
       const severity = uiSeverity(signal.severity);
       for (const path of signal.files ?? []) {
