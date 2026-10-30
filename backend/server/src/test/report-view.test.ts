@@ -382,9 +382,9 @@ test("an insight lands on the transcript message its anchor points at", () => {
 
   assert.equal(report.pr.url, "https://github.com/acme/api/pull/42");
   assert.equal(report.breadcrumbRepo, "api");
-  assert.equal(report.friction.durationSec, 44);
-  assert.equal(report.friction.iterations, 6);
-  assert.equal(report.friction.tokens, 12_000);
+  assert.equal(report.friction?.durationSec, 44);
+  assert.equal(report.friction?.iterations, 6);
+  assert.equal(report.friction?.tokens, 12_000);
 
   const section = report.sessions[0]!;
   assert.equal(section.index, 1);
@@ -548,7 +548,7 @@ test("sessions are sections with their own clock, not one glued timeline", () =>
   assert.equal(insight.t, 12);
 
   // The friction index is still the pull request's, so both sessions count.
-  assert.equal(report.friction.durationSec, 44 + 30);
+  assert.equal(report.friction?.durationSec, 44 + 30);
 });
 
 test("a long silence is a row of its own and does not run the section's clock", () => {
@@ -612,7 +612,7 @@ test("a long silence is a row of its own and does not run the section's clock", 
   // Both clocks drop the night: the section header and the Friction Index would
   // otherwise report twenty hours of work nobody did.
   assert.equal(section.durationSec, 70);
-  assert.equal(report.friction.durationSec, 70);
+  assert.equal(report.friction?.durationSec, 70);
 });
 
 test("a tool that ran long is work, and only the silence after it is a pause", () => {
@@ -1235,7 +1235,7 @@ test("a duplicated transcript does not double the iteration count", () => {
     ],
   });
 
-  assert.equal(report.friction.iterations, 1);
+  assert.equal(report.friction?.iterations, 1);
 });
 
 test("a section names the session's own model, not a subagent's or a made-up one", () => {
@@ -1360,4 +1360,20 @@ test("harness records are neither feed nodes nor drawer messages", () => {
     ["user", "assistant"],
   );
   assert.equal(feedNodes(session, Date.parse(START)).length, 2);
+});
+
+test("a run with no verdict carries no score: no signals would read as the clean band", () => {
+  const report = buildReportView({
+    analysisId: "an1",
+    repoFullName: "acme/api",
+    prNumber: 42,
+    prTitle: null,
+    signals: [],
+    tokens: 0,
+    noVerdict: "error",
+    sessions: [],
+  });
+
+  assert.equal(report.friction, null);
+  assert.equal(report.noVerdict, "error");
 });

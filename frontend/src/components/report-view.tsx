@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import { SEVERITY_ORDER, type ReportSession, type Severity } from "@/lib/isy"
+import { SEVERITY_ORDER, type ReportSession, type Severity, type Verdict } from "@/lib/isy"
 import type { PRSummary, TranscriptMessageData } from "@/lib/isy"
 import { Breadcrumbs } from "@/components/breadcrumbs"
 import { Drawer } from "@/components/drawer"
-import { Feed, FeedEmpty } from "@/components/feed"
+import { Feed, FeedEmpty, FeedNoVerdict } from "@/components/feed"
 import { SessionDivider, SessionEndMark } from "@/components/session-divider"
 import { SessionStartProvider } from "@/components/session-context"
 import { capture } from "@/components/posthog"
@@ -30,7 +30,8 @@ const selectionOf = (finding: Finding): Selection => ({
 export interface ReportViewProps {
   pr: { title: string; repo: string; number: number; url: string }
   breadcrumbRepo: string
-  friction: { score: number; iterations: number; durationSec: number }
+  friction: { score: number; iterations: number; durationSec: number } | null
+  noVerdict: Verdict | null
   sessions: ReportSession[]
   /** The drawer fetches its transcript by this id, the first time it opens. */
   analysisId: string
@@ -42,6 +43,7 @@ export function ReportView({
   pr,
   breadcrumbRepo,
   friction,
+  noVerdict,
   sessions,
   analysisId,
   switcherItems,
@@ -95,14 +97,15 @@ export function ReportView({
   // What the report was, never what is in it: counts, a band and the agents
   // that wrote it. No title, no repository, no path — the id in the URL is
   // already a secret, and a property is a second copy of one.
+  const score = friction?.score
   useEffect(() => {
     capture("report opened", {
-      score: friction.score,
+      ...(score === undefined ? {} : { score }),
       findings: findings.length,
       sessions: sessions.length,
       agents: [...new Set(sessions.map((session) => session.agent))].sort().join(","),
     })
-  }, [friction.score, findings, sessions])
+  }, [score, findings, sessions])
 
   // A filtered-out severity renders no card, so it is not a place to jump to.
   const listed = useMemo(
@@ -246,7 +249,7 @@ export function ReportView({
             switcherItems={switcherItems}
             now={now}
           />
-          {empty && <FeedEmpty />}
+          {noVerdict ? <FeedNoVerdict verdict={noVerdict} /> : empty && <FeedEmpty />}
           {sessions.map((session, index) => (
             // Time in a section is relative to that section's start, so each
             // gets its own provider rather than the report having one clock —

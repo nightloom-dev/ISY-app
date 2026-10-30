@@ -40,7 +40,7 @@ export type Verdict =
   | "below_threshold"
   | "nothing_found";
 
-export function verdictOf(row: AnalysisRow): Verdict {
+export function verdictOf(row: Pick<AnalysisRow, "outcome" | "stage" | "sessionIds" | "signals">): Verdict {
   if (row.outcome === "published") return "published";
   if (row.outcome === "reused") return "reused";
   if (row.outcome === "error") return "error";
@@ -54,6 +54,14 @@ export function verdictOf(row: AnalysisRow): Verdict {
   if (row.stage === "flash") return "triage_declined";
   // The deep stage ran: the gate is the only thing left that can silence it.
   return signalsOf(row).length > 0 ? "below_threshold" : "nothing_found";
+}
+
+/**
+ * Whether the run read a session and came to a conclusion about it. No signals
+ * mean a clean result only from such a run: from any other they mean nobody looked.
+ */
+export function judged(row: Pick<AnalysisRow, "outcome" | "sessionIds">): boolean {
+  return !ranNothing(row.outcome) && row.sessionIds.length > 0;
 }
 
 export interface HistoryRow {
@@ -417,10 +425,10 @@ export function cleanPrs(rows: readonly AnalysisRow[]): CleanPrs {
   const latest = latestRunPerPr(
     [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
   );
-  const judged = latest.filter((row) => !ranNothing(row.outcome) && row.sessionIds.length > 0);
+  const read = latest.filter(judged);
   return {
-    clean: judged.filter((row) => signalsOf(row).length === 0).length,
-    prs: judged.length,
+    clean: read.filter((row) => signalsOf(row).length === 0).length,
+    prs: read.length,
   };
 }
 

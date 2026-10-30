@@ -5,6 +5,7 @@ import { structuredPatch } from "diff";
 import type { ContentBlock, ParsedSession, ToolUse, TranscriptRecord } from "isy/types";
 import { EDIT_TOOLS } from "isy/parser";
 import { detailOf } from "./evidence.js";
+import type { Verdict } from "./history.js";
 import { uiAgent, uiModel, uiPrTitle, uiSeverity } from "./serialize.js";
 import type { UiAgent, UiSeverity } from "./serialize.js";
 import type { Signal } from "./stage2.js";
@@ -155,7 +156,10 @@ export interface ReportViewData {
   analysisId: string;
   pr: { title: string; repo: string; number: number; url: string };
   breadcrumbRepo: string;
-  friction: FrictionIndex;
+  /** Null without a verdict: no signals would print the clean band. */
+  friction: FrictionIndex | null;
+  /** What stopped a run that reached no verdict. */
+  noVerdict: Verdict | null;
   sessions: ReportSession[];
   transcript: TranscriptMessageData[];
 }
@@ -966,6 +970,7 @@ export interface ReportSource {
   prTitle: string | null;
   signals: readonly Signal[];
   tokens: number;
+  noVerdict?: Verdict;
   sessions: readonly {
     id: string;
     claudeSessionId: string;
@@ -1160,12 +1165,15 @@ export function buildReportView(source: ReportSource): ReportViewData {
       url: `https://github.com/${owner}/${repo}/pull/${source.prNumber}`,
     },
     breadcrumbRepo: repo ?? source.repoFullName,
-    friction: frictionIndex({
-      signals: source.signals,
-      iterations,
-      durationSec,
-      tokens: source.tokens,
-    }),
+    friction: source.noVerdict
+      ? null
+      : frictionIndex({
+          signals: source.signals,
+          iterations,
+          durationSec,
+          tokens: source.tokens,
+        }),
+    noVerdict: source.noVerdict ?? null,
     sessions,
     transcript,
   };

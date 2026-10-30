@@ -1,6 +1,7 @@
 "use client"
 
-import type { FeedItem, Severity } from "@/lib/isy"
+import { cn } from "@/lib/utils"
+import { VERDICT_CLASS, VERDICT_HINT, type FeedItem, type Severity, type Verdict } from "@/lib/isy"
 import { FeedGroup } from "@/components/feed-group"
 import { FeedNode } from "@/components/feed-node"
 import { InsightCard } from "@/components/insight-card"
@@ -98,11 +99,20 @@ export function FeedEmpty() {
   return (
     <div className="flex flex-1 items-center justify-center">
       <div className="flex w-90 flex-col gap-2 text-center">
-        <p className="text-body text-fg-muted">Nothing to analyze</p>
+        <p className="text-body text-fg-muted">Nothing to show</p>
         <p className="text-body text-fg-muted">
-          The agent took a direct path. No hidden decisions in this session.
+          No recorded activity is available for this run.
         </p>
       </div>
     </div>
+  )
+}
+
+/** Above the feed rather than instead of it: the sessions a failed run matched can still be read. */
+export function FeedNoVerdict({ verdict }: { verdict: Verdict }) {
+  return (
+    <p role="status" className={cn("py-3 text-body", VERDICT_CLASS[verdict] ?? "text-fg-muted")}>
+      {VERDICT_HINT[verdict]}
+    </p>
   )
 }

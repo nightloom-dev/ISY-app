@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { parseLines } from "isy/parser";
 import { prisma } from "../db.js";
+import { judged, verdictOf } from "../history.js";
 import { cacheView, cachedView, etagOf, reportKey } from "../report-cache.js";
 import { maskSignals } from "../mask.js";
 import { buildReportView } from "../report-view.js";
@@ -64,13 +65,17 @@ export async function loadReportView(analysisId: string): Promise<LoadedReport |
     });
   }
 
+  const signals = maskSignals((analysis.signals ?? []) as unknown as Signal[]);
   const view = buildReportView({
     analysisId: analysis.id,
     repoFullName: analysis.repoFullName,
     prNumber: analysis.prNumber,
     prTitle: analysis.prTitle,
-    signals: maskSignals((analysis.signals ?? []) as unknown as Signal[]),
+    signals,
     tokens: (analysis.tokensIn ?? 0) + (analysis.tokensOut ?? 0),
+    // Findings stand even on a row that failed after them, writing its comment
+    // (`queue.ts:settle`): they were read off the sessions.
+    noVerdict: judged(analysis) || signals.length > 0 ? undefined : verdictOf(analysis),
     sessions,
   });
 

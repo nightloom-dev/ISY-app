@@ -33,7 +33,8 @@ export interface Finding {
 export interface SummaryPanelProps {
   // no url: a demo pr that isn't on github, rendered without a link
   pr: { title: string; repo: string; number: number; url?: string }
-  friction: FrictionIndexProps
+  /** Null when the run reached no verdict: there is no band to fill. */
+  friction: FrictionIndexProps | null
   counts: Record<Severity, number>
   activeFilters: Set<Severity>
   onToggleFilter: (s: Severity) => void
@@ -115,7 +116,14 @@ export function SummaryPanel({
 
         <Separator />
 
-        <FrictionIndex {...friction} />
+        {friction ? (
+          <FrictionIndex {...friction} />
+        ) : (
+          <header className="flex items-center justify-between">
+            <h2 className="eyebrow text-fg-muted">Friction index</h2>
+            <span className="eyebrow text-fg-muted">NO VERDICT</span>
+          </header>
+        )}
 
         <Separator />
 

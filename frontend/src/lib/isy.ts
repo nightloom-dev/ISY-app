@@ -657,7 +657,10 @@ export type ReportViewData = {
   analysisId: string
   pr: { title: string; repo: string; number: number; url: string }
   breadcrumbRepo: string
-  friction: { score: number; iterations: number; durationSec: number }
+  /** Null without a verdict: no signals would print the clean band. */
+  friction: { score: number; iterations: number; durationSec: number } | null
+  /** What stopped a run that reached no verdict. */
+  noVerdict: Verdict | null
   sessions: ReportSession[]
 }
 

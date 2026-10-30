@@ -40,6 +40,7 @@ export default async function ReportPage({ params }: PageProps<"/pr/[id]">) {
       pr={report.pr}
       breadcrumbRepo={report.breadcrumbRepo}
       friction={report.friction}
+      noVerdict={report.noVerdict}
       sessions={report.sessions}
       analysisId={report.analysisId}
       switcherItems={switcherItems}

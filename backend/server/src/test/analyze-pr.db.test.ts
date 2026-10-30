@@ -274,7 +274,10 @@ test("a session that edited nothing is not counted, named or billed on the first
   assert.equal(row.outcome, "silent");
   assert.deepEqual(row.sessionIds, [editor.id]);
   assert.match(comments.get(payload.prNumber) ?? "", /1 session analysed/);
-  await reportBehind(payload);
+  // Read, and nothing found: this one is clean.
+  const view = await reportBehind(payload);
+  assert.equal(view.friction?.score, 1);
+  assert.equal(view.noVerdict, null);
   // A recorded id puts the repository's runs on its author's meter.
   assert.deepEqual(await reposOf([teammate.id]), []);
 });
@@ -289,6 +292,9 @@ test("a snapshot with nothing in it yet does not read as clean, and the real upl
   const first = await latestRow(payload);
   assert.equal(first.outcome, "silent");
   assert.deepEqual(first.sessionIds, []);
+  const behind = await loadReportView(first.id);
+  assert.equal(behind?.view.friction, null);
+  assert.equal(behind?.view.noVerdict, "no_sessions");
 
   await upload(author.id, "snapshot", payload, edited());
   await run(payload);
@@ -336,23 +342,35 @@ test("a session that edited nothing lends its author's plan to nobody", { skip: 
   assert.equal(row.outcome, "over_limit");
   assert.deepEqual(row.sessionIds, [editor.id]);
   assert.equal(comments.get(payload.prNumber), undefined);
+  // Nothing was read: the history screen links here, and this is no clean run.
+  const behind = await loadReportView(row.id);
+  assert.equal(behind?.view.friction, null);
+  assert.equal(behind?.view.noVerdict, "over_limit");
+  assert.equal(behind?.view.sessions.length, 1);
 });
 
 test("a failed run names the sessions its comment counts, and stays off the bill", { skip: !database }, async () => {
   const payload = pullRequest();
-  const session = await upload(author.id, "failed", payload, risky());
+  const sessions = [
+    await upload(author.id, "failed-one", payload, risky()),
+    await upload(author.id, "failed-two", payload, risky()),
+    await upload(teammate.id, "failed-three", payload, risky()),
+  ];
 
   await assert.rejects(run(payload, refused), /402/);
 
   const row = await latestRow(payload);
   assert.equal(row.outcome, "error");
-  assert.deepEqual(row.sessionIds, [session.id]);
+  assert.deepEqual(new Set(row.sessionIds), new Set(sessions.map((session) => session.id)));
   // `billing.ts:PAID` sums only rows that read something.
   assert.equal(row.tokensIn, null);
   const body = comments.get(payload.prNumber) ?? "";
   assert.match(body, /could not finish/);
-  assert.match(body, /1 session matched/);
-  await reportBehind(payload);
+  assert.match(body, /3 sessions matched/);
+  const view = await reportBehind(payload);
+  // The page behind that comment agrees with it: failed, and no verdict.
+  assert.equal(view.friction, null);
+  assert.equal(view.noVerdict, "error");
 });
 
 test("only the last of a run's attempts closes it as failed", { skip: !database }, async () => {
@@ -387,7 +405,9 @@ test("a run that could read no transcript failed: it did not find the pull reque
   const body = comments.get(payload.prNumber) ?? "";
   assert.match(body, /could not finish/);
   assert.doesNotMatch(body, /nothing to note/);
-  await reportBehind(payload);
+  const view = await reportBehind(payload);
+  assert.equal(view.friction, null);
+  assert.equal(view.noVerdict, "error");
 });
 
 test("one lost transcript of two: the comment counts the session that was read", { skip: !database }, async () => {
@@ -412,7 +432,33 @@ test("a published run counts what its report names", { skip: !database }, async 
 
   assert.equal((await latestRow(payload)).outcome, "published");
   assert.match(comments.get(payload.prNumber) ?? "", /2 sessions analysed/);
-  await reportBehind(payload);
+  const view = await reportBehind(payload);
+  assert.ok((view.friction?.score ?? 0) >= 5);
+  assert.equal(view.noVerdict, null);
+});
+
+test("findings stand on a row that failed after them, writing its comment", { skip: !database }, async () => {
+  const payload = pullRequest();
+  const session = await upload(author.id, "comment-failed", payload, risky());
+  await run(payload, publishing);
+  const { signals } = await latestRow(payload);
+
+  const flipped = await prisma.analysis.create({
+    data: {
+      id: randomId(),
+      repoFullName: REPO,
+      prNumber: payload.prNumber,
+      prHeadSha: payload.prHeadSha,
+      sessionIds: [session.id],
+      stage: "pro",
+      outcome: "error",
+      signals: signals as Prisma.InputJsonValue,
+    },
+  });
+
+  const report = await loadReportView(flipped.id);
+  assert.equal(report?.view.noVerdict, null);
+  assert.ok((report?.view.friction?.score ?? 0) >= 5);
 });
 
 test("a pull request left with no session says so, and names none", { skip: !database }, async () => {
@@ -426,5 +472,27 @@ test("a pull request left with no session says so, and names none", { skip: !dat
   assert.deepEqual((await latestRow(payload)).sessionIds, []);
   const body = comments.get(payload.prNumber) ?? "";
   assert.match(body, /no matching sessions/);
-  await reportBehind(payload);
+  const view = await reportBehind(payload);
+  assert.equal(view.friction, null);
+  assert.equal(view.noVerdict, "no_sessions");
+});
+
+test("a run whose worker died has no verdict either", { skip: !database }, async () => {
+  const payload = pullRequest();
+  const row = await prisma.analysis.create({
+    data: {
+      id: randomId(),
+      repoFullName: REPO,
+      prNumber: payload.prNumber,
+      prHeadSha: payload.prHeadSha,
+      sessionIds: [],
+      stage: "heuristics",
+      outcome: "error",
+      signals: [],
+    },
+  });
+
+  const report = await loadReportView(row.id);
+  assert.equal(report?.view.friction, null);
+  assert.equal(report?.view.noVerdict, "error");
 });
