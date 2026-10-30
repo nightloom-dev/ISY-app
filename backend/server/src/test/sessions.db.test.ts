@@ -9,8 +9,9 @@ import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import { candidateDigest, prCandidateDigest } from "../cascade.js";
 import { prisma } from "../db.js";
+import { matchSessions } from "../matching.js";
 import { backfillDigests, reusableAnalysis } from "../queue.js";
-import { gitMoved, registerSessionRoutes, supersedes } from "../routes/sessions.js";
+import { commitsOrBranches, gitMoved, registerSessionRoutes, supersedes } from "../routes/sessions.js";
 import { hashToken } from "../tokens.js";
 import type { Candidate } from "isy/types";
 
@@ -446,6 +447,101 @@ test("a resume that writes goes where the work is", { skip: !database }, async (
     assert.equal(row.headSha, sha("c"), name);
     assert.deepEqual(row.commits, marks, "and stays on the pull request it committed on");
     assert.equal(await jobsFor(prNumber), 1, name);
+  }
+});
+
+test("a resume that commits or branches goes there, where no hook left a mark", { skip: !database }, async () => {
+  for (const command of [
+    "git add -A && git commit -m 'add retry'",
+    "git checkout -b feat/y",
+    "git switch -c feat/y",
+  ]) {
+    const { row, elsewhere, prNumber } = await resume("commit", "Bash", { command });
+    assert.equal(row.branch, elsewhere, command);
+    assert.equal(row.headSha, sha("c"), command);
+    assert.equal(await jobsFor(prNumber), 1, command);
+
+    const match = await matchSessions({
+      repoFullName: REPO,
+      branch: elsewhere,
+      prCreatedAt: new Date(RESUMED),
+      commitShas: [sha("c")],
+    });
+    assert.ok(match.sessions.some((session) => session.id === row.id), command);
+  }
+});
+
+test("a shell call that commits or branches is told from one that only names them", () => {
+  for (const command of [
+    "git commit -m x",
+    "git commit",
+    "  git commit --amend --no-edit",
+    "sudo git commit -m x",
+    "git -C app commit -m x",
+    "git -c user.name=x -c user.email=y commit -m x",
+    "git --no-pager commit -m x",
+    "cd app && git add . && git commit -m x",
+    "npm test; git commit -m x",
+    "git status\ngit commit -m x",
+    "git checkout -b feat/y",
+    "git checkout -B feat/y origin/main",
+    "git checkout --quiet -b feat/y",
+    "git switch -c feat/y",
+    "git switch -C feat/y",
+    "git switch --create feat/y",
+    "git switch --force-create feat/y",
+  ]) {
+    assert.equal(commitsOrBranches(command), true, command);
+  }
+
+  for (const command of [
+    "git status",
+    "git log --grep='git commit'",
+    "git show HEAD",
+    "git commit-tree HEAD^{tree}",
+    "git commit-graph verify",
+    "git checkout main",
+    "git checkout feat/-b",
+    "git checkout -- a.ts",
+    "git switch main",
+    "git switch feat/-c",
+    "git branch -a",
+    "git log -b",
+    "echo 'git commit -m x'",
+    'grep -rn "git commit" docs',
+    "cat <<EOF\ngit commit -m x\nEOF",
+    "mygit commit",
+  ]) {
+    assert.equal(commitsOrBranches(command), false, command);
+  }
+});
+
+test("telling a commit from a shell call gets through 200 KB of text built to stall it", () => {
+  const size = 200_000;
+  const fill = (unit: string): string => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
+  for (const command of [
+    `git ${fill("-x ")}`,
+    `git ${fill("-c a ")}`,
+    `git -c ${fill("a")}`,
+    `git checkout ${fill("a ")}`,
+    `git checkout ${fill("- ")}`,
+    `git checkout ${" ".repeat(size)}`,
+    `git switch ${fill("-b ")}`,
+    `git switch ${" ".repeat(size)}`,
+    `git${" ".repeat(size)}`,
+    `${" ".repeat(size)}git`,
+    `sudo${" ".repeat(size)}`,
+    fill("git "),
+    fill("git commit-"),
+    fill("git checkout ;"),
+    fill("git switch &&"),
+    fill("$("),
+    fill("<<EOF\n"),
+  ]) {
+    const started = performance.now();
+    commitsOrBranches(command);
+    const took = performance.now() - started;
+    assert.ok(took < 1000, `took ${Math.round(took)}ms on ${JSON.stringify(command.slice(0, 24))}…`);
   }
 });
 

@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { parseLineStream } from "isy/parser";
+import { commandSegments, parseLineStream, withoutHeredocs } from "isy/parser";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { enqueueForSession } from "../queue.js";
@@ -226,6 +227,17 @@ const MAX_ADDED_BYTES = 16 * 1024 * 1024;
 /** Uploads kept waiting on a scan, each holding its body. Any more stay where they are. */
 const MAX_WAITING_SCANS = 8;
 
+const COMMITS_OR_BRANCHES =
+  /^\s*(?:sudo\s+)?git\s+(?:-[Cc]\s+\S+\s+|-[^Cc\s]\S*\s+){0,8}(?:commit(?=\s|$)|checkout\s(?:.*\s)?-[bB](?=\s|$)|switch\s(?:.*\s)?(?:-[cC]|--(?:force-)?create)(?=\s|$))/;
+
+/**
+ * Whether a shell call makes a commit or starts a branch. Neither writes a file
+ * by the parser's rule, and where no hook runs no mark will ever say so.
+ */
+export function commitsOrBranches(command: string): boolean {
+  return commandSegments(withoutHeredocs(command)).some((segment) => COMMITS_OR_BRANCHES.test(segment));
+}
+
 /**
  * The records an upload adds to the version stored until `since`. By time rather
  * than by position: a subagent's records are spliced in where they happened, and
@@ -249,16 +261,23 @@ async function* addedRecords(raw: Buffer, since: Date): AsyncGenerator<string> {
 
 /**
  * Whether what an upload adds could have written a file, by the rule that decides
- * whether a session edited at all (`SessionMeta.hasFileEdits`). A transcript that
- * will not inflate, or is past what the worker reads, cannot be analysed either,
- * so it has nothing to move for.
+ * whether a session edited at all (`SessionMeta.hasFileEdits`), or made a commit
+ * or a branch. A transcript that will not inflate, or is past what the worker
+ * reads, cannot be analysed either, so it has nothing to move for.
  */
 async function scanAdded(raw: Buffer, since: Date): Promise<boolean> {
   try {
-    return (await parseLineStream(addedRecords(raw, since))).meta.hasFileEdits;
+    const session = await parseLineStream(addedRecords(raw, since));
+    if (session.meta.hasFileEdits) return true;
+    for (const use of session.toolUses) {
+      const { command } = use.input;
+      if (use.name === "Bash" && typeof command === "string" && commitsOrBranches(command)) return true;
+      await nextTurn();
+    }
   } catch {
-    return false;
+    // Not a transcript the worker could read either.
   }
+  return false;
 }
 
 let scanning: Promise<unknown> = Promise.resolve();
@@ -269,7 +288,7 @@ let waiting = 0;
  * shares, so a burst of large resumes must cost everything else one scan's share
  * of the event loop, however many arrive.
  */
-function wroteSince(raw: Buffer, since: Date): Promise<boolean> {
+function workedSince(raw: Buffer, since: Date): Promise<boolean> {
   if (waiting >= MAX_WAITING_SCANS) return Promise.resolve(false);
   waiting += 1;
   const scan = scanning.then(() => scanAdded(raw, since)).finally(() => {
@@ -284,10 +303,10 @@ function wroteSince(raw: Buffer, since: Date): Promise<boolean> {
  * client reads them at upload time, so they say where the checkout stands now,
  * not where the session worked: resuming an old session to ask it something from
  * another branch would hand it to that branch's pull request. It goes there with
- * its first commit, or its first write: work not committed yet, or committed where
- * no hook runs, has only the branch fallback to find its pull request. `HEAD` is no
- * place to stay: only an upload in the middle of a rebase leaves a row there, and no
- * pull request has that branch.
+ * its first commit, its first write or the branch it starts: work not committed
+ * yet, or committed where no hook runs, has only the branch fallback to find its
+ * pull request. `HEAD` is no place to stay: only an upload in the middle of a rebase
+ * leaves a row there, and no pull request has that branch.
  */
 async function followsCheckout(
   stored: GitFields & { endedAt: Date },
@@ -298,7 +317,7 @@ async function followsCheckout(
     stored.branch === incoming.branch ||
     stored.branch === "HEAD" ||
     gitMoved(stored, incoming) ||
-    (await wroteSince(raw, stored.endedAt))
+    (await workedSince(raw, stored.endedAt))
   );
 }
 
