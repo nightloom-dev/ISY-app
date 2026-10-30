@@ -36,12 +36,17 @@ declare global {
  * nothing on the way strips — Umami prefers that header over
  * `x-forwarded-for`, which is the one Caddy overwrites with its own peer to
  * stop it being spoofed.
+ *
+ * Query strings stay out of what is recorded (`data-exclude-search`). On the
+ * way into `isy init` a signed-out browser lands on `/signin?returnTo=…`, and
+ * that `returnTo` carries the pairing code a key is claimed with — while the
+ * dashboard's share link lets anyone holding it read every recorded URL.
  */
 export function UmamiScript() {
   const websiteId = process.env.UMAMI_WEBSITE_ID
   if (!websiteId) return null
 
-  return <script defer src="/um/script.js" data-website-id={websiteId} />
+  return <script defer src="/um/script.js" data-website-id={websiteId} data-exclude-search="true" />
 }
 
 /**
