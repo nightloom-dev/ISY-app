@@ -15,6 +15,7 @@ import {
   isCollaborator,
   isDiffUnavailable,
   prCommitShas,
+  prForkAuthor,
   prDiff,
 } from "./github.js";
 import { checkQuota, spendCredit } from "./billing.js";
@@ -614,9 +615,13 @@ async function analyzePr(
   });
   // Before anything reads them: every row below records these ids, and a
   // recorded id puts the repository's runs on its author's meter (`auth.ts:reposOf`).
-  const matched = payload.forkAuthor
-    ? await authoredBy(payload.forkAuthor, match.sessions)
-    : match.sessions;
+  // A payload stored before forks were told apart is still replayed by uploads
+  // (`enqueueForSession`) until the pull request's next event refreshes it.
+  const forkAuthor =
+    payload.forkAuthor === undefined
+      ? await prForkAuthor(octokit, payload.repoFullName, payload.prNumber)
+      : payload.forkAuthor;
+  const matched = forkAuthor === null ? match.sessions : await authoredBy(forkAuthor, match.sessions);
   const sessions = await withRepoAccess(octokit, payload.repoFullName, matched);
   const matchedBy = match.matchedBy;
 

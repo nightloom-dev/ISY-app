@@ -78,6 +78,7 @@ test("analyzePrJob returns what the worker needs, and nothing when a field is mi
     branch: "feat/api",
     prCreatedAt: CREATED_AT,
     prTitle: "Add the API",
+    forkAuthor: null,
   });
 
   // A title is a label, not a precondition: an event without one still queues.
@@ -106,10 +107,11 @@ test("analyzePrJob returns what the worker needs, and nothing when a field is mi
 test("analyzePrJob names the author of a pull request from a fork, and only then", () => {
   const head = (repo: unknown) => pullRequest({ head: { sha: HEAD_SHA, ref: "main", repo } });
 
-  assert.equal(analyzePrJob(event())?.forkAuthor, undefined);
+  // Null, not absent: an absent field is how a payload stored before this one reads.
+  assert.equal(analyzePrJob(event())?.forkAuthor, null);
   assert.equal(
     analyzePrJob(event({ pull_request: head({ full_name: "Acme/API" }) }))?.forkAuthor,
-    undefined,
+    null,
   );
   assert.equal(analyzePrJob(event({ pull_request: head({ full_name: "stranger/api" }) }))?.forkAuthor, "dev");
   // A deleted fork: GitHub sends `head.repo: null`.

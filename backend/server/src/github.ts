@@ -49,6 +49,22 @@ export function installationOctokit(installationId: number): Promise<Octokit> {
  * oldest ones. Sessions on those commits still reach the branch fallback.
  * Walking the compare API would lift the cap if a real PR ever hits it.
  */
+/**
+ * `AnalyzePrPayload.forkAuthor` read off the pull request itself, for a payload
+ * stored before the webhook carried it. An author GitHub does not name matches
+ * nobody's sessions, which is the safe way for that to fail.
+ */
+export async function prForkAuthor(
+  octokit: Octokit,
+  repoFullName: string,
+  prNumber: number,
+): Promise<string | null> {
+  const [owner, repo] = splitRepo(repoFullName);
+  const { data } = await octokit.rest.pulls.get({ owner, repo, pull_number: prNumber });
+  const own = data.head.repo?.full_name?.toLowerCase() === repoFullName.toLowerCase();
+  return own ? null : (data.user?.login ?? "");
+}
+
 export async function prCommitShas(
   octokit: Octokit,
   repoFullName: string,
