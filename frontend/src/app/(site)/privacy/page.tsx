@@ -12,7 +12,7 @@ export const metadata: Metadata = {
  * The date of the last revision, written out rather than computed: it is the one
  * fact on the page that must not move on its own.
  */
-const UPDATED = "16 September 2026"
+const UPDATED = "31 October 2026"
 
 /**
  * Every claim here is checked against the code that makes it true, not against a
@@ -32,11 +32,11 @@ const UPDATED = "16 September 2026"
 const REDACTION = [
   {
     term: "Secrets",
-    what: "Private key blocks, PGP ones included, JWTs, sk-ant- and sk- keys, Stripe secret and restricted keys, Slack xox tokens, npm_ tokens, bearer tokens, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA identifiers, AIza keys, the password in a URL of any scheme, and eight characters or more assigned to any name that holds password, secret, token, api_key, private_key or access_key — STRIPE_SECRET_KEY, PGPASSWORD and \"accessToken\" as much as the bare word. Each is replaced by a placeholder that says what kind of thing was there.",
+    what: "Private key blocks, PGP ones included, JWTs, sk-ant- and sk- keys, Stripe secret and restricted keys, Slack xox tokens, npm_ tokens, bearer tokens and whatever else an Authorization or Cookie header carries, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA identifiers, AIza keys, the password in a URL of any scheme, one passed on a command line (--password, curl -u, sshpass -p, redis-cli -a, docker login -p, mysql -p), and eight characters or more assigned to any name that holds password, secret, token, api_key, private_key, access_key, pass, pwd, auth, credentials, passphrase or cookie — STRIPE_SECRET_KEY, PGPASSWORD, SMTP_PASS and \"accessToken\" as much as the bare word, though pass, auth, credentials or cookie alone before a plain word is taken for prose or test output and stays. Each is replaced by a placeholder that says what kind of thing was there.",
   },
   {
     term: "Dotenv files",
-    what: "A tool call touching a file whose name starts with .env loses its content, its old and new strings and its result — and so does the result that call returned. A shell command that reads one — cat .env, grep KEY .env.local, source .env — keeps the command and loses its output; one that writes one — cat > .env << EOF, echo KEY=… >> .env — loses what it writes too.",
+    what: "A tool call touching a dotenv file — .env, .env.local, prod.env — loses its content, its old and new strings and its result — and so does the result that call returned. A shell command that names one — cat .env, grep KEY .env.local, source .env, node --env-file=.env — keeps the command and loses its output, unless it is one that prints none of the file, such as ls, stat or git add; one that writes one — cat > .env << EOF, echo KEY=… >> .env, sed -i — loses what it writes too. A value such a call showed or wrote then goes from the whole session, before the call and after it, if it is long and unusual enough to read as a value. A value no such call showed stays where it is quoted, and so does what a program prints after opening the file without its name on the command line.",
   },
   {
     term: "Email addresses",

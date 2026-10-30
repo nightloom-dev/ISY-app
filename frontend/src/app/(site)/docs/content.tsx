@@ -265,11 +265,11 @@ const HOOK_ROWS = [
 const REDACTIONS = [
   {
     term: "Secrets",
-    what: "Private key blocks, JWTs, sk-ant- and sk- keys, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA ids, AIza keys, passwords inside connection strings, and any password, secret, token, api_key or private_key assignment of eight characters or more.",
+    what: "Private key blocks, JWTs, sk-ant- and sk- keys, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA ids, AIza keys, what an Authorization or Cookie header carries, passwords inside connection strings or passed on a command line, and any password, secret, token, api_key or private_key assignment of eight characters or more.",
   },
   {
     term: "Dotenv files",
-    what: "A tool call touching a file whose name starts with .env loses its content, old_string, new_string and new_source — and so does the result that call returned.",
+    what: "A tool call touching a dotenv file (.env, .env.local, prod.env) loses its content, old_string, new_string and new_source — and so does the result that call returned. A shell command naming one keeps the command and loses its output and what it writes. A value such a call showed goes from the rest of the session.",
   },
   {
     term: "Email addresses",
