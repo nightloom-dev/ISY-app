@@ -900,8 +900,9 @@ Umami берёт из `cf-connecting-ip` (в его списке заголов�
 Отсюда же два отличия от Plausible в коде: очереди вроде `plausible.q` у Umami нет,
 поэтому `umamiEvent` — это `window.umami?.track` и клик до загрузки скрипта теряется
 (`ponytail:` в `umami.tsx`); настройки `outboundLinks` тоже нет, поэтому уход на GitHub
-App считается атрибутом `data-umami-event` прямо на ссылке (`landing/section-09.tsx`), а
-не вызовом из компонента. Явных событий два: `Install GitHub App` и `Install copy`,
+App считается атрибутом `data-umami-event` прямо на ссылке (`landing/section-09.tsx`,
+`InstallApp` в `/docs`; адрес один — `lib/routes.ts:GITHUB_APP_URL`), а не вызовом из
+компонента. Явных событий два: `Install GitHub App` и `Install copy`,
 причём второе шлёт `CopyCommand`, а не общий `CopyButton` — тот же `CopyButton` стоит на
 семи сниппетах `/docs`, и событие внутри него считало бы копирование `.isy.yml` и
 `npx @nightloom/isy check --ping` установками. В `PROCESSORS` на `/privacy` Umami не значится

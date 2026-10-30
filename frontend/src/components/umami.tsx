@@ -53,9 +53,9 @@ export function UmamiScript() {
  * The one event the landing sends by hand. The other thing worth counting is
  * the GitHub App button, and that one leaves the site: Umami has no equivalent
  * of an `outboundLinks` switch, so it is a `data-umami-event` attribute on the
- * anchor itself (`landing/section-09.tsx`) rather than a call from here. The
- * beta button navigates to `/signin`, which is a page in this group and counts
- * itself.
+ * anchor itself (`landing/section-09.tsx`, `InstallApp` in `/docs`) rather than
+ * a call from here. The beta button navigates to `/signin`, which is a page in
+ * this group and counts itself.
  *
  * A no-op when the tag was never rendered, which is every product screen and
  * every environment without `UMAMI_WEBSITE_ID`.

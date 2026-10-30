@@ -77,6 +77,9 @@ export const PRICING_PATH = "/pricing"
 export const PRIVACY_PATH = "/privacy"
 export const TERMS_PATH = "/terms"
 
+/** The App's public page; the slug follows the App's name, so a rename moves it. */
+export const GITHUB_APP_URL = "https://github.com/apps/iseeyaai"
+
 /**
  * Where people reach us fastest, shown on `/contact` and `/support`. Kept in one
  * place so a changed handle cannot leave the two pages pointing at different

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
 
+import { GITHUB_APP_URL } from "@/lib/routes"
 import { cn } from "@/lib/utils"
 import { Caption, Provenance, Raw } from "@/components/landing/chrome"
 import { CopyButton } from "@/components/landing/copy-command"
@@ -49,6 +50,24 @@ function To({ href }: { href: string }) {
 }
 
 /**
+ * The way out to the App, counted the way the landing's button is: the click
+ * leaves the site, so Umami reads it off the anchor (`landing/section-09.tsx`).
+ */
+function InstallApp({ children }: { children: ReactNode }) {
+  return (
+    <a
+      href={GITHUB_APP_URL}
+      target="_blank"
+      rel="noreferrer"
+      data-umami-event="Install GitHub App"
+      className="underline underline-offset-4"
+    >
+      {children}
+    </a>
+  )
+}
+
+/**
  * The one table shape these pages have. Term on the left, what it does on the
  * right, and an optional mono line under that for the flags or the default.
  */
@@ -56,7 +75,7 @@ function Rows({
   rows,
   sans,
 }: {
-  rows: readonly { term: string; what: string; note?: string }[]
+  rows: readonly { term: string; what: ReactNode; note?: string }[]
   /**
    * Set the terms in sans. Mono says the term is a string the machine uses — a
    * command, a config key, an agent id — and a row labelled in our own words
@@ -278,7 +297,13 @@ const SILENCE = [
   },
   {
     term: "The App is not on the repository",
-    what: "Without the GitHub App ISY never hears that the pull request exists.",
+    what: (
+      <>
+        Without the GitHub App ISY never hears that the pull request exists.{" "}
+        <InstallApp>Install it</InstallApp>, and a pull request already open is picked up at
+        its next push.
+      </>
+    ),
   },
   {
     term: "The author is not a collaborator",
@@ -393,7 +418,8 @@ export const DOCS: Doc[] = [
           <>
             <P>
               One command reports the whole local half — key, hooks, queue and any error nothing
-              has cleared yet. <C>--ping</C> makes it call the API too.
+              has cleared yet. <C>--ping</C> makes it call the API too. The App is the other
+              half, and this command cannot see it.
             </P>
             <Raw
               label="on this machine"
@@ -401,6 +427,39 @@ export const DOCS: Doc[] = [
             >
               npx @nightloom/isy check --ping
             </Raw>
+          </>
+        ),
+      },
+      {
+        id: "app",
+        heading: "Install the GitHub App",
+        body: (
+          <>
+            <P>
+              The hooks send sessions; the App is what tells ISY a pull request exists. Without
+              it a session is uploaded and matched to nothing, no comment ever appears, and
+              nothing on your machine can tell you why.{" "}
+              <InstallApp>Install it on GitHub ↗</InstallApp> and pick the repository you work
+              in.
+            </P>
+            <Caption>What it asks for and which repositories it reads have a page of their own.</Caption>
+            <To href="/docs/github-app" />
+          </>
+        ),
+      },
+      {
+        id: "work",
+        heading: "Work, then open a pull request",
+        body: (
+          <>
+            <P>
+              Run your agent in that repository as usual and commit what it changed. The hooks
+              send the session on their own: at each commit, at each push and when it ends.
+              Push the branch and open a pull request that is not a draft. One your sessions
+              match gets one comment.
+            </P>
+            <Caption>How a session finds its pull request, and what the comment says.</Caption>
+            <To href="/docs/first-pr" />
           </>
         ),
       },
@@ -412,6 +471,16 @@ export const DOCS: Doc[] = [
     group: "Getting started",
     lead: "The hooks are one half. The App is the other: without it a session is uploaded and matched to nothing, because nothing tells ISY a pull request exists.",
     sections: [
+      {
+        id: "install",
+        heading: "Install it",
+        body: (
+          <P>
+            <InstallApp>Install the App on GitHub ↗</InstallApp> and pick the repositories you
+            want analysed. A pull request already open is picked up at its next push.
+          </P>
+        ),
+      },
       {
         id: "permissions",
         heading: "What it asks for",

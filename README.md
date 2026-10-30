@@ -93,8 +93,12 @@ back. Create a key there — sign-in comes with it, the page is behind the sessi
 goes straight to the waiting terminal: nothing to copy, no second command. A browser signed
 in on another machine works too, since the prompt to paste a key stays open the whole time.
 
-From then on every finished session is uploaded on its own. When a pull request opens,
-the analysis arrives as a comment.
+Then install the [GitHub App](https://github.com/apps/iseeyaai) on the repository. It is what
+tells the server a pull request exists: without it a session is uploaded and matched to
+nothing, and no comment ever appears.
+
+From then on work as usual. Every finished session is uploaded on its own, and when a pull
+request opens, the analysis arrives as a comment.
 
 ```bash
 npx @nightloom/isy notes                # the same findings in the terminal, one prompt per finding

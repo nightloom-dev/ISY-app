@@ -1,12 +1,9 @@
 import Link from "next/link"
 
-import { PRIVACY_PATH, SIGN_IN_PATH, TERMS_PATH } from "@/lib/routes"
+import { GITHUB_APP_URL, PRIVACY_PATH, SIGN_IN_PATH, TERMS_PATH } from "@/lib/routes"
 
 import { Caption, Claim, Frame, Section, Split } from "./chrome"
 import { CopyCommand } from "./copy-command"
-
-/** The App's public page; the slug follows the App's name, so a rename moves it. */
-const INSTALL_URL = "https://github.com/apps/iseeyaai"
 
 /**
  * Install and pairing on one line, because `CopyCommand` copies one line and a
@@ -61,7 +58,7 @@ export function Section09() {
                 the click leaves the site: Umami reads `data-umami-event` itself
                 and has no outbound-link switch to turn on instead. */}
             <a
-              href={INSTALL_URL}
+              href={GITHUB_APP_URL}
               target="_blank"
               rel="noreferrer"
               data-umami-event="Install GitHub App"

@@ -4,6 +4,7 @@ import test from "node:test"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { DOCS } from "../app/(site)/docs/content"
+import { GITHUB_APP_URL } from "./routes"
 
 /** The text between each `open` and the first `close` after it. */
 function between(text: string, open: string, close: string): string[] {
@@ -39,4 +40,38 @@ test("every command the README shows runs without a global install", async () =>
   const fenced = readme.split("```").filter((_, index) => index % 2 === 1)
 
   assert.deepEqual(bareCommands(fenced.flatMap((block) => block.split("\n"))), [])
+})
+
+/** Each section of a /docs page, by id, as it renders. */
+function rendered(slug: string): Map<string, string> {
+  const doc = DOCS.find((entry) => entry.slug === slug)
+  assert.ok(doc, `no /docs page at "${slug}"`)
+  return new Map(doc.sections.map((section) => [section.id, renderToStaticMarkup(section.body)]))
+}
+
+const APP_LINK = `href="${GITHUB_APP_URL}"`
+
+test("the Quickstart goes on from the CLI to the App and on to a pull request", () => {
+  const sections = rendered("")
+  const ids = [...sections.keys()]
+
+  assert.ok(sections.get("app")?.includes(APP_LINK), "no App install link in the Quickstart")
+  assert.ok(ids.indexOf("app") > ids.indexOf("init"), "the App step comes before the CLI is set up")
+  assert.ok(
+    sections.get(ids[ids.length - 1])?.includes('href="/docs/first-pr"'),
+    "the Quickstart does not end at the pull request"
+  )
+})
+
+test("the pages that say the App is needed let the reader install it", () => {
+  // `isy init` prints the first of these, so the link has to open that page.
+  assert.ok(rendered("github-app").get("install")?.includes(APP_LINK))
+  assert.ok(rendered("troubleshooting").get("silence")?.includes(APP_LINK))
+})
+
+test("the README's quick start links the App", async () => {
+  const readme = await readFile(new URL("../../../README.md", import.meta.url), "utf8")
+  const quickStart = readme.slice(readme.indexOf("## Quick start"), readme.indexOf("## Supported CLIs"))
+
+  assert.ok(quickStart.includes(`(${GITHUB_APP_URL})`))
 })
