@@ -187,6 +187,9 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
 /** How long GitHub's answer on who works on a repository stands before it is asked again. */
 const ACCESS_TTL_MS = 10 * 60_000;
 
+/** How many of an account's uploaded repositories `userRepos` asks GitHub about. */
+export const MAX_READABLE_REPOS = 50;
+
 /**
  * ponytail: per process and never pruned — one entry per account and repository
  * it uploaded for, small on one server. Shared storage once there are several.
@@ -221,6 +224,16 @@ async function mayRead(repoFullName: string, login: string, check: typeof worksO
  * minutes. A repository the App is not installed on has nobody to ask and stays
  * shut — which is also why a server with no GitHub App configured shows none.
  *
+ * Only the `MAX_READABLE_REPOS` repositories uploaded for most recently are
+ * asked about. The names are the client's, and each one GitHub has not answered
+ * for lately costs a request made as the App: an account uploading under
+ * thousands of made-up names would spend, on every dashboard load, the rate
+ * limit every installation's webhooks and comments share.
+ *
+ * ponytail: a fixed cap — someone working in more repositories than that loses
+ * the oldest from the dashboard. Answer from an installation table instead of
+ * GitHub to lift it.
+ *
  * `check` is there for tests.
  */
 export async function userRepos(userId: string, check = worksOn): Promise<string[]> {
@@ -229,7 +242,14 @@ export async function userRepos(userId: string, check = worksOn): Promise<string
     select: { githubLogin: true },
   });
   if (!user) return [];
-  const uploaded = await uploadedRepos(userId);
+  const recent = await prisma.session.groupBy({
+    by: ["repoFullName"],
+    where: { userId },
+    _max: { updatedAt: true },
+    orderBy: { _max: { updatedAt: "desc" } },
+    take: MAX_READABLE_REPOS,
+  });
+  const uploaded = recent.map((row) => row.repoFullName);
   const allowed = await Promise.all(
     uploaded.map((repo) => mayRead(repo, user.githubLogin, check)),
   );

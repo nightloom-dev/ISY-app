@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Octokit } from "@octokit/rest";
-import { reposOf, userRepos } from "../auth.js";
+import { MAX_READABLE_REPOS, reposOf, userRepos } from "../auth.js";
 import { prisma } from "../db.js";
 import { authoredBy, matchSessions, withRepoAccess } from "../matching.js";
 
@@ -147,4 +147,48 @@ test("naming a repository in an upload opens nothing: GitHub decides who reads i
   });
   assert.deepEqual(await reposOf([member.id]), [REPO]);
   assert.deepEqual(await reposOf([stranger.id]), []);
+});
+
+test("the dashboard asks GitHub about the repositories uploaded for most recently, and no more", {
+  skip: !database,
+}, async (t) => {
+  const user = await prisma.user.upsert({
+    where: { githubId: -115 },
+    create: { githubId: -115, githubLogin: "repo-access-db-test-many" },
+    update: {},
+  });
+  const clean = () => prisma.session.deleteMany({ where: { userId: user.id } });
+  t.after(async () => {
+    await clean();
+    await prisma.user.delete({ where: { id: user.id } });
+  });
+  await clean();
+
+  // One repository past the cap, the oldest first: names an upload made up.
+  await prisma.session.createMany({
+    data: Array.from({ length: MAX_READABLE_REPOS + 1 }, (_, index) => ({
+      userId: user.id,
+      claudeSessionId: `many-${index}`,
+      contentHash: `many-${index}`,
+      repoFullName: `repo-access-db-test-many/r${index}`,
+      branch: BRANCH,
+      headSha: SHA,
+      recentShas: [],
+      startedAt: NOW,
+      endedAt: NOW,
+      updatedAt: new Date(NOW.getTime() + index * 1000),
+      rawPath: "none",
+      sizeBytes: 1,
+    })),
+  });
+
+  const asked: string[] = [];
+  const repos = await userRepos(user.id, async (repo) => {
+    asked.push(repo);
+    return true;
+  });
+
+  assert.equal(asked.length, MAX_READABLE_REPOS);
+  assert.ok(!asked.includes("repo-access-db-test-many/r0"));
+  assert.deepEqual(repos.sort(), asked.sort());
 });
