@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Octokit } from "@octokit/rest";
 import { prisma } from "../db.js";
-import { enqueueAnalyzePr } from "../queue.js";
+import { enqueueAnalyzePr, reclaimStale } from "../queue.js";
 import type { AnalyzePrPayload } from "../webhooks.js";
 
 const database = await prisma.$queryRaw`select 1`.then(
@@ -45,4 +46,51 @@ test("a push merged into a job waiting out its backoff starts afresh", { skip: !
   assert.equal(job.lastError, null);
   assert.ok(job.runAfter.getTime() <= Date.now());
   assert.equal((job.payload as unknown as AnalyzePrPayload).prHeadSha, "b".repeat(40));
+});
+
+test("a run its worker died on with no attempts left does not stay in progress", { skip: !database }, async (t) => {
+  const clean = async () => {
+    await prisma.job.deleteMany({ where: { payload: { path: ["repoFullName"], equals: REPO } } });
+    await prisma.prComment.deleteMany({ where: { repoFullName: REPO } });
+    await prisma.analysis.deleteMany({ where: { repoFullName: REPO } });
+  };
+  t.after(clean);
+  await clean();
+
+  // PR 7 died mid-run, under its in-progress body. PR 8 died before posting
+  // one: its comment still holds the findings of a revision that was analysed.
+  const lockedAt = new Date(Date.now() - 20 * 60_000);
+  for (const prNumber of [7, 8]) {
+    await prisma.job.create({
+      data: { kind: "analyze_pr", payload: { ...payload("c".repeat(40)), prNumber }, status: "running", attempts: 4, lockedAt },
+    });
+  }
+  await prisma.prComment.create({ data: { repoFullName: REPO, prNumber: 7, commentId: 70n, emptied: true } });
+  await prisma.prComment.create({ data: { repoFullName: REPO, prNumber: 8, commentId: 80n, emptied: false } });
+
+  const edits: { comment_id: number; body: string }[] = [];
+  const octokit = {
+    rest: { issues: { updateComment: async (edit: { comment_id: number; body: string }) => void edits.push(edit) } },
+  } as unknown as Octokit;
+  const log = { info() {}, warn() {}, error() {} } as never;
+  await reclaimStale(log, async () => octokit);
+
+  const jobs = await prisma.job.findMany({ where: { payload: { path: ["repoFullName"], equals: REPO } } });
+  assert.deepEqual(
+    jobs.map((job) => job.status),
+    ["failed", "failed"],
+  );
+  const rows = await prisma.analysis.findMany({ where: { repoFullName: REPO }, orderBy: { prNumber: "asc" } });
+  assert.deepEqual(
+    rows.map((row) => [row.prNumber, row.outcome]),
+    [
+      [7, "error"],
+      [8, "error"],
+    ],
+  );
+  assert.deepEqual(
+    edits.map((edit) => edit.comment_id),
+    [70],
+  );
+  assert.match(edits[0].body, /could not finish/);
 });

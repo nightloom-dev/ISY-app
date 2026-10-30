@@ -305,23 +305,68 @@ export async function claimJob(): Promise<Job | undefined> {
   return rows[0];
 }
 
+const WORKER_DIED = "the worker stopped mid-run with no attempts left";
+
 /**
  * Returns jobs whose worker died mid-run to the queue. One whose retries are
  * spent fails instead: a job that kills the process every time it runs would
- * otherwise take it down again every fifteen minutes, for good.
+ * otherwise take it down again every fifteen minutes, for good. Its last run
+ * never reached the catch in `analyzePr`, so that part is done here
+ * (`closeAbandoned`). `octokitFor` is a parameter for the tests.
  */
-async function reclaimStale(log: FastifyBaseLogger): Promise<void> {
+export async function reclaimStale(
+  log: FastifyBaseLogger,
+  octokitFor: (installationId: number) => Promise<Octokit> = installationOctokit,
+): Promise<void> {
   const stale = { status: "running", lockedAt: { lt: new Date(Date.now() - STALE_LOCK_MS) } };
-  const spent = await prisma.job.updateMany({
+  const spent = await prisma.job.updateManyAndReturn({
     where: { ...stale, attempts: { gt: RETRY_DELAYS_MS.length } },
-    data: { status: "failed", lockedAt: null, lastError: "the worker stopped mid-run with no attempts left" },
+    data: { status: "failed", lockedAt: null, lastError: WORKER_DIED },
+    select: { payload: true },
   });
-  if (spent.count > 0) log.error({ count: spent.count }, "failed stale jobs with no attempts left");
+  if (spent.length > 0) log.error({ count: spent.length }, "failed stale jobs with no attempts left");
+  for (const job of spent) await closeAbandoned(job.payload as unknown as AnalyzePrPayload, octokitFor, log);
   const { count } = await prisma.job.updateMany({
     where: stale,
     data: { status: "pending", lockedAt: null },
   });
   if (count > 0) log.warn({ count }, "returned stale running jobs to the queue");
+}
+
+/**
+ * What the final attempt's catch writes, for a run whose worker died: an error
+ * row, and the failure body over a comment that would otherwise say "in
+ * progress" for good. Only an emptied comment is overwritten: the in-progress
+ * body sets `emptied`, so one carrying findings was never touched by the run
+ * that died and still reports a revision that was analysed.
+ */
+async function closeAbandoned(
+  payload: AnalyzePrPayload,
+  octokitFor: (installationId: number) => Promise<Octokit>,
+  log: FastifyBaseLogger,
+): Promise<void> {
+  try {
+    const analysisId = await recordAnalysis(payload, { stage: "heuristics", sessionIds: [] }, "error", WORKER_DIED);
+    const known = await prisma.prComment.findUnique({
+      where: { repoFullName_prNumber: { repoFullName: payload.repoFullName, prNumber: payload.prNumber } },
+      select: { commentId: true, emptied: true },
+    });
+    if (!known?.emptied) return;
+    const octokit = await octokitFor(payload.installationId);
+    await upsertSticky(
+      octokit,
+      payload.repoFullName,
+      payload.prNumber,
+      Number(known.commentId),
+      renderFailed({ analysisId }),
+      true,
+    );
+  } catch (err) {
+    log.warn(
+      { err, repo: payload.repoFullName, prNumber: payload.prNumber },
+      "failed to close the comment of a run whose worker died",
+    );
+  }
 }
 
 /**
@@ -771,7 +816,8 @@ async function analyzePr(
   // hadPriorFindings is read first: the started upsert sets emptied and would
   // erase whether the previous body still carried a report.
   // ponytail: intermediate retries keep "in progress" until the next tick;
-  // the final attempt overwrites it with a failure body (see catch).
+  // the final attempt overwrites it with a failure body (see catch, or
+  // `closeAbandoned` when the worker died on it).
   const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
   const hadPriorFindings = await hadFindings(payload, existing);
   const stickyId = await upsertSticky(

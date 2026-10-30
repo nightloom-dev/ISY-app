@@ -391,11 +391,13 @@ export function renderStarted(
 /**
  * Sticky body after the last attempt failed. It must not read like a clean run:
  * "nothing above the threshold" on a pull request nobody analysed is a pass a
- * reviewer merges on.
+ * reviewer merges on. No session count when the worker died on the run: what
+ * it had matched died with it (`queue.ts:closeAbandoned`).
  */
-export function renderFailed({ sessionCount, analysisId }: RunSummary): string {
+export function renderFailed({ sessionCount, analysisId }: { sessionCount?: number; analysisId: string }): string {
   const n = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
-  return [HEADING, FAILED, footer(line(`${n} matched`, reportLink(analysisId)))].join("\n\n");
+  const matched = sessionCount !== undefined && `${n} matched`;
+  return [HEADING, FAILED, footer(line(matched, reportLink(analysisId)))].join("\n\n");
 }
 
 /**
