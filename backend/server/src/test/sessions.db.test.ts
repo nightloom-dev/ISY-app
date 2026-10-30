@@ -201,6 +201,11 @@ test("a commit after the session ended is news even when the transcript is not",
   const marked = { ...stored, commits: [{ sha: sha("b"), records: 16 }] };
   const reordered = JSON.parse('[{"records":16,"sha":"' + sha("b") + '"}]');
   assert.equal(gitMoved({ ...marked, commits: reordered }, marked), false);
+
+  // A client that lost its state sends fewer marks, or none: it saw no new commit.
+  assert.equal(gitMoved(marked, stored), false);
+  // The same commit counted again is not a new one either.
+  assert.equal(gitMoved(marked, { ...stored, commits: [{ sha: sha("b"), records: 20 }] }), false);
 });
 
 test("a byte-identical re-upload after a commit moves the SHAs and wakes the pull request", {
@@ -344,6 +349,86 @@ test("a session uploaded after its pull request opened queues the analysis", {
     (job) => (job.payload as { prNumber?: number } | null)?.prNumber === prNumber,
   );
   assert.equal(mine.length, 1);
+});
+
+/** Jobs waiting on one pull request of this test's repository. */
+async function jobsFor(prNumber: number): Promise<number> {
+  const jobs = await prisma.job.findMany({ where: { kind: "analyze_pr", status: "pending" } });
+  return jobs.filter((job) => (job.payload as { prNumber?: number } | null)?.prNumber === prNumber).length;
+}
+
+/** The transcript fields of an upload made of these records. */
+function recorded(records: Record<string, unknown>[]): { contentHash: string; transcript: string } {
+  const jsonl = records.map((record) => JSON.stringify(record)).join("\n");
+  return {
+    contentHash: `sha256:${createHash("sha256").update(jsonl).digest("hex")}`,
+    transcript: gzipSync(Buffer.from(jsonl, "utf8")).toString("base64"),
+  };
+}
+
+function call(timestamp: string, name: string, input: Record<string, unknown>): Record<string, unknown> {
+  const id = `${name}-${timestamp}`;
+  return {
+    type: "assistant",
+    uuid: id,
+    timestamp,
+    message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] },
+  };
+}
+
+const EDIT = { file_path: "a.ts", old_string: "a", new_string: "b" };
+const WORKED = "2026-08-20T10:00:00.000Z";
+const RESUMED = "2026-08-21T09:00:00.000Z";
+
+test("a client that lost its marks costs the session none of them", { skip: !database }, async () => {
+  const stamp = `lost-${Date.now()}`;
+  const old = { sha: sha("b"), records: 1 };
+  const before = recorded([call(WORKED, "Edit", EDIT)]);
+  const git = { remote: REPO, branch: stamp, headSha: sha("b"), recentShas: [sha("b")] };
+  await post(payload(stamp, 1, WORKED, { ...before, git, commits: [old] }));
+  const read = () => prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+
+  // Byte-identical, no marks, from wherever the checkout is now.
+  const there = { remote: REPO, branch: `${stamp}-there`, headSha: sha("c"), recentShas: [sha("c")] };
+  await post(payload(stamp, 1, WORKED, { ...before, git: there }));
+  assert.equal((await read()).branch, stamp);
+  assert.deepEqual((await read()).commits, [old]);
+
+  // Grown, no marks.
+  const records = [call(WORKED, "Edit", EDIT), call(RESUMED, "Edit", EDIT)];
+  await post(payload(stamp, 1, RESUMED, { ...recorded(records), git: there }));
+  assert.deepEqual((await read()).commits, [old]);
+
+  // Grown again, with the one mark made since: the earlier one stays ahead of it.
+  const fresh = { sha: sha("d"), records: 3 };
+  const later = "2026-08-22T09:00:00.000Z";
+  records.push(call(later, "Edit", EDIT));
+  await post(payload(stamp, 1, later, { ...recorded(records), git: there, commits: [fresh] }));
+  assert.deepEqual((await read()).commits, [old, fresh]);
+});
+
+test("a mark survives on an upload too old to replace the transcript", { skip: !database }, async () => {
+  const stamp = `kept-${Date.now()}`;
+  const branch = stamp;
+  const prNumber = 990_000 + (Date.now() % 1000);
+  const big = [call(WORKED, "Edit", { ...EDIT, new_string: "x".repeat(2000) })];
+  await post(payload(stamp, 1, WORKED, { ...recorded(big), git: { remote: REPO, branch: "main", headSha: sha("a"), recentShas: [] } }));
+  const stored = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+  await openPr(prNumber, branch);
+
+  // The same transcript redacted differently by a newer client: shorter, same last
+  // record, so it does not win, and the commit it reports is news all the same.
+  const shorter = [call(WORKED, "Edit", { ...EDIT, new_string: "[REDACTED]" })];
+  const mark = { sha: sha("d"), records: 1 };
+  const git = { remote: REPO, branch, headSha: sha("d"), recentShas: [sha("d")] };
+  const answer = await post(payload(stamp, 1, WORKED, { ...recorded(shorter), git, commits: [mark] }));
+  assert.equal(answer.json().deduplicated, true);
+
+  const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+  assert.equal(row.contentHash, stored.contentHash);
+  assert.equal(row.branch, branch);
+  assert.deepEqual(row.commits, [mark]);
+  assert.equal(await jobsFor(prNumber), 1);
 });
 
 test("a closed pull request is not woken by a session upload", { skip: !database }, async () => {

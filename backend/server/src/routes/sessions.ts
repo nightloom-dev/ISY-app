@@ -14,6 +14,8 @@ export const MAX_BODY_BYTES = 50 * 1024 * 1024;
 
 const RATE_LIMIT_PER_HOUR = 60;
 const GZIP_MAGIC = 0x1f8b;
+/** Commit marks one upload may carry, and one row may keep. */
+const MAX_MARKS = 100;
 
 const uploadLimiter = createRateLimiter(RATE_LIMIT_PER_HOUR, 60 * 60 * 1000);
 
@@ -115,7 +117,7 @@ const sessionBodySchema = {
     // Turns a record index into the commit it belongs to.
     commits: {
       type: "array",
-      maxItems: 100,
+      maxItems: MAX_MARKS,
       items: {
         type: "object",
         required: ["sha", "records"],
@@ -180,20 +182,29 @@ function gitFields(body: SessionBody): GitFields {
 }
 
 /**
- * Whether a byte-identical upload still brings news: a commit mark the stored
- * row does not have. A commit made after the session ended leaves the transcript
+ * Whether an upload brings news a transcript cannot: a commit mark the stored row
+ * does not have. A commit made after the session ended leaves the transcript
  * alone, yet its SHA is what a pull request is matched on.
  *
  * HEAD and the branch alone are not news. The client reads them from the
  * repository at upload time, so an old session re-sent from a checkout that has
  * moved on would be stamped with commits it never made and matched to their
- * pull request. The mark is the only thing tying a commit to this session.
- * Marks are compared by value: jsonb hands objects back in its own key order.
+ * pull request. The mark is the only thing tying a commit to this session. A mark
+ * the upload lacks is no news either: a client that lost its state sends none.
  */
 export function gitMoved(stored: GitFields, incoming: GitFields): boolean {
-  const marks = (fields: GitFields) =>
-    fields.commits.map((mark) => `${mark.sha}:${mark.records}`).join(",");
-  return marks(stored) !== marks(incoming);
+  const known = new Set(stored.commits.map((mark) => mark.sha));
+  return incoming.commits.some((mark) => !known.has(mark.sha));
+}
+
+/**
+ * The marks a row keeps. An upload only adds to them, oldest first: the client's
+ * list is as long as its state file remembers, and a session stays on every pull
+ * request it committed on.
+ */
+function keptMarks(stored: GitFields["commits"], incoming: GitFields["commits"]): GitFields["commits"] {
+  const sent = new Set(incoming.map((mark) => mark.sha));
+  return [...stored.filter((mark) => !sent.has(mark.sha)), ...incoming].slice(-MAX_MARKS);
 }
 
 /**
@@ -299,13 +310,24 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
         },
       });
 
-      // Byte-identical to what is stored: nothing to analyse, and nothing to write
-      // unless a commit since the last upload moved its git metadata.
-      if (existing?.contentHash === body.contentHash) {
-        const git = gitFields(body);
-        const storedCommits = (existing.commits ?? []) as GitFields["commits"];
-        if (gitMoved({ ...existing, commits: storedCommits }, git)) {
-          const session = await prisma.session.update({ where: { id: existing.id }, data: git });
+      const git = gitFields(body);
+      const stored = existing && { ...existing, commits: (existing.commits ?? []) as GitFields["commits"] };
+      const commits = keptMarks(stored?.commits ?? [], git.commits);
+      const incoming = { endedAt, sizeBytes: raw.length };
+
+      // Byte-identical to what is stored, or a late delivery older than it: nothing
+      // to analyse, and nothing to write unless it reports a commit the row has no
+      // mark for. A late delivery can: a client redacting more than the one before it
+      // sends the same transcript shorter, and that mark is sent only this once.
+      if (stored && (stored.contentHash === body.contentHash || !supersedes(incoming, stored))) {
+        if (stored.contentHash !== body.contentHash) {
+          request.log.warn(
+            { sessionId: stored.id, storedBytes: stored.sizeBytes, incomingBytes: raw.length },
+            "ignored an upload older than the version already stored",
+          );
+        }
+        if (gitMoved(stored, git)) {
+          const session = await prisma.session.update({ where: { id: stored.id }, data: { ...git, commits } });
           request.log.info(
             { sessionId: session.id, headSha: session.headSha },
             "moved session git metadata",
@@ -313,21 +335,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
           await queueFor(request.log, session);
         }
         return reply.code(200).send({
-          id: existing.id,
-          deduplicated: true,
-          clientVersion: CLIENT_VERSION,
-          plan: await planStatus(auth.userId),
-        });
-      }
-
-      const incoming = { endedAt, sizeBytes: raw.length };
-      if (existing && !supersedes(incoming, existing)) {
-        request.log.warn(
-          { sessionId: existing.id, storedBytes: existing.sizeBytes, incomingBytes: raw.length },
-          "ignored an upload older than the version already stored",
-        );
-        return reply.code(200).send({
-          id: existing.id,
+          id: stored.id,
           deduplicated: true,
           clientVersion: CLIENT_VERSION,
           plan: await planStatus(auth.userId),
@@ -339,7 +347,8 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
 
       const record = {
         agent: body.agent ?? null,
-        ...gitFields(body),
+        ...git,
+        commits,
         contentHash: body.contentHash,
         startedAt,
         endedAt,
