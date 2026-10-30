@@ -372,12 +372,19 @@ function footer(lead?: string): string {
 }
 
 /** Sticky body posted once sessions match, before the cascade runs. */
+const STARTED = "Analysis in progress —";
+
+/** Whether a sticky body is the one `renderStarted` writes. */
+export function isStarted(body: string): boolean {
+  return body.includes(STARTED);
+}
+
 export function renderStarted(
   sessionCount: number,
   long?: { parts: number; minutes: number },
 ): string {
   const n = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
-  const lines = [HEADING, `Analysis in progress — ${n} matched.`];
+  const lines = [HEADING, `${STARTED} ${n} matched.`];
   // A run read in parts is the one wait long enough to look stuck.
   if (long) {
     const [what, it] = sessionCount === 1 ? ["a very big session", "it"] : ["very big sessions", "them"];

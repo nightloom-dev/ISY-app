@@ -17,6 +17,7 @@ import {
   prCommitShas,
   prForkAuthor,
   prDiff,
+  splitRepo,
 } from "./github.js";
 import { checkQuota, spendCredit } from "./billing.js";
 import {
@@ -28,7 +29,7 @@ import {
 } from "./llm.js";
 import { authoredBy, matchSessions, withRepoAccess } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
-import { renderFailed, renderNoSignals, renderReport, renderStarted } from "./report.js";
+import { isStarted, renderFailed, renderNoSignals, renderReport, renderStarted } from "./report.js";
 import {
   candidateAllowed,
   combineUserSettings,
@@ -336,9 +337,10 @@ export async function reclaimStale(
 /**
  * What the final attempt's catch writes, for a run whose worker died: an error
  * row, and the failure body over a comment that would otherwise say "in
- * progress" for good. Only an emptied comment is overwritten: the in-progress
- * body sets `emptied`, so one carrying findings was never touched by the run
- * that died and still reports a revision that was analysed.
+ * progress" for good. Only that body is overwritten. One carrying findings was
+ * never touched by the run that died and still reports a revision that was
+ * analysed; a clean verdict is emptied too, but a newer run wrote it after the
+ * dead one's "in progress", so it is read from GitHub before it is replaced.
  */
 async function closeAbandoned(
   payload: AnalyzePrPayload,
@@ -353,6 +355,9 @@ async function closeAbandoned(
     });
     if (!known?.emptied) return;
     const octokit = await octokitFor(payload.installationId);
+    const [owner, repo] = splitRepo(payload.repoFullName);
+    const { data } = await octokit.rest.issues.getComment({ owner, repo, comment_id: Number(known.commentId) });
+    if (!isStarted(data.body ?? "")) return;
     await upsertSticky(
       octokit,
       payload.repoFullName,
