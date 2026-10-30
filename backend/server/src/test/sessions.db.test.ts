@@ -380,6 +380,100 @@ const EDIT = { file_path: "a.ts", old_string: "a", new_string: "b" };
 const WORKED = "2026-08-20T10:00:00.000Z";
 const RESUMED = "2026-08-21T09:00:00.000Z";
 
+/**
+ * A session that edited on `home` and is resumed from `elsewhere`, where a pull
+ * request is open, and there makes one more call.
+ */
+async function resume(
+  label: string,
+  name: string,
+  input: Record<string, unknown>,
+  commits: { before?: { sha: string; records: number }[]; after?: { sha: string; records: number }[] } = {},
+  homeBranch?: string,
+) {
+  const stamp = `${label}-${Date.now()}`;
+  const home = homeBranch ?? `home-${stamp}`;
+  const elsewhere = `elsewhere-${stamp}`;
+  const prNumber = 930_000 + Math.floor(Math.random() * 60_000);
+  const before = [call(WORKED, "Edit", EDIT)];
+  const here = { remote: REPO, branch: home, headSha: sha("b"), recentShas: [sha("b")] };
+  await post(payload(stamp, 1, WORKED, { ...recorded(before), git: here, commits: commits.before }));
+  await openPr(prNumber, elsewhere);
+
+  const after = recorded([...before, call(RESUMED, name, input)]);
+  const there = { remote: REPO, branch: elsewhere, headSha: sha("c"), recentShas: [sha("c")] };
+  const answer = await post(payload(stamp, 1, RESUMED, { ...after, git: there, commits: commits.after }));
+  assert.equal(answer.statusCode, 200);
+
+  const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+  return { row, home, elsewhere, prNumber, contentHash: after.contentHash };
+}
+
+test("a resume that only reads, from another branch, moves nothing", { skip: !database }, async () => {
+  const marks = [{ sha: sha("b"), records: 1 }];
+  // With marks or without: the first session in a repository runs before its hooks exist.
+  for (const commits of [{ before: marks, after: marks }, {}]) {
+    const { row, home, prNumber, contentHash } = await resume("read", "Read", { file_path: "a.ts" }, commits);
+    assert.equal(row.branch, home);
+    assert.equal(row.headSha, sha("b"));
+    assert.deepEqual(row.recentShas, [sha("b")]);
+    assert.deepEqual(row.commits, commits.after ?? []);
+    assert.equal(await jobsFor(prNumber), 0, "the other branch's pull request is not woken");
+
+    // The new version is still the one kept.
+    assert.equal(row.contentHash, contentHash);
+    assert.equal(row.endedAt.toISOString(), RESUMED);
+  }
+});
+
+test("a resume that writes goes where the work is", { skip: !database }, async () => {
+  for (const [name, input] of [
+    ["Edit", EDIT],
+    ["Bash", { command: "echo x > a.ts" }],
+  ] as const) {
+    const marks = [{ sha: sha("b"), records: 1 }];
+    const { row, elsewhere, prNumber } = await resume("write", name, input, { before: marks, after: marks });
+    assert.equal(row.branch, elsewhere, name);
+    assert.equal(row.headSha, sha("c"), name);
+    assert.deepEqual(row.commits, marks, "and stays on the pull request it committed on");
+    assert.equal(await jobsFor(prNumber), 1, name);
+  }
+});
+
+test("a new mark moves a session whatever the transcript added", { skip: !database }, async () => {
+  const old = { sha: sha("b"), records: 1 };
+  const fresh = { sha: sha("c"), records: 2 };
+  const { row, elsewhere, prNumber } = await resume("mark", "Read", { file_path: "a.ts" }, {
+    before: [old],
+    after: [old, fresh],
+  });
+  assert.equal(row.branch, elsewhere);
+  assert.equal(row.headSha, sha("c"));
+  assert.deepEqual(row.commits, [old, fresh]);
+  assert.equal(await jobsFor(prNumber), 1);
+});
+
+test("a session left on a detached HEAD comes back with its next upload", { skip: !database }, async () => {
+  const { row, elsewhere } = await resume("rebase", "Read", { file_path: "a.ts" }, {}, "HEAD");
+  assert.equal(row.branch, elsewhere);
+});
+
+test("the head follows a session on its own branch", { skip: !database }, async () => {
+  const stamp = `own-${Date.now()}`;
+  const before = [call(WORKED, "Edit", EDIT)];
+  const git = { remote: REPO, branch: stamp, headSha: sha("b"), recentShas: [sha("b")] };
+  await post(payload(stamp, 1, WORKED, { ...recorded(before), git }));
+
+  const after = recorded([...before, call(RESUMED, "Read", { file_path: "a.ts" })]);
+  const moved = { ...git, headSha: sha("c"), recentShas: [sha("c"), sha("b")] };
+  await post(payload(stamp, 1, RESUMED, { ...after, git: moved }));
+
+  const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+  assert.equal(row.branch, stamp);
+  assert.equal(row.headSha, sha("c"));
+  assert.deepEqual(row.recentShas, [sha("c"), sha("b")]);
+});
+
 test("a client that lost its marks costs the session none of them", { skip: !database }, async () => {
   const stamp = `lost-${Date.now()}`;
   const old = { sha: sha("b"), records: 1 };

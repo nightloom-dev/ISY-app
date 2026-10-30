@@ -1,10 +1,11 @@
 import { createRequire } from "node:module";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { parseLines } from "isy/parser";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { enqueueForSession } from "../queue.js";
 import { parseUserSettings, serializeUserSettings } from "../repo-config.js";
-import { deleteTranscript, storeTranscript } from "../storage.js";
+import { deleteTranscript, inflate, storeTranscript } from "../storage.js";
 import { authenticate } from "../auth.js";
 import { accountFor, creditBalance, poolUsage } from "../billing.js";
 import { PLANS, cycleWindow, remaining } from "../account.js";
@@ -207,6 +208,52 @@ function keptMarks(stored: GitFields["commits"], incoming: GitFields["commits"])
   return [...stored.filter((mark) => !sent.has(mark.sha)), ...incoming].slice(-MAX_MARKS);
 }
 
+function recordedAt(line: string): number {
+  try {
+    return Date.parse(JSON.parse(line).timestamp);
+  } catch {
+    return Number.NaN;
+  }
+}
+
+/**
+ * Whether what an upload adds to the version stored until `since` could have
+ * written a file, by the rule that decides whether a session edited at all
+ * (`SessionMeta.hasFileEdits`). By time rather than by position: a subagent's
+ * records are spliced in where they happened, and a newer client can redact the
+ * part already stored differently. A transcript that will not inflate cannot be
+ * analysed either, so it has nothing to move for.
+ */
+async function wroteSince(raw: Buffer, since: Date): Promise<boolean> {
+  const plain = await inflate(raw).catch(() => undefined);
+  if (!plain) return false;
+  const added = plain.toString("utf8").split("\n").filter((line) => recordedAt(line) > since.getTime());
+  return parseLines(added).meta.hasFileEdits;
+}
+
+/**
+ * Whether a longer transcript takes the checkout's branch and head along. The
+ * client reads them at upload time, so they say where the checkout stands now,
+ * not where the session worked: resuming an old session to ask it something from
+ * another branch would hand it to that branch's pull request. It goes there with
+ * its first commit, or its first write: work not committed yet, or committed where
+ * no hook runs, has only the branch fallback to find its pull request. `HEAD` is no
+ * place to stay: only an upload in the middle of a rebase leaves a row there, and no
+ * pull request has that branch.
+ */
+async function followsCheckout(
+  stored: GitFields & { endedAt: Date },
+  incoming: GitFields,
+  raw: Buffer,
+): Promise<boolean> {
+  return (
+    stored.branch === incoming.branch ||
+    stored.branch === "HEAD" ||
+    gitMoved(stored, incoming) ||
+    (await wroteSince(raw, stored.endedAt))
+  );
+}
+
 /**
  * The other end of the ordering race. A pull request opened before this session
  * (or its commit) arrived matched nothing and stayed silent; now that the
@@ -342,12 +389,14 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
         });
       }
 
+      const stays = stored && !(await followsCheckout(stored, git, raw));
       const digest = body.contentHash.slice("sha256:".length);
       const rawPath = await storeTranscript(auth.userId, body.sessionId, digest, raw);
 
       const record = {
         agent: body.agent ?? null,
         ...git,
+        ...(stays ? { branch: stored.branch, headSha: stored.headSha, recentShas: stored.recentShas } : {}),
         commits,
         contentHash: body.contentHash,
         startedAt,

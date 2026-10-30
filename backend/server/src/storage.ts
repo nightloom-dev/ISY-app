@@ -51,9 +51,13 @@ export async function storeTranscript(
  * where the developer's machine stops being visible.
  */
 export async function readTranscript(rawPath: string): Promise<string> {
-  const compressed = await readFile(rawPath);
-  const plain = await gunzipAsync(compressed, { maxOutputLength: MAX_TRANSCRIPT_BYTES });
+  const plain = await inflate(await readFile(rawPath));
   return maskTranscript(plain.toString("utf8"));
+}
+
+/** A stored or uploaded transcript's bytes, as JSONL. */
+export function inflate(compressed: Buffer): Promise<Buffer> {
+  return gunzipAsync(compressed, { maxOutputLength: MAX_TRANSCRIPT_BYTES });
 }
 
 /**
