@@ -7,7 +7,7 @@ import type { Session } from "./generated/prisma/client.js";
 import { buildEvidence } from "./evidence.js";
 import { applyGate } from "./gate.js";
 import { maskSignals } from "./mask.js";
-import { DEFAULT_CONFIG, candidateAllowed, signalAllowed } from "./repo-config.js";
+import { DEFAULT_CONFIG, candidateAllowed, matchBudget, signalAllowed } from "./repo-config.js";
 import type { RepoConfig } from "./repo-config.js";
 import { MalformedAnswer } from "./llm.js";
 import type { LlmProvider } from "./llm.js";
@@ -307,11 +307,12 @@ export async function runCascade(
    * config that can change between two pushes would make a session's identity
    * depend on the branch it was analysed from.
    */
+  const budget = matchBudget();
   const parsed: Loaded[] = loaded.map((entry) => ({
     ...entry,
     stage0: {
       ...entry.stage0,
-      candidates: entry.stage0.candidates.filter((candidate) => candidateAllowed(candidate, config)),
+      candidates: entry.stage0.candidates.filter((candidate) => candidateAllowed(candidate, config, budget)),
     },
   }));
 
@@ -445,7 +446,7 @@ export async function runCascade(
   // got. Keeping them relative is rule 8 of the prompt; this is the floor.
   const grounded = maskSignals(signals).filter((signal) => !selfReported(signal, parsed));
   const allowed = attachEvidence(grounded, parsed).filter((signal) =>
-    signalAllowed(signal, config),
+    signalAllowed(signal, config, budget),
   );
   const gate = applyGate(allowed, config.thresholds);
   log.info(

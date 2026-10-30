@@ -7,6 +7,7 @@ import {
   NO_SETTINGS,
   candidateAllowed,
   combineUserSettings,
+  matchBudget,
   narrow,
   parseRepoConfig,
   parseUserSettings,
@@ -149,6 +150,26 @@ test("a glob of nothing but stars against a long path still answers at once", ()
   const started = performance.now();
   assert.ok(!pathIgnored("a".repeat(4000), config));
   assert.ok(performance.now() - started < 1000);
+});
+
+test("however many globs and paths an uploader brings, one run's matching stays bounded", () => {
+  const starry = Array.from({ length: 49 }, () => `  - "${"*a".repeat(99)}b"`).join("\n");
+  const config = parseRepoConfig(`ignore_paths:\n${starry}\n  - "**"\n`);
+  assert.equal(config.ignorePaths.length, 50);
+  const budget = matchBudget();
+  const started = performance.now();
+  for (let i = 0; i < 40; i++) {
+    candidateAllowed(candidate({ filePath: `${i}${"a".repeat(4000)}` }), config, budget);
+  }
+  assert.ok(performance.now() - started < 1000);
+
+  // A real list over many paths stays well inside one budget.
+  const real = parseRepoConfig(`ignore_paths:\n  - "vendor/**"\n  - "**/*.generated.ts"\n`);
+  const shared = matchBudget();
+  for (let i = 0; i < 2000; i++) {
+    assert.ok(pathIgnored(`vendor/pkg${i}/lib/deep/thing.js`, real, shared));
+    assert.ok(pathIgnored(`src/db/model${i}.generated.ts`, real, shared));
+  }
 });
 
 test("ignore_paths keeps at most fifty globs of a sane length", () => {

@@ -29,7 +29,13 @@ import {
 import { authoredBy, matchSessions, withRepoAccess } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { renderFailed, renderNoSignals, renderReport, renderStarted } from "./report.js";
-import { candidateAllowed, combineUserSettings, narrow, parseUserSettings } from "./repo-config.js";
+import {
+  candidateAllowed,
+  combineUserSettings,
+  matchBudget,
+  narrow,
+  parseUserSettings,
+} from "./repo-config.js";
 import type { UserSettings } from "./repo-config.js";
 import { deepMaxChars, deepMaxPasses } from "./stage2.js";
 import type { Signal } from "./stage2.js";
@@ -696,11 +702,12 @@ async function analyzePr(
   // Against the repository's settings, not the raw stage 0 output: a pull
   // request whose only candidates are in a switched-off category has nothing to
   // analyse, and must not spend a comment saying so.
+  const budget = matchBudget();
   const noCandidates = sessions.every(
     (session) =>
       Array.isArray(session.candidates) &&
       (session.candidates as unknown as Candidate[]).every(
-        (candidate) => !candidateAllowed(candidate, config),
+        (candidate) => !candidateAllowed(candidate, config, budget),
       ),
   );
   if (noCandidates) {

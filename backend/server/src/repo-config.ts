@@ -149,9 +149,13 @@ function globTokens(glob: string): string[] {
 //
 // A state `n` waits at token `n`; `~n` is inside the `**/` at `n` and still owes
 // the slash that ends it.
-function globMatches(tokens: readonly string[], path: string): boolean {
+function globMatches(tokens: readonly string[], path: string, budget: MatchBudget): boolean {
+  budget.left -= tokens.length;
+  if (budget.left < 0) return false;
   let states = withEmpty(tokens, [0]);
   for (let i = 0; i < path.length && states.size > 0; i++) {
+    budget.left -= states.size;
+    if (budget.left < 0) return false;
     const char = path[i];
     const next: number[] = [];
     for (const state of states) {
@@ -195,10 +199,33 @@ function normalizePath(path: string): string {
 /** No file has a longer path (Linux's PATH_MAX), so nothing past it is worth matching. */
 const MAX_PATH_LENGTH = 4096;
 
-export function pathIgnored(path: string, config: RepoConfig): boolean {
+/**
+ * How much matching one run may do, in steps of one place in a glob over one
+ * character. The globs are the uploader's (their settings, their `.isy.yml`)
+ * and so are the paths (their transcript), so a bound per glob or per path
+ * still leaves the product of the two: forty long paths against fifty starry
+ * globs held the process that also serves the API for most of a minute. Past
+ * the budget a path counts as not ignored, which costs the uploader their own
+ * list and nobody else anything; a real list over a few hundred flagged paths
+ * spends a small part of it.
+ */
+const MATCH_STEPS = 2_000_000;
+
+export interface MatchBudget {
+  left: number;
+}
+
+/** One per run, shared by everything that run matches. */
+export function matchBudget(): MatchBudget {
+  return { left: MATCH_STEPS };
+}
+
+export function pathIgnored(path: string, config: RepoConfig, budget = matchBudget()): boolean {
   const normalized = normalizePath(path);
-  if (normalized.length > MAX_PATH_LENGTH) return false;
-  return config.ignorePaths.some((glob) => globMatches(globTokens(normalizePath(glob)), normalized));
+  if (budget.left < 0 || normalized.length > MAX_PATH_LENGTH) return false;
+  return config.ignorePaths.some((glob) =>
+    globMatches(globTokens(normalizePath(glob)), normalized, budget),
+  );
 }
 
 function categoryEnabled(category: string, config: RepoConfig): boolean {
@@ -210,16 +237,21 @@ function categoryEnabled(category: string, config: RepoConfig): boolean {
  * candidates before the model stages — a category nobody wants must not pay for
  * a triage call, nor push the weight over the deep-analysis floor — and again
  * to the signals stage 2 returns, because the model names its own categories.
+ * A run checking all of its candidates passes them one `matchBudget()`.
  */
-export function candidateAllowed(candidate: Candidate, config: RepoConfig): boolean {
+export function candidateAllowed(
+  candidate: Candidate,
+  config: RepoConfig,
+  budget?: MatchBudget,
+): boolean {
   if (!categoryEnabled(candidate.category, config)) return false;
-  return candidate.filePath === undefined || !pathIgnored(candidate.filePath, config);
+  return candidate.filePath === undefined || !pathIgnored(candidate.filePath, config, budget);
 }
 
 /** A signal about ignored files only is dropped; one with no file at all is not. */
-export function signalAllowed(signal: Signal, config: RepoConfig): boolean {
+export function signalAllowed(signal: Signal, config: RepoConfig, budget?: MatchBudget): boolean {
   if (!categoryEnabled(signal.category, config)) return false;
-  return signal.files.length === 0 || !signal.files.every((file) => pathIgnored(file, config));
+  return signal.files.length === 0 || !signal.files.every((file) => pathIgnored(file, config, budget));
 }
 
 /**
