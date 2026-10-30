@@ -867,7 +867,7 @@ export function transcriptMessages(session: ParsedSession): TranscriptMessageDat
 
     // The answers to a question the agent asked are the developer's own words.
     const output =
-      use.name === "AskUserQuestion"
+      use.name === "AskUserQuestion" || use.name.startsWith("request_user_input")
         ? PROMPT_NOT_SHOWN
         : (use.result?.text ?? "").replace(TYPED_REASON, "$1 (not shown)");
     const failed = use.result?.isError === true;

@@ -1307,7 +1307,11 @@ test("the drawer says a prompt happened without quoting it", () => {
 
 test("what the developer typed into a tool is not quoted either", () => {
   const session = parseLines([
-    assistant("a1", 0, [use("t1", "AskUserQuestion", { questions: [] }), use("t2", "Bash", { command: "rm -rf dist" })]),
+    assistant("a1", 0, [
+      use("t1", "AskUserQuestion", { questions: [] }),
+      use("t2", "Bash", { command: "rm -rf dist" }),
+      use("t3", "request_user_input", { questions: [] }),
+    ]),
     toolResult("r1", 1, "t1", 'User has answered your questions: "Which DB?"="the ACME replica"'),
     toolResult(
       "r2",
@@ -1315,10 +1319,14 @@ test("what the developer typed into a tool is not quoted either", () => {
       "t2",
       "The user doesn't want to proceed with this tool use. To tell you how to proceed, the user said:\nnot on the ACME box",
     ),
+    // Codex's way of asking: its output is the answer as typed.
+    toolResult("r3", 3, "t3", '{"answers":{"db":{"answers":["the ACME replica"]}}}'),
   ]);
 
-  const [asked, denied] = transcriptMessages(session);
+  const [asked, denied, codexAsked] = transcriptMessages(session);
   assert.doesNotMatch(asked?.content ?? "", /ACME/);
+  assert.ok(codexAsked);
+  assert.doesNotMatch(codexAsked.content, /ACME/);
   assert.match(denied?.content ?? "", /^The user doesn't want to proceed/);
   assert.doesNotMatch(denied?.content ?? "", /ACME/);
 });
