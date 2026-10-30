@@ -152,6 +152,24 @@ test("a byte-identical re-upload is answered without writing anything", {
   assert.equal(again.json().deduplicated, true);
 });
 
+test("the browser's session token cannot upload", { skip: !database }, async () => {
+  const web = "sessions-db-test-web-token";
+  await prisma.apiToken.upsert({
+    where: { tokenHash: hashToken(web) },
+    create: { tokenHash: hashToken(web), userId, kind: "web" },
+    update: { userId, kind: "web", revokedAt: null },
+  });
+  const sessionId = `web-${Date.now()}`;
+  const refused = await app.inject({
+    method: "POST",
+    url: "/api/v1/sessions",
+    headers: { authorization: `Bearer ${web}` },
+    payload: payload(sessionId, 12, "2026-08-20T10:00:00Z"),
+  });
+  assert.equal(refused.statusCode, 403);
+  assert.equal(await prisma.session.count({ where: { userId, claudeSessionId: sessionId } }), 0);
+});
+
 test("a commit after the session ended is news even when the transcript is not", () => {
   const stored = {
     repoFullName: REPO,

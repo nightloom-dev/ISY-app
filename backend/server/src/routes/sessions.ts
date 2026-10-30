@@ -62,6 +62,16 @@ async function planStatus(userId: string, now = new Date()) {
   };
 }
 
+/**
+ * Uploads come from a machine's key only. The browser's session is minted on
+ * every sign-in, outside the plan's key count and outside the per-key hourly
+ * limit below, so copied out of the cookie it would be one more machine for free.
+ */
+async function machineKeyOnly(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  if (request.auth?.kind !== "web") return;
+  await reply.code(403).send({ error: "this is a browser session, not a machine key: run isy init" });
+}
+
 async function rateLimit(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const auth = request.auth;
   if (!auth) return;
@@ -254,7 +264,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
     "/api/v1/sessions",
     {
       bodyLimit: MAX_BODY_BYTES,
-      onRequest: [authenticate, rateLimit],
+      onRequest: [authenticate, machineKeyOnly, rateLimit],
       schema: { body: sessionBodySchema },
     },
     async (request, reply) => {

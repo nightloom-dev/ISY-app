@@ -15,6 +15,8 @@ export const SESSION_COOKIE = "isy_token";
 export interface AuthContext {
   userId: string;
   tokenId: string;
+  /** `cli` for a machine's key, `web` for the browser's session (`routes/auth.ts:issueToken`). */
+  kind: string;
   githubId: number;
   githubLogin: string;
 }
@@ -100,6 +102,7 @@ export async function authenticate(
   request.auth = {
     userId: record.userId,
     tokenId: record.id,
+    kind: record.kind,
     githubId: record.user.githubId,
     githubLogin: record.user.githubLogin,
   };
