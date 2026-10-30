@@ -445,8 +445,11 @@ export async function runCascade(
   // `report.ts:fileLink` prints it rather than linking a file GitHub has not
   // got. Keeping them relative is rule 8 of the prompt; this is the floor.
   const grounded = maskSignals(signals).filter((signal) => !selfReported(signal, parsed));
+  // A budget of their own: the candidates may have spent the run's, and these
+  // are the notes that get published.
+  const signalBudget = matchBudget();
   const allowed = attachEvidence(grounded, parsed).filter((signal) =>
-    signalAllowed(signal, config, budget),
+    signalAllowed(signal, config, signalBudget),
   );
   const gate = applyGate(allowed, config.thresholds);
   log.info(

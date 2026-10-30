@@ -205,9 +205,11 @@ const MAX_PATH_LENGTH = 4096;
  * and so are the paths (their transcript), so a bound per glob or per path
  * still leaves the product of the two: forty long paths against fifty starry
  * globs held the process that also serves the API for most of a minute. Past
- * the budget a path counts as not ignored, which costs the uploader their own
- * list and nobody else anything; a real list over a few hundred flagged paths
- * spends a small part of it.
+ * the budget a path counts as not ignored by any glob, the repository's as well
+ * as the uploader's: what that costs is a triage call and notes on files the
+ * list meant to skip, where the alternative was a stalled process. A real list
+ * spends about two thousand steps a flagged path, so only a run past a thousand
+ * of them gets there, or a list starry enough to be the attack.
  */
 const MATCH_STEPS = 2_000_000;
 
@@ -215,7 +217,7 @@ export interface MatchBudget {
   left: number;
 }
 
-/** One per run, shared by everything that run matches. */
+/** One per pass over a run's paths: its candidates share one, the signals stage 2 returns get another. */
 export function matchBudget(): MatchBudget {
   return { left: MATCH_STEPS };
 }
