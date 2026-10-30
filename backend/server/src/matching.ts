@@ -39,8 +39,8 @@ export function pickMatch(byShas: Session[], byBranch: Session[]): Match {
  */
 /**
  * A session that edited nothing has nothing to say about a pull request, so it
- * never joins one. `null` is "not parsed yet" and stays in: the answer
- * comes from the first cascade that reads the transcript, which writes it back.
+ * never joins one. `null` is "not parsed yet" and stays in: `queue.ts:analyzePr`
+ * asks stage 0 before it uses the session, and the answer is written back.
  */
 const TOUCHED_FILES = { OR: [{ hasFileEdits: null }, { hasFileEdits: true }] };
 

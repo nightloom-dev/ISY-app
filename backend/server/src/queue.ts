@@ -682,7 +682,13 @@ export async function analyzePr(
       ? await prForkAuthor(octokit, payload.repoFullName, payload.prNumber)
       : payload.forkAuthor;
   const matched = forkAuthor === null ? match.sessions : await authoredBy(forkAuthor, match.sessions);
-  const sessions = await withRepoAccess(octokit, payload.repoFullName, matched);
+  const allowed = await withRepoAccess(octokit, payload.repoFullName, matched);
+  // Matching lets through a session stage 0 has not answered for yet. Answered
+  // here, before anything below counts it, takes its author's settings or plan,
+  // or records its id: one that edited nothing leaves on this run, as it does on
+  // every later one.
+  await backfillDigests(allowed, log);
+  const sessions = allowed.filter((session) => session.hasFileEdits !== false);
   const matchedBy = match.matchedBy;
 
   const context = {
@@ -699,9 +705,9 @@ export async function analyzePr(
       "dropped sessions a fork's author did not write",
     );
   }
-  if (sessions.length < matched.length) {
+  if (allowed.length < matched.length) {
     log.warn(
-      { ...context, dropped: matched.length - sessions.length },
+      { ...context, dropped: matched.length - allowed.length },
       "dropped sessions whose authors do not work on this repository",
     );
   }
@@ -737,8 +743,6 @@ export async function analyzePr(
     log.info(context, "ISY is switched off for this pull request by config");
     return;
   }
-
-  await backfillDigests(sessions, log);
 
   // Recorded on whatever this run produces, so a later push can compare against
   // it. Only when every session has one: a partial digest would claim an
