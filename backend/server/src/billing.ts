@@ -436,6 +436,10 @@ export async function applyPurchase(
   let duplicate = false;
   try {
     paymentId = await prisma.$transaction(async (tx) => {
+      // One purchase per account at a time. Two different invoices paid
+      // together would otherwise both read the same term, and the later write
+      // would drop the earlier one's days, or both would open a workspace.
+      await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
       const payment = await tx.payment.create({
         data: {
           userId,

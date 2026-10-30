@@ -376,6 +376,22 @@ test("a paid notice applies once, however many times and however together it arr
   }
 });
 
+test("two different invoices paid at the same moment both extend the term", { skip: !database }, async () => {
+  const now = new Date();
+  const userId = await buyer(-117, "billing-db-test-together");
+  try {
+    const pro = { item: "pro", term: "month", seats: 1, credits: 0 } as const;
+    await Promise.all([
+      applyPurchase(userId, pro, "heleket-db-test-together-1", now),
+      applyPurchase(userId, pro, "heleket-db-test-together-2", now),
+    ]);
+    const bought = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { renewsAt: true } });
+    assert.equal(bought.renewsAt?.getTime(), now.getTime() + 60 * DAY_MS);
+  } finally {
+    await prisma.user.delete({ where: { id: userId } });
+  }
+});
+
 test("team seats are bought for a term, and a lapsed term is a lapsed seat", { skip: !database }, async () => {
   const now = new Date();
   const ownerId = await buyer(-13, "billing-db-test-owner");
