@@ -49,6 +49,7 @@ const TOUCHED_FILES = { OR: [{ hasFileEdits: null }, { hasFileEdits: true }] };
  * URL spelled it, the webhook the way GitHub does, and GitHub clones either.
  */
 export async function matchSessions(input: MatchInput): Promise<Match> {
+  const shas = new Set(input.commitShas);
   const byShas =
     input.commitShas.length === 0
       ? []
@@ -66,7 +67,7 @@ export async function matchSessions(input: MatchInput): Promise<Match> {
             ],
           },
           orderBy: { endedAt: "asc" },
-        });
+        }).then((sessions) => sessions.filter((session) => ownHit(session, shas, input.branch)));
 
   // Typically a force-push: the SHAs the sessions recorded no longer exist.
   const byBranch =
@@ -83,6 +84,21 @@ export async function matchSessions(input: MatchInput): Promise<Match> {
         });
 
   return pickMatch(byShas, byBranch);
+}
+
+/**
+ * Whether a SHA hit is the session's own work. `headSha` and `recentShas` are
+ * read from the checkout at upload, and `recentShas` reaches 50 commits back: a
+ * session on a branch stacked on this pull request's carries its commits without
+ * having made any of them. From another branch only the session's head or one of
+ * its commit marks (`routes/sessions.ts:gitMoved`) counts. On the pull request's
+ * own branch any hit does, so a session whose last commit was amended away stays
+ * in through the commits before it.
+ */
+function ownHit(session: Session, shas: ReadonlySet<string>, branch: string): boolean {
+  if (session.branch === branch || shas.has(session.headSha)) return true;
+  const marks = Array.isArray(session.commits) ? (session.commits as { sha?: unknown }[]) : [];
+  return marks.some((mark) => typeof mark?.sha === "string" && shas.has(mark.sha));
 }
 
 /** The sessions of one GitHub login: a fork's pull request takes no one else's. */

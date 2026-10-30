@@ -117,3 +117,67 @@ test("matchSessions falls back to the branch only when no SHA matches", {
   assert.ok(!fallback.sessions.some((session) => session.id === readOnly.id));
   assert.ok(fallback.sessions.some((session) => session.id === withEdits.id));
 });
+
+test("a hit through recentShas alone counts only for sessions on the pull request's branch", {
+  skip: !database,
+}, async (t) => {
+  const repo = `${REPO}-stacked`;
+  const user = await prisma.user.upsert({
+    where: { githubId: -116 },
+    create: { githubId: -116, githubLogin: "matching-db-test-stacked" },
+    update: {},
+  });
+  const seed = (claudeSessionId: string, overrides: Record<string, unknown>) =>
+    prisma.session.create({
+      data: {
+        userId: user.id,
+        claudeSessionId,
+        contentHash: claudeSessionId,
+        repoFullName: repo,
+        branch: BRANCH,
+        headSha: sha("0"),
+        recentShas: [],
+        startedAt: PR_CREATED_AT,
+        endedAt: PR_CREATED_AT,
+        rawPath: "none",
+        sizeBytes: 0,
+        ...overrides,
+      },
+    });
+  t.after(async () => {
+    await prisma.session.deleteMany({ where: { repoFullName: repo } });
+    await prisma.user.delete({ where: { id: user.id } });
+  });
+  await prisma.session.deleteMany({ where: { repoFullName: repo } });
+
+  // The pull request is the one commit a. A branch stacked on it has a in its
+  // history and its own commit e on top.
+  await seed("stacked", {
+    branch: "feat/stacked",
+    headSha: sha("e"),
+    recentShas: [sha("e"), sha("a")],
+    commits: [{ sha: sha("e"), records: 3 }],
+  });
+  // The pull request's own branch, last commit amended since: only a is left.
+  const amended = await seed("amended", {
+    headSha: sha("f"),
+    recentShas: [sha("f"), sha("a")],
+    commits: [{ sha: sha("f"), records: 3 }],
+  });
+  // Pushed under another name: the session made a itself.
+  const renamed = await seed("renamed", {
+    branch: "local-name",
+    headSha: sha("9"),
+    recentShas: [sha("9"), sha("a")],
+    commits: [{ sha: sha("a"), records: 2 }, { sha: sha("9"), records: 4 }],
+  });
+
+  const match = await matchSessions({
+    repoFullName: repo,
+    branch: BRANCH,
+    prCreatedAt: PR_CREATED_AT,
+    commitShas: [sha("a")],
+  });
+  assert.equal(match.matchedBy, "sha");
+  assert.deepEqual(match.sessions.map((session) => session.id).sort(), [amended.id, renamed.id].sort());
+});
