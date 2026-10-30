@@ -391,6 +391,15 @@ async function resume(
   commits: { before?: { sha: string; records: number }[]; after?: { sha: string; records: number }[] } = {},
   homeBranch?: string,
 ) {
+  return resumeAdding(label, [call(RESUMED, name, input)], commits, homeBranch);
+}
+
+async function resumeAdding(
+  label: string,
+  added: Record<string, unknown>[],
+  commits: { before?: { sha: string; records: number }[]; after?: { sha: string; records: number }[] } = {},
+  homeBranch?: string,
+) {
   const stamp = `${label}-${Date.now()}`;
   const home = homeBranch ?? `home-${stamp}`;
   const elsewhere = `elsewhere-${stamp}`;
@@ -400,7 +409,7 @@ async function resume(
   await post(payload(stamp, 1, WORKED, { ...recorded(before), git: here, commits: commits.before }));
   await openPr(prNumber, elsewhere);
 
-  const after = recorded([...before, call(RESUMED, name, input)]);
+  const after = recorded([...before, ...added]);
   const there = { remote: REPO, branch: elsewhere, headSha: sha("c"), recentShas: [sha("c")] };
   const answer = await post(payload(stamp, 1, RESUMED, { ...after, git: there, commits: commits.after }));
   assert.equal(answer.statusCode, 200);
@@ -437,6 +446,114 @@ test("a resume that writes goes where the work is", { skip: !database }, async (
     assert.equal(row.headSha, sha("c"), name);
     assert.deepEqual(row.commits, marks, "and stays on the pull request it committed on");
     assert.equal(await jobsFor(prNumber), 1, name);
+  }
+});
+
+test("a subagent moves a session by what it wrote, or by nothing having come back of it", { skip: !database }, async () => {
+  const agent = (id: string): Record<string, unknown> => ({
+    type: "assistant",
+    uuid: `u-${id}`,
+    timestamp: RESUMED,
+    message: { role: "assistant", content: [{ type: "tool_use", id, name: "Agent", input: { prompt: "look" } }] },
+  });
+  const answer = (id: string, extra: Record<string, unknown>, is_error = false): Record<string, unknown> => ({
+    type: "user",
+    uuid: `a-${id}`,
+    timestamp: RESUMED,
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "done", is_error }] },
+    ...extra,
+  });
+  const edits = (count: number) => ({ toolUseResult: { toolStats: { editFileCount: count } } });
+  const cases: [string, Record<string, unknown>[], boolean][] = [
+    ["nothing came back", [agent("t1")], true],
+    ["it counted its edits", [agent("t1"), answer("t1", edits(2))], true],
+    ["it edited nothing", [agent("t1"), answer("t1", edits(0))], false],
+    ["it failed", [agent("t1"), answer("t1", {}, true)], false],
+    [
+      "its records came back",
+      [
+        agent("t1"),
+        {
+          type: "user",
+          uuid: "s1",
+          timestamp: RESUMED,
+          isSidechain: true,
+          parentToolUseID: "t1",
+          message: { role: "user", content: "look" },
+        },
+      ],
+      false,
+    ],
+  ];
+  for (const [label, added, moves] of cases) {
+    const { row, home, elsewhere } = await resumeAdding(`agent-${moves}`, added);
+    assert.equal(row.branch, moves ? elsewhere : home, label);
+  }
+});
+
+test("what a resume added is found among blank lines and long records", { skip: !database }, async () => {
+  const text = (timestamp: string, body: string): Record<string, unknown> => ({
+    type: "assistant",
+    uuid: `t-${timestamp}`,
+    timestamp,
+    message: { role: "assistant", content: [{ type: "text", text: body }] },
+  });
+  const stamp = `among-${Date.now()}`;
+  const home = `home-${stamp}`;
+  const before = [call(WORKED, "Edit", EDIT)];
+  await post(
+    payload(stamp, 1, WORKED, { ...recorded(before), git: { remote: REPO, branch: home, headSha: sha("b"), recentShas: [] } }),
+  );
+
+  const plain = [
+    ...before.map((record) => JSON.stringify(record)),
+    "\n".repeat(50_000),
+    JSON.stringify(text(RESUMED, "x".repeat(2_000_000))),
+    "not json",
+    JSON.stringify(call(RESUMED, "Edit", EDIT)),
+  ].join("\n");
+  const answer = await post(
+    payload(stamp, 1, RESUMED, {
+      contentHash: `sha256:${createHash("sha256").update(plain).digest("hex")}`,
+      transcript: gzipSync(plain).toString("base64"),
+      git: { remote: REPO, branch: `elsewhere-${stamp}`, headSha: sha("c"), recentShas: [] },
+    }),
+  );
+  assert.equal(answer.statusCode, 200);
+  const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+  assert.equal(row.branch, `elsewhere-${stamp}`);
+});
+
+test("a resume of nothing but newlines is answered without holding up the server", { skip: !database }, async () => {
+  // Split whole, two million stall every request for many seconds, and 140
+  // million abort the process, the worker with it.
+  for (const millions of [2, 140]) {
+    const stamp = `newlines-${millions}-${Date.now()}`;
+    const home = `home-${stamp}`;
+    const plain = Buffer.alloc(millions * 1_000_000, 0x0a);
+    const before = recorded([call(WORKED, "Edit", EDIT)]);
+    await post(payload(stamp, 1, WORKED, { ...before, git: { remote: REPO, branch: home, headSha: sha("b"), recentShas: [] } }));
+    const bomb = payload(stamp, 1, RESUMED, {
+      contentHash: `sha256:${createHash("sha256").update(plain).digest("hex")}`,
+      transcript: gzipSync(plain, { level: 9 }).toString("base64"),
+      git: { remote: REPO, branch: `elsewhere-${stamp}`, headSha: sha("c"), recentShas: [] },
+    });
+
+    let worst = 0;
+    let last = performance.now();
+    const beat = setInterval(() => {
+      const now = performance.now();
+      worst = Math.max(worst, now - last);
+      last = now;
+    }, 10);
+    const answer = await post(bomb);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    clearInterval(beat);
+
+    assert.equal(answer.statusCode, 200);
+    assert.ok(worst < 1000, `the event loop stood still for ${Math.round(worst)}ms`);
+    const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+    assert.equal(row.branch, home);
   }
 });
 

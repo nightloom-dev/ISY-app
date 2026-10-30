@@ -1,11 +1,11 @@
 import { createRequire } from "node:module";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { parseLines } from "isy/parser";
+import { parseLineStream } from "isy/parser";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { enqueueForSession } from "../queue.js";
 import { parseUserSettings, serializeUserSettings } from "../repo-config.js";
-import { deleteTranscript, inflate, storeTranscript } from "../storage.js";
+import { deleteTranscript, storeTranscript, transcriptLines } from "../storage.js";
 import { authenticate } from "../auth.js";
 import { accountFor, creditBalance, poolUsage } from "../billing.js";
 import { PLANS, cycleWindow, remaining } from "../account.js";
@@ -216,19 +216,67 @@ function recordedAt(line: string): number {
   }
 }
 
+/** Only a record holding one of these can bear on `SessionMeta.hasFileEdits`. */
+const BEARS_ON_WRITES = ['"tool_use"', '"tool_result"', '"parentToolUseID"'];
 /**
- * Whether what an upload adds to the version stored until `since` could have
- * written a file, by the rule that decides whether a session edited at all
- * (`SessionMeta.hasFileEdits`). By time rather than by position: a subagent's
- * records are spliced in where they happened, and a newer client can redact the
- * part already stored differently. A transcript that will not inflate cannot be
- * analysed either, so it has nothing to move for.
+ * How much of what an upload adds is read to decide. A resume that wrote has done
+ * so long before this, and the next upload asks again about what comes after it.
  */
-async function wroteSince(raw: Buffer, since: Date): Promise<boolean> {
-  const plain = await inflate(raw).catch(() => undefined);
-  if (!plain) return false;
-  const added = plain.toString("utf8").split("\n").filter((line) => recordedAt(line) > since.getTime());
-  return parseLines(added).meta.hasFileEdits;
+const MAX_ADDED_BYTES = 16 * 1024 * 1024;
+/** Uploads kept waiting on a scan, each holding its body. Any more stay where they are. */
+const MAX_WAITING_SCANS = 8;
+
+/**
+ * The records an upload adds to the version stored until `since`. By time rather
+ * than by position: a subagent's records are spliced in where they happened, and
+ * a newer client can redact the part already stored differently.
+ *
+ * ponytail: a line of junk holding one of those words costs a thrown SyntaxError
+ * here, about 10 s across the whole line budget, in slices no request waits long
+ * for. Count them against a budget of their own if that shows up on the host.
+ */
+async function* addedRecords(raw: Buffer, since: Date): AsyncGenerator<string> {
+  let bytes = 0;
+  for await (const line of transcriptLines(raw)) {
+    if (!BEARS_ON_WRITES.some((word) => line.includes(word))) continue;
+    const text = line.toString("utf8");
+    if (!(recordedAt(text) > since.getTime())) continue;
+    bytes += line.length;
+    if (bytes > MAX_ADDED_BYTES) return;
+    yield text;
+  }
+}
+
+/**
+ * Whether what an upload adds could have written a file, by the rule that decides
+ * whether a session edited at all (`SessionMeta.hasFileEdits`). A transcript that
+ * will not inflate, or is past what the worker reads, cannot be analysed either,
+ * so it has nothing to move for.
+ */
+async function scanAdded(raw: Buffer, since: Date): Promise<boolean> {
+  try {
+    return (await parseLineStream(addedRecords(raw, since))).meta.hasFileEdits;
+  } catch {
+    return false;
+  }
+}
+
+let scanning: Promise<unknown> = Promise.resolve();
+let waiting = 0;
+
+/**
+ * One scan at a time: this runs on the request path, in the process the worker
+ * shares, so a burst of large resumes must cost everything else one scan's share
+ * of the event loop, however many arrive.
+ */
+function wroteSince(raw: Buffer, since: Date): Promise<boolean> {
+  if (waiting >= MAX_WAITING_SCANS) return Promise.resolve(false);
+  waiting += 1;
+  const scan = scanning.then(() => scanAdded(raw, since)).finally(() => {
+    waiting -= 1;
+  });
+  scanning = scan;
+  return scan;
 }
 
 /**
