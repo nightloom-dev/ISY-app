@@ -310,6 +310,8 @@ test("the agent mix compares CLIs per pull request, not by how much each was use
     analysis({ id: "c1", prNumber: 50, sessionIds: ["s2"], signals: [signal("low", "d")] }),
     analysis({ id: "c2", prNumber: 51, sessionIds: ["s2"] }),
     analysis({ id: "c3", prNumber: 52, sessionIds: ["s2"] }),
+    // Names its sessions, read none of them.
+    analysis({ id: "c4", prNumber: 53, sessionIds: ["s2"], outcome: "error" }),
   ];
 
   // Worst first, and the agent with more pull requests and more raw signals is

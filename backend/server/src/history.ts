@@ -461,6 +461,8 @@ export function agentMix(
   );
 
   for (const row of latest) {
+    // Nothing was read, so it says nothing about the agent it would have read.
+    if (ranNothing(row.outcome)) continue;
     const agent = agentOf(row, sessions);
     const entry = byAgent.get(agent) ?? { prs: 0, signals: 0 };
     entry.prs += 1;
