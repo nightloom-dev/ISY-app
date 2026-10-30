@@ -903,8 +903,8 @@ Umami берёт из `cf-connecting-ip` (в его списке заголов�
 App считается атрибутом `data-umami-event` прямо на ссылке (`landing/section-09.tsx`), а
 не вызовом из компонента. Явных событий два: `Install GitHub App` и `Install copy`,
 причём второе шлёт `CopyCommand`, а не общий `CopyButton` — тот же `CopyButton` стоит на
-восьми сниппетах `/docs`, и событие внутри него считало бы копирование `.isy.yml` и
-`isy check --ping` установками. В `PROCESSORS` на `/privacy` Umami не значится
+семи сниппетах `/docs`, и событие внутри него считало бы копирование `.isy.yml` и
+`npx @nightloom/isy check --ping` установками. В `PROCESSORS` на `/privacy` Umami не значится
 намеренно — это не третья сторона.
 
 **Лендинг снова есть** (`7d917de`, движение — `79f1c70`). Страница `/` собирается из

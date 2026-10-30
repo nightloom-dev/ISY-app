@@ -84,7 +84,8 @@ npx @nightloom/isy check  # token, hooks, queue, all in one place
 
 `npm install -g @nightloom/isy` puts `isy` on PATH and saves the npx round trip, but nothing
 requires it: the hooks are written as `npx @nightloom/isy …` so a machine that never installed
-anything globally keeps working. The CLI is developed in its own repository,
+anything globally keeps working, and every `isy …` in this file then runs as
+`npx @nightloom/isy …`. The CLI is developed in its own repository,
 [nightloom-dev/ISY-cli](https://github.com/nightloom-dev/ISY-cli); this one consumes it from npm.
 
 `isy init` opens `/settings/api_keys` and holds the line, printing a code the page shows
@@ -96,8 +97,8 @@ From then on every finished session is uploaded on its own. When a pull request 
 the analysis arrives as a comment.
 
 ```bash
-isy notes                # the same findings in the terminal, one prompt per finding
-isy notes | claude -p -  # hand them straight back to an agent
+npx @nightloom/isy notes                # the same findings in the terminal, one prompt per finding
+npx @nightloom/isy notes | claude -p -  # hand them straight back to an agent
 ```
 
 ## Supported CLIs
@@ -152,8 +153,8 @@ to commits that were pushed long ago, and without the limit the first sweep on a
 upload every session the CLI ever wrote.
 
 ```bash
-isy sweep                # upload everything that changed, from anywhere
-isy health --scan        # where this machine keeps sessions, and what isy can read
+npx @nightloom/isy sweep          # upload everything that changed, from anywhere
+npx @nightloom/isy health --scan  # where this machine keeps sessions, and what isy can read
 ```
 
 A backlog larger than the server's hourly allowance is drained over several runs rather than
@@ -220,12 +221,12 @@ An account layer sits on top of `.isy.yml` and can only narrow. A category the r
 turned off cannot be brought back, a threshold can be raised but not lowered.
 
 ```bash
-isy settings                                        # what is set right now
-isy settings set categories test_modified_to_pass,unverified_fix
-isy settings set publish_confidence 0.85
-isy settings set ignore_paths "vendor/**,docs/**"
-isy settings set categories none                    # stay quiet about every category
-isy settings unset categories                       # back to defaults
+npx @nightloom/isy settings                                        # what is set right now
+npx @nightloom/isy settings set categories test_modified_to_pass,unverified_fix
+npx @nightloom/isy settings set publish_confidence 0.85
+npx @nightloom/isy settings set ignore_paths "vendor/**,docs/**"
+npx @nightloom/isy settings set categories none                    # stay quiet about every category
+npx @nightloom/isy settings unset categories                       # back to defaults
 ```
 
 Same keys as `.isy.yml`: `disabled`, `categories`, `publish_confidence`, `display_confidence`,

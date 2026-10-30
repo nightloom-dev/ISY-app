@@ -349,7 +349,8 @@ export const DOCS: Doc[] = [
             <P>
               <C>npm install -g @nightloom/isy</C> puts <C>isy</C> on PATH and saves the npx
               round trip. Nothing depends on it: every hook is written as{" "}
-              <C>npx @nightloom/isy …</C>.
+              <C>npx @nightloom/isy …</C>, and without it every <C>isy …</C> on these pages
+              and in the CLI&rsquo;s own messages runs as <C>npx @nightloom/isy …</C>.
             </P>
           </>
         ),
@@ -394,8 +395,11 @@ export const DOCS: Doc[] = [
               One command reports the whole local half — key, hooks, queue and any error nothing
               has cleared yet. <C>--ping</C> makes it call the API too.
             </P>
-            <Raw label="on this machine" action={<CopyButton text="isy check --ping" />}>
-              isy check --ping
+            <Raw
+              label="on this machine"
+              action={<CopyButton text="npx @nightloom/isy check --ping" />}
+            >
+              npx @nightloom/isy check --ping
             </Raw>
           </>
         ),
@@ -612,9 +616,9 @@ export const DOCS: Doc[] = [
             </P>
             <Raw
               label="in the checkout"
-              action={<CopyButton text="isy notes | claude -p -" />}
+              action={<CopyButton text="npx @nightloom/isy notes | claude -p -" />}
             >
-              {"isy notes\nisy notes | claude -p -"}
+              {"npx @nightloom/isy notes\nnpx @nightloom/isy notes | claude -p -"}
             </Raw>
           </>
         ),
@@ -790,7 +794,7 @@ export const DOCS: Doc[] = [
     slug: "cli",
     title: "CLI",
     group: "Reference",
-    lead: "Every command, and what it is for. Running isy with no command runs isy status.",
+    lead: "Every command, and what it is for. Running isy with no command runs isy status. Without a global install, each one runs as npx @nightloom/isy <command>.",
     sections: [
       {
         id: "commands",
@@ -874,13 +878,13 @@ export const DOCS: Doc[] = [
             </P>
             <Raw
               label="account settings"
-              action={<CopyButton text="isy settings set publish_confidence 0.85" />}
+              action={<CopyButton text="npx @nightloom/isy settings set publish_confidence 0.85" />}
             >
-              {`isy settings                                        # what is set right now
-isy settings set categories test_modified_to_pass,unverified_fix
-isy settings set publish_confidence 0.85
-isy settings set categories none                    # stay quiet about every category
-isy settings unset categories                       # back to defaults`}
+              {`npx @nightloom/isy settings                                        # what is set right now
+npx @nightloom/isy settings set categories test_modified_to_pass,unverified_fix
+npx @nightloom/isy settings set publish_confidence 0.85
+npx @nightloom/isy settings set categories none                    # stay quiet about every category
+npx @nightloom/isy settings unset categories                       # back to defaults`}
             </Raw>
           </>
         ),
@@ -1017,8 +1021,11 @@ isy settings unset categories                       # back to defaults`}
               hooks, queue and plan, <C>isy health</C> for what broke, and <C>isy sweep</C> to
               send what has not gone out yet.
             </P>
-            <Raw label="on this machine" action={<CopyButton text="isy check --ping" />}>
-              {"isy check --ping\nisy health\nisy sweep"}
+            <Raw
+              label="on this machine"
+              action={<CopyButton text="npx @nightloom/isy check --ping" />}
+            >
+              {"npx @nightloom/isy check --ping\nnpx @nightloom/isy health\nnpx @nightloom/isy sweep"}
             </Raw>
           </>
         ),

@@ -60,8 +60,8 @@ export function CopyButton({
  * prompt pasted into a shell is a broken command.
  *
  * The event is passed in here rather than sent from inside `CopyButton`, which
- * is also the copy affordance on eight `/docs` snippets — `isy check --ping`,
- * an `.isy.yml` body, an upgrade command. Counting those as `Install copy`
+ * is also the copy affordance on seven `/docs` snippets — `check --ping`, an
+ * `.isy.yml` body, an upgrade command. Counting those as `Install copy`
  * would not have been extra signal, it would have been one name over three
  * different intentions. This is the one place where taking the command is a
  * decision to install: reading it is free.
