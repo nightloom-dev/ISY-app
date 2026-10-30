@@ -36,7 +36,7 @@ const REDACTION = [
   },
   {
     term: "Dotenv files",
-    what: "A tool call touching a file whose name starts with .env loses its content, its old and new strings and its result — and so does the result that call returned. A shell command that reads one — cat .env, grep KEY .env.local, source .env — keeps the command and loses its output.",
+    what: "A tool call touching a file whose name starts with .env loses its content, its old and new strings and its result — and so does the result that call returned. A shell command that reads one — cat .env, grep KEY .env.local, source .env — keeps the command and loses its output; one that writes one — cat > .env << EOF, echo KEY=… >> .env — loses what it writes too.",
   },
   {
     term: "Email addresses",
