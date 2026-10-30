@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { PLANS, cycleWindow } from "../account.js";
 import { userTier } from "../auth.js";
 import {
@@ -7,6 +8,7 @@ import {
   applyPurchase,
   checkQuota,
   creditBalance,
+  extendPlan,
   grantCredits,
   planRefusal,
   poolUsage,
@@ -387,6 +389,29 @@ test("two different invoices paid at the same moment both extend the term", { sk
     ]);
     const bought = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { renewsAt: true } });
     assert.equal(bought.renewsAt?.getTime(), now.getTime() + 60 * DAY_MS);
+  } finally {
+    await prisma.user.delete({ where: { id: userId } });
+  }
+});
+
+test("a plan code redeemed while a payment is applied keeps the paid days", { skip: !database }, async () => {
+  const now = new Date();
+  const userId = await buyer(-118, "billing-db-test-code-and-payment");
+  try {
+    // A payment mid-transaction: its lock is held and the term already moved.
+    let locked!: () => void;
+    const held = new Promise<void>((resolve) => (locked = resolve));
+    const payment = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      await extendPlan(userId, "pro", 30, now, tx);
+      locked();
+      await sleep(300);
+    });
+    await held;
+    // What a redeemed 30-day Pro code does (`codes.ts:award`): no transaction of its own.
+    await Promise.all([payment, extendPlan(userId, "pro", 30, now)]);
+    const row = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { renewsAt: true } });
+    assert.equal(row.renewsAt?.getTime(), now.getTime() + 60 * DAY_MS);
   } finally {
     await prisma.user.delete({ where: { id: userId } });
   }

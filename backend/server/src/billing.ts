@@ -272,15 +272,21 @@ export async function grantCredits(
  * opened on free and both paid, or an account that changed between the invoice
  * and the payment. Every writer of the plan comes through here: a redeemed
  * code (`codes.ts`), a subscription payment and the payments script. `db` is
- * the payment's transaction.
+ * the payment's transaction; a caller without one gets its own, since the
+ * lock below holds only inside one.
  */
 export async function extendPlan(
   userId: string,
   plan: string,
   days: number,
   now = new Date(),
-  db: Prisma.TransactionClient = prisma,
+  db?: Prisma.TransactionClient,
 ): Promise<Date> {
+  if (!db) return prisma.$transaction((tx) => extendPlan(userId, plan, days, now, tx));
+  // A plain read does not wait for a payment's lock on the row, so a code
+  // redeemed meanwhile would read the term that payment is extending and
+  // write over its days.
+  await db.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
   const tier = parseTier(plan);
   const user = await db.user.findUnique({
     where: { id: userId },
