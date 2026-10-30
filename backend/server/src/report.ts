@@ -319,7 +319,8 @@ function defuse(text: string): string {
     .replace(/\[/g, "\\[")
     .replace(/@(?=\w)/g, "@&#8203;")
     .replace(/:\/\//g, ":&#8203;//")
-    .replace(/\b(www)\./gi, "$1&#8203;.");
+    // No `\b` before it: GitHub autolinks `www.` after `_` too, and `_` is a word character.
+    .replace(/(www)\./gi, "$1&#8203;.");
 }
 
 /**
