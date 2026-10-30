@@ -27,6 +27,7 @@ import {
   llmTimeoutMs,
   loggingProvider,
 } from "./llm.js";
+import type { LlmProvider } from "./llm.js";
 import { authoredBy, matchSessions, withRepoAccess } from "./matching.js";
 import { clearSticky, findSticky, upsertSticky } from "./publish.js";
 import { isStarted, renderFailed, renderNoSignals, renderReport, renderStarted } from "./report.js";
@@ -655,12 +656,15 @@ async function settingsOf(
   return combineUserSettings(rows.map((row) => parseUserSettings(row.settings, log)));
 }
 
-async function analyzePr(
+export async function analyzePr(
   payload: AnalyzePrPayload,
   attempts: number,
   log: FastifyBaseLogger,
+  // What a test stands in for, like `reclaimStale`'s parameter.
+  octokitFor: (installationId: number) => Promise<Octokit> = installationOctokit,
+  llm: LlmProvider = gatewayProvider(),
 ): Promise<void> {
-  const octokit = await installationOctokit(payload.installationId);
+  const octokit = await octokitFor(payload.installationId);
   const commitShas = await prCommitShas(octokit, payload.repoFullName, payload.prNumber);
 
   const match = await matchSessions({
@@ -850,7 +854,7 @@ async function analyzePr(
   };
 
   try {
-    const provider = loggingProvider(gatewayProvider(), {
+    const provider = loggingProvider(llm, {
       repoFullName: payload.repoFullName,
       prNumber: payload.prNumber,
       prHeadSha: payload.prHeadSha,
