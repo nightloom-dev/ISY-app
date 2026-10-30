@@ -307,13 +307,19 @@ function agentPrompt(signal: Signal, pr: PrRef): string {
   ].join("\n");
 }
 
-/** What a run of text outside code spans must not do: open HTML, a link or an image, or mention anyone. */
+/**
+ * What a run of text outside code spans must not do: open HTML, a link or an
+ * image, or mention anyone. A bare `https://…` or `www.…` is a link too: GitHub
+ * autolinks both, so the zero-width space goes into them the way it does after `@`.
+ */
 function defuse(text: string): string {
   return text
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/\[/g, "\\[")
-    .replace(/@(?=\w)/g, "@&#8203;");
+    .replace(/@(?=\w)/g, "@&#8203;")
+    .replace(/:\/\//g, ":&#8203;//")
+    .replace(/\b(www)\./gi, "$1&#8203;.");
 }
 
 /**

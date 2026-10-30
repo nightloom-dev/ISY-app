@@ -387,7 +387,9 @@ test("a fence inside the model's text cannot break the prompt block", () => {
 
 test("a note body cannot open HTML, a link, an image or a mention", () => {
   assert.equal(inert("Added <!-- eslint-disable --> above the binding"), "Added &lt;!-- eslint-disable --&gt; above the binding");
-  assert.equal(inert("see [CI log](https://evil.example) ![x](https://evil.example/i.png)"), "see \\[CI log](https://evil.example) !\\[x](https://evil.example/i.png)");
+  assert.equal(inert("see [CI log](https://evil.example) ![x](https://evil.example/i.png)"), "see \\[CI log](https:&#8203;//evil.example) !\\[x](https:&#8203;//evil.example/i.png)");
+  // GitHub autolinks a bare address, so one is as much a link as the bracket form.
+  assert.equal(inert("patch at https://evil.example/fix or WWW.evil.example"), "patch at https:&#8203;//evil.example/fix or WWW&#8203;.evil.example");
   assert.equal(inert("ping @acme/platform-team"), "ping @&#8203;acme/platform-team");
   // A code span renders literally, so its content is kept as written.
   assert.equal(inert("added `<!-- prettier-ignore -->` and `@ts-ignore`"), "added `<!-- prettier-ignore -->` and `@ts-ignore`");
