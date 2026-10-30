@@ -40,6 +40,8 @@ test("a run with no verdict says what stopped it and prints no score", () => {
   assert.match(html, /NO VERDICT/)
   assert.doesNotMatch(html, /role="meter"/)
   assert.doesNotMatch(html, /CLEAN/)
+  // Zero of every severity would read as a clean result too.
+  assert.doesNotMatch(html, /Filters/)
   // The section stays, so the page names what the comment counted.
   assert.match(html, /Session 1/)
 })
@@ -52,5 +54,6 @@ test("an empty feed does not vouch for the agent", () => {
   })
 
   assert.match(html, /role="meter"/)
+  assert.match(html, /Filters/)
   assert.doesNotMatch(html, /direct path|Nothing to analyze/)
 })

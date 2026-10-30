@@ -33,7 +33,7 @@ export interface Finding {
 export interface SummaryPanelProps {
   // no url: a demo pr that isn't on github, rendered without a link
   pr: { title: string; repo: string; number: number; url?: string }
-  /** Null when the run reached no verdict: there is no band to fill. */
+  /** Null when the run reached no verdict: no band to fill, and a row of zeroes would read as clean. */
   friction: FrictionIndexProps | null
   counts: Record<Severity, number>
   activeFilters: Set<Severity>
@@ -117,30 +117,32 @@ export function SummaryPanel({
         <Separator />
 
         {friction ? (
-          <FrictionIndex {...friction} />
+          <>
+            <FrictionIndex {...friction} />
+
+            <Separator />
+
+            <section className="flex shrink-0 flex-col gap-2">
+              <h2 className="eyebrow text-fg-muted">Filters</h2>
+              <div className="flex flex-col gap-1">
+                {SEVERITY_ORDER.map((s) => (
+                  <FilterToggle
+                    key={s}
+                    severity={s}
+                    count={counts[s]}
+                    active={activeFilters.has(s)}
+                    onToggle={() => onToggleFilter(s)}
+                  />
+                ))}
+              </div>
+            </section>
+          </>
         ) : (
           <header className="flex items-center justify-between">
             <h2 className="eyebrow text-fg-muted">Friction index</h2>
             <span className="eyebrow text-fg-muted">NO VERDICT</span>
           </header>
         )}
-
-        <Separator />
-
-        <section className="flex shrink-0 flex-col gap-2">
-          <h2 className="eyebrow text-fg-muted">Filters</h2>
-          <div className="flex flex-col gap-1">
-            {SEVERITY_ORDER.map((s) => (
-              <FilterToggle
-                key={s}
-                severity={s}
-                count={counts[s]}
-                active={activeFilters.has(s)}
-                onToggle={() => onToggleFilter(s)}
-              />
-            ))}
-          </div>
-        </section>
 
         {/* The map of the report. A five-hour session is five screens of rows
             between one note and the next, and the notes are what the reader
@@ -181,15 +183,16 @@ export function SummaryPanel({
           collapsed ? "opacity-100 delay-[var(--duration-fast)]" : "opacity-0"
         )}
       >
-        {SEVERITY_ORDER.map((s) => (
-          <RailFilter
-            key={s}
-            severity={s}
-            count={counts[s]}
-            active={activeFilters.has(s)}
-            onToggle={() => onToggleFilter(s)}
-          />
-        ))}
+        {friction &&
+          SEVERITY_ORDER.map((s) => (
+            <RailFilter
+              key={s}
+              severity={s}
+              count={counts[s]}
+              active={activeFilters.has(s)}
+              onToggle={() => onToggleFilter(s)}
+            />
+          ))}
       </div>
     </aside>
   )
