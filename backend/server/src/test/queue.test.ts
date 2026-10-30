@@ -28,6 +28,8 @@ test("a gateway refusing the account ends the job on the first attempt", () => {
     status: 403,
   });
   assert.equal(isFinalAttempt(limited, 1), false);
+  // The same 403 on the diff the deep stage fetches reaches the queue wrapped.
+  assert.equal(isFinalAttempt(new CascadeError("pro", limited), 1), false);
   assert.equal(isFinalAttempt(new Error("socket hang up"), 1), false);
   assert.equal(isFinalAttempt(new Error("socket hang up"), 4), true);
 });

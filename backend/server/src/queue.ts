@@ -157,10 +157,14 @@ export function isFinalAttempt(cause: unknown, attempts: number): boolean {
 /**
  * Octokit's errors carry a status too, and GitHub answers a secondary rate limit
  * with 403 — the one case the backoff exists for, which the gateway's list of
- * final statuses would end on the first attempt.
+ * final statuses would end on the first attempt. The whole chain is looked at,
+ * since a diff fetched mid-cascade arrives wrapped in a `CascadeError`.
  */
 function isGitHubFailure(cause: unknown): boolean {
-  return cause instanceof Error && cause.name === "HttpError";
+  for (let err: unknown = cause; err instanceof Error; err = err.cause) {
+    if (err.name === "HttpError") return true;
+  }
+  return false;
 }
 
 /**
