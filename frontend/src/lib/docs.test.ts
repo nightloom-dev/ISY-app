@@ -66,6 +66,7 @@ test("the Quickstart goes on from the CLI to the App and on to a pull request", 
 test("the pages that say the App is needed let the reader install it", () => {
   // `isy init` prints the first of these, so the link has to open that page.
   assert.ok(rendered("github-app").get("install")?.includes(APP_LINK))
+  assert.ok(rendered("first-pr").get("order")?.includes(APP_LINK))
   assert.ok(rendered("troubleshooting").get("silence")?.includes(APP_LINK))
 })
 

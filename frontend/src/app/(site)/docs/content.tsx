@@ -568,7 +568,9 @@ export const DOCS: Doc[] = [
           <P>
             Both ends start the same analysis. A pull request opened before its session
             finished uploading is picked up by the upload when it lands, not left waiting for
-            the next push.
+            the next push. The exception is one opened before the{" "}
+            <InstallApp>GitHub App</InstallApp> was on the repository: nothing told ISY about
+            it, so its next push is what picks it up.
           </P>
         ),
       },
