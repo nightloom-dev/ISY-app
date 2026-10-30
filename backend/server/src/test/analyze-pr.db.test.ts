@@ -373,6 +373,32 @@ test("a failed run names the sessions its comment counts, and stays off the bill
   assert.equal(view.noVerdict, "error");
 });
 
+test("a failed run puts nothing on its author's meter, and a run that cost something does", { skip: !database }, async () => {
+  await clean();
+  const payload = pullRequest();
+  const session = await upload(author.id, "meter", payload, risky());
+
+  await assert.rejects(run(payload, refused), /402/);
+  assert.equal((await latestRow(payload)).sessionIds.length, 1);
+  assert.deepEqual(await reposOf([author.id]), []);
+
+  // The other way a row ends up failed: it paid, and only its comment did not get written.
+  await prisma.analysis.create({
+    data: {
+      id: randomId(),
+      repoFullName: REPO,
+      prNumber: payload.prNumber,
+      prHeadSha: payload.prHeadSha,
+      sessionIds: [session.id],
+      stage: "deep",
+      outcome: "error",
+      tokensIn: 100,
+      signals: [],
+    },
+  });
+  assert.deepEqual(await reposOf([author.id]), [REPO]);
+});
+
 test("only the last of a run's attempts closes it as failed", { skip: !database }, async () => {
   const payload = pullRequest();
   const session = await upload(author.id, "flaky", payload, risky());

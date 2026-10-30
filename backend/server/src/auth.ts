@@ -280,7 +280,11 @@ export async function reposOf(userIds: readonly string[]): Promise<string[]> {
   });
   if (sessions.length === 0) return [];
   const rows = await prisma.analysis.findMany({
-    where: { sessionIds: { hasSome: sessions.map((session) => session.id) } },
+    where: {
+      sessionIds: { hasSome: sessions.map((session) => session.id) },
+      // A failed run names what it meant to read, and built nothing from it.
+      NOT: { outcome: "error", tokensIn: null },
+    },
     distinct: ["repoFullName"],
     select: { repoFullName: true },
   });
