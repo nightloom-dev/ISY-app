@@ -272,7 +272,7 @@ const REDACTIONS = [
   },
   {
     term: "Dotenv files",
-    what: "A tool call touching a file whose name starts with .env loses its content, old_string, new_string and new_source — and so does the result that call returned. From CLI 1.0.6, so does one touching any dotenv file (.env.local, prod.env), a shell command naming one keeps the command and loses its output and what it writes, and a value such a call showed goes from the rest of the session.",
+    what: "A tool call touching a file whose name starts with .env loses its content, old_string, new_string and new_source — and so does the result that call returned. A shell command that reads one keeps the command and loses its output; one that redirects into it loses what it writes too. From CLI 1.0.6, the same goes for any dotenv file (prod.env) and any command naming one, and a value such a call showed goes from the rest of the session.",
   },
   {
     term: "Email addresses",
