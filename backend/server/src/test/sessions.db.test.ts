@@ -591,6 +591,15 @@ test("only a shell call known to look counts as looking", () => {
     "ls # <<EOF\ngit commit -m x",
     "echo \\<<EOF\ngit commit -m x",
     "echo $((1<<x))\ngit commit -m x",
+    // Bash reads the whole word as the delimiter, so the body ends before the commit.
+    "cat <<EOF-1\nbody\nEOF-1\ngit commit -m x",
+    "cat <<END.txt\nbody\nEND.txt\ngit commit -m x",
+    "cat <<E'O'F\nbody\nEOF\ngit commit -m x",
+    "cat <<EO\\F\nbody\nEOF\ngit commit -m x",
+    // An unquoted body runs what it substitutes.
+    "cat <<EOF\n$(git commit -m x)\nEOF",
+    "cat <<EOF\n`git commit -m x`\nEOF",
+    "cat <<-EOF\n\t$(git commit -m x)\n\tEOF",
   ]) {
     assert.equal(onlyLooks(command), false, command);
   }
@@ -635,6 +644,12 @@ test("only a shell call known to look counts as looking", () => {
     "git status # what's left",
     "cd app && cat > /tmp/note <<'EOF'\nhello\nEOF",
     'grep "a\\"b" a.ts',
+    "cat <<'EOF'\n$(git commit -m x)\n`git commit -m x`\nEOF",
+    'cat <<"EOF"\n$(git commit -m x)\nEOF',
+    "cat << EOF\nbody\nEOF",
+    "cat <<-EOF\n\tbody\n\tEOF",
+    "cat <<EOF | head -1\nbody\nEOF",
+    "cat <<EOF;ls\nbody\nEOF",
   ]) {
     assert.equal(onlyLooks(command), true, command);
   }

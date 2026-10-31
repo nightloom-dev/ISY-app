@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { commandSegments, parseLineStream, shellWrites, withoutHeredocs } from "isy/parser";
+import { HEREDOC, commandSegments, parseLineStream, shellWrites, withoutHeredocs } from "isy/parser";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { enqueueForSession } from "../queue.js";
@@ -278,14 +278,24 @@ function segmentLooks(segment: string): boolean {
 /** Before these on its line a `<<` is quoted, commented out, escaped or a shift, and opens nothing. */
 const NO_HEREDOC_AFTER = /['"`\\#$(]/;
 
+/** What may follow a delimiter; anything else is more of the word, as in `<<EOF-1`. */
+const DELIMITER_ENDS = /^(?:[ \t;&|<>)]|$)/;
+
 /**
- * Whether every `<<` opens a real heredoc. `withoutHeredocs` cuts what follows any of
- * them as its body, and in `grep "<<EOF" a\ngit commit` that body is the commit.
+ * Whether cutting heredoc bodies leaves everything the shell would run. `withoutHeredocs`
+ * cuts what follows each `<<` as its body, so in `grep "<<EOF" a\ngit commit` that body
+ * is the commit, and in `cat <<EOF-1` it ends at an `EOF` that never comes. A body under
+ * an unquoted delimiter runs what it substitutes, too. Anywhere in the command counts as
+ * in the body: this errs towards the checkout.
  */
 function heredocsAreReal(command: string): boolean {
+  const substitutes = /\$\(|`/.test(command);
   return command.split("\n").every((line) => {
     const at = line.indexOf("<<");
-    return at === -1 || (line[at + 2] !== "<" && !NO_HEREDOC_AFTER.test(line.slice(0, at)));
+    if (at === -1) return true;
+    if (line[at + 2] === "<" || NO_HEREDOC_AFTER.test(line.slice(0, at))) return false;
+    const opener = HEREDOC.exec(line);
+    return !opener || (DELIMITER_ENDS.test(line.slice(opener.index + opener[0].length)) && (opener[1] !== "" || !substitutes));
   });
 }
 
