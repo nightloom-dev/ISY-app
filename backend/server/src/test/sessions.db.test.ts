@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import Fastify from "fastify";
@@ -921,6 +921,52 @@ test("a scan that will not finish costs nobody their answer", { skip: !database 
   assert.ok(waited < 9000, `an upload behind it waited ${Math.round(waited)}ms, and the client gives up at 10 s`);
   const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: `${stamp}-slow` } });
   assert.equal(row.branch, elsewhere.branch, "what ran out of time has not said it only looked");
+});
+
+test("an upload waiting on its scan does not undo one that landed meanwhile", { skip: !database }, async () => {
+  const command = `echo ${"sh ".repeat(5_000)}`;
+  const looks = Array.from({ length: 15 }, () => call(RESUMED, "Bash", { command }));
+  const before = [call(WORKED, "Edit", EDIT)];
+  const later = "2026-08-21T10:00:00.000Z";
+  const mark = { sha: sha("d"), records: 2 };
+  const key = await ownKey("race");
+
+  // The upload that waits is the older one, then the newer: time decides the row, either way.
+  for (const waitingIsNewer of [false, true]) {
+    const stamp = `race-${waitingIsNewer}-${Date.now()}`;
+    const git = (branch: string, char: string) => ({ remote: REPO, branch, headSha: sha(char), recentShas: [] });
+    const home = git(`home-${stamp}`, "b");
+    await post(payload(stamp, 1, WORKED, { ...recorded(before), git: home }), key);
+
+    const scanned = recorded([...before, ...looks, ...(waitingIsNewer ? [call(later, "Read", { file_path: "a.ts" })] : [])]);
+    const waiting = post(
+      payload(stamp, 1, waitingIsNewer ? later : RESUMED, { ...scanned, git: git(`scan-${stamp}`, "c") }),
+      key,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    // A commit where a hook runs: a mark, so nothing to scan.
+    const landed = recorded([...before, call(WORKED, "Read", { file_path: "c.ts" })]);
+    const moved = git(`moved-${stamp}`, "d");
+    const answer = await post(
+      payload(stamp, 1, waitingIsNewer ? RESUMED : later, { ...landed, git: moved, commits: [mark] }),
+      key,
+    );
+    assert.equal(answer.statusCode, 200);
+    const meanwhile = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+    assert.equal(meanwhile.contentHash, landed.contentHash, "it landed while the other still scanned");
+    await waiting;
+
+    const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+    assert.equal(row.branch, moved.branch);
+    assert.equal(row.headSha, moved.headSha);
+    assert.deepEqual(row.commits, [mark]);
+    assert.equal(row.contentHash, waitingIsNewer ? scanned.contentHash : landed.contentHash);
+    assert.equal(row.endedAt.toISOString(), later);
+
+    const kept = await readdir(dirname(row.rawPath));
+    assert.deepEqual(kept.filter((name) => name.startsWith(stamp)), [basename(row.rawPath)], "no transcript is left behind");
+  }
 });
 
 test("a new mark moves a session whatever the transcript added", { skip: !database }, async () => {

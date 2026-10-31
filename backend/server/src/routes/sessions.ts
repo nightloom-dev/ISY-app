@@ -471,40 +471,46 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
       }
 
       const identity = { userId: auth.userId, claudeSessionId: body.sessionId };
-      const existing = await prisma.session.findUnique({
-        where: { userId_claudeSessionId: identity },
-        select: {
-          id: true,
-          contentHash: true,
-          endedAt: true,
-          sizeBytes: true,
-          rawPath: true,
-          repoFullName: true,
-          branch: true,
-          headSha: true,
-          recentShas: true,
-          commits: true,
-        },
-      });
+      const read = async () => {
+        const row = await prisma.session.findUnique({
+          where: { userId_claudeSessionId: identity },
+          select: {
+            id: true,
+            contentHash: true,
+            endedAt: true,
+            sizeBytes: true,
+            rawPath: true,
+            repoFullName: true,
+            branch: true,
+            headSha: true,
+            recentShas: true,
+            commits: true,
+          },
+        });
+        return row && { ...row, commits: (row.commits ?? []) as GitFields["commits"] };
+      };
 
       const git = gitFields(body);
-      const stored = existing && { ...existing, commits: (existing.commits ?? []) as GitFields["commits"] };
-      const commits = keptMarks(stored?.commits ?? [], git.commits);
       const incoming = { endedAt, sizeBytes: raw.length };
+      const replaces = (row: { contentHash: string; endedAt: Date; sizeBytes: number }) =>
+        row.contentHash !== body.contentHash && supersedes(incoming, row);
 
       // Byte-identical to what is stored, or a late delivery older than it: nothing
       // to analyse, and nothing to write unless it reports a commit the row has no
       // mark for. A late delivery can: a client redacting more than the one before it
       // sends the same transcript shorter, and that mark is sent only this once.
-      if (stored && (stored.contentHash === body.contentHash || !supersedes(incoming, stored))) {
-        if (stored.contentHash !== body.contentHash) {
+      const answerUnreplaced = async (row: NonNullable<Awaited<ReturnType<typeof read>>>) => {
+        if (row.contentHash !== body.contentHash) {
           request.log.warn(
-            { sessionId: stored.id, storedBytes: stored.sizeBytes, incomingBytes: raw.length },
+            { sessionId: row.id, storedBytes: row.sizeBytes, incomingBytes: raw.length },
             "ignored an upload older than the version already stored",
           );
         }
-        if (gitMoved(stored, git)) {
-          const session = await prisma.session.update({ where: { id: stored.id }, data: { ...git, commits } });
+        if (gitMoved(row, git)) {
+          const session = await prisma.session.update({
+            where: { id: row.id },
+            data: { ...git, commits: keptMarks(row.commits, git.commits) },
+          });
           request.log.info(
             { sessionId: session.id, headSha: session.headSha },
             "moved session git metadata",
@@ -512,22 +518,31 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
           await queueFor(request.log, session);
         }
         return reply.code(200).send({
-          id: stored.id,
+          id: row.id,
           deduplicated: true,
           clientVersion: CLIENT_VERSION,
           plan: await planStatus(auth.userId),
         });
-      }
+      };
 
+      let stored = await read();
+      if (stored && !replaces(stored)) return answerUnreplaced(stored);
       const stays = stored && !(await followsCheckout(stored, git, raw, request.log));
+
+      // A scan can take seconds and nothing locks one session's uploads against each
+      // other, so a newer one may have landed behind it, with marks and a branch of its
+      // own. What the scan found still holds; what it is applied to is read again.
+      stored = stored && (await read());
+      if (stored && !replaces(stored)) return answerUnreplaced(stored);
+
       const digest = body.contentHash.slice("sha256:".length);
       const rawPath = await storeTranscript(auth.userId, body.sessionId, digest, raw);
 
       const record = {
         agent: body.agent ?? null,
         ...git,
-        ...(stays ? { branch: stored.branch, headSha: stored.headSha, recentShas: stored.recentShas } : {}),
-        commits,
+        ...(stays && stored ? { branch: stored.branch, headSha: stored.headSha, recentShas: stored.recentShas } : {}),
+        commits: keptMarks(stored?.commits ?? [], git.commits),
         contentHash: body.contentHash,
         startedAt,
         endedAt,
@@ -550,16 +565,16 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
       });
 
       // The superseded transcript is unreachable once the row points elsewhere.
-      if (existing && existing.rawPath !== rawPath) await deleteTranscript(existing.rawPath);
+      if (stored && stored.rawPath !== rawPath) await deleteTranscript(stored.rawPath);
 
       request.log.info(
         { sessionId: session.id, repo: session.repoFullName, bytes: raw.length },
-        existing ? "replaced session" : "stored session",
+        stored ? "replaced session" : "stored session",
       );
 
       await queueFor(request.log, session);
 
-      return reply.code(existing ? 200 : 201).send({
+      return reply.code(stored ? 200 : 201).send({
         id: session.id,
         deduplicated: false,
         clientVersion: CLIENT_VERSION,
