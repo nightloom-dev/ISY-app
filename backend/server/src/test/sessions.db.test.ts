@@ -867,6 +867,41 @@ test("a shell call too long to read on the request path follows the checkout wit
   assert.equal(long.row.branch, long.home, "a long look of an ordinary size is still a look");
 });
 
+test("where a resume's shell ran costs the server nothing to read", { skip: !database }, async () => {
+  // Under a kilobyte gzipped: the parser spells out each path it edits under this.
+  const cwd = "../".repeat(70_000);
+  for (const [command, moves] of [
+    ["sed -i s/a/b/ a", true],
+    ["cd a", false],
+  ] as const) {
+    let worst = 0;
+    let last = performance.now();
+    const beat = setInterval(() => {
+      const now = performance.now();
+      worst = Math.max(worst, now - last);
+      last = now;
+    }, 10);
+    const { row, home, elsewhere } = await resumeAdding("far-cwd", [{ ...call(RESUMED, "Bash", { command }), cwd }]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    clearInterval(beat);
+
+    assert.ok(worst < 1000, `the event loop stood still for ${Math.round(worst)}ms on ${command}`);
+    assert.equal(row.branch, moves ? elsewhere : home, command);
+  }
+
+  // Each within the cap on shell, and each path keeps its own copy of the long directory.
+  const command = `cd /${"a".repeat(8_000)} && sed -i x ${"a ".repeat(3_900)}`;
+  let peak = 0;
+  const baseline = process.memoryUsage().heapUsed;
+  const sample = setInterval(() => {
+    peak = Math.max(peak, process.memoryUsage().heapUsed - baseline);
+  }, 5);
+  const { row, elsewhere } = await resumeAdding("many-paths", Array.from({ length: 30 }, () => call(RESUMED, "Bash", { command })));
+  clearInterval(sample);
+  assert.equal(row.branch, elsewhere);
+  assert.ok(peak < 300 * 1024 * 1024, `the heap grew by ${Math.round(peak / 1024 / 1024)} MB`);
+});
+
 test("a record that gives no time has not said it is old", { skip: !database }, async () => {
   // How an older Kimi CLI's session reaches the server: `context.jsonl` holds no time, on any record.
   const timeless = (record: Record<string, unknown>, timestamp?: unknown): Record<string, unknown> => {

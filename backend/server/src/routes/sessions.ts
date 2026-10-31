@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { commandSegments, parseLineStream, withoutHeredocs } from "isy/parser";
+import { commandSegments, parseLineStream, shellWrites, withoutHeredocs } from "isy/parser";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { enqueueForSession } from "../queue.js";
@@ -209,7 +209,7 @@ function keptMarks(stored: GitFields["commits"], incoming: GitFields["commits"])
   return [...stored.filter((mark) => !sent.has(mark.sha)), ...incoming].slice(-MAX_MARKS);
 }
 
-function parsedRecord(line: string): { timestamp?: string; message?: { content?: unknown } } | null {
+function parsedRecord(line: string): { timestamp?: string; cwd?: unknown; message?: { content?: unknown } } | null {
   try {
     return JSON.parse(line);
   } catch {
@@ -218,13 +218,10 @@ function parsedRecord(line: string): { timestamp?: string; message?: { content?:
 }
 
 /** The shell text one record hands the parser. */
-function shellChars(record: ReturnType<typeof parsedRecord>): number {
+function shellOf(record: ReturnType<typeof parsedRecord>): string[] {
   const content = record?.message?.content;
-  if (!Array.isArray(content)) return 0;
-  return content.reduce((sum: number, block) => {
-    const command = block?.input?.command;
-    return typeof command === "string" ? sum + command.length : sum;
-  }, 0);
+  if (!Array.isArray(content)) return [];
+  return content.map((block) => block?.input?.command).filter((command) => typeof command === "string");
 }
 
 /** Only a record holding one of these can bear on `SessionMeta.hasFileEdits`. */
@@ -238,13 +235,19 @@ const MAX_ADDED_BYTES = 16 * 1024 * 1024;
 /**
  * How much shell one record may hand the parser here. Its regexes are quadratic on
  * crafted text, a record is parsed in one go, and no budget can interrupt a regex, so
- * this is what bounds a stall: about 800 ms at worst, where 400 KB took two minutes.
+ * this is what bounds a stall: about a second at worst, where 400 KB took two minutes.
  * Real commands this long are nearly all writes (16 of 34,875, one of them a look).
  *
  * ponytail: a slice of the event loop, not none of it. Scan in a worker thread, which
  * can be killed mid-regex, if such a slice ever shows in request times.
  */
 const MAX_SHELL_CHARS = 16 * 1024;
+/**
+ * Ends a scan at the first shell call that writes, which settles it. The parser would
+ * go on to spell out every path such a call edits, each with its own copy of the
+ * directory: 30 records of `cd /long && sed -i x a a a` held 710 MB of heap.
+ */
+const SHELL_WROTE = new Error("a record a resume added writes through the shell");
 /** Uploads kept waiting on a scan, each holding its body. Any more follow the checkout unread. */
 const MAX_WAITING_SCANS = 8;
 /**
@@ -324,8 +327,12 @@ async function* addedRecords(raw: Buffer, since: Date, signal: AbortSignal): Asy
     if (unread) break;
     bytes += line.length;
     if (bytes > MAX_ADDED_BYTES) throw new Error(`a resume added over ${MAX_ADDED_BYTES} bytes`);
-    if (shellChars(record) > MAX_SHELL_CHARS) throw new Error(`a record a resume added holds over ${MAX_SHELL_CHARS} characters of shell`);
-    yield text;
+    const shell = shellOf(record);
+    if (shell.reduce((sum, command) => sum + command.length, 0) > MAX_SHELL_CHARS) throw new Error(`a record a resume added holds over ${MAX_SHELL_CHARS} characters of shell`);
+    if (shell.some(shellWrites)) throw SHELL_WROTE;
+    // This asks whether, not where, and the parser joins a directory to every `cd`:
+    // quadratic on a long `../../`, with no budget able to interrupt it.
+    yield record?.cwd === undefined ? text : JSON.stringify({ ...record, cwd: undefined });
   }
   if (unread) throw new Error("a record a resume added is too long to read");
 }
@@ -352,7 +359,7 @@ async function scanAdded(raw: Buffer, since: Date, signal: AbortSignal, log: Fas
     }
     return false;
   } catch (error) {
-    log.warn({ err: error }, "could not read what a resume added: it follows the checkout");
+    if (error !== SHELL_WROTE) log.warn({ err: error }, "could not read what a resume added: it follows the checkout");
     return true;
   }
 }
