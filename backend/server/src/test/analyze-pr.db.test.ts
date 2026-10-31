@@ -479,6 +479,46 @@ test("a run that could read no transcript failed: it did not find the pull reque
   assert.equal(view.noVerdict, "error");
 });
 
+/** Stage 0 as an older parser answered it, which the transcript no longer bears out. */
+const answeredBefore = {
+  candidateHash: "older",
+  candidates: [{ kind: "new_dependency", category: "external_dependency", score: 0.9, file: "package.json", i: 1, weight: 1 }],
+  hasFileEdits: true,
+};
+
+test("sessions read and found to have edited nothing are no failed run: the comment they opened closes", { skip: !database }, async () => {
+  const payload = pullRequest();
+  const session = await upload(author.id, "stale-answer", payload, readOnly());
+  await prisma.session.update({ where: { id: session.id }, data: answeredBefore });
+
+  await run(payload);
+
+  const row = await latestRow(payload);
+  assert.equal(row.outcome, "silent");
+  assert.deepEqual(row.sessionIds, []);
+  const body = comments.get(payload.prNumber) ?? "";
+  assert.match(body, /nothing to note/);
+  assert.doesNotMatch(body, /in progress|could not finish/i);
+  assert.equal((await reportBehind(payload)).noVerdict, "no_sessions");
+
+  // Stored as editing nothing now, so the next run has no session and the same comment.
+  await run(payload);
+  assert.equal(comments.get(payload.prNumber), body);
+});
+
+test("a lost transcript beside one that edited nothing may be the one that did the work", { skip: !database }, async () => {
+  const payload = pullRequest();
+  const read = await upload(author.id, "stale-beside-lost", payload, readOnly());
+  await prisma.session.update({ where: { id: read.id }, data: answeredBefore });
+  const lost = await upload(teammate.id, "lost-beside-stale", payload, edited());
+  await prisma.session.update({ where: { id: lost.id }, data: { rawPath: join(dataDir, "lost-beside.jsonl.gz") } });
+
+  await run(payload);
+
+  assert.equal((await latestRow(payload)).outcome, "error");
+  assert.match(comments.get(payload.prNumber) ?? "", /could not finish/);
+});
+
 test("one lost transcript of two: the comment counts the session that was read", { skip: !database }, async () => {
   const payload = pullRequest();
   const read = await upload(author.id, "kept", payload, edited());

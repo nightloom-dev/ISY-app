@@ -438,6 +438,8 @@ async function settle(
   hadPriorFindings: boolean,
   log: FastifyBaseLogger,
   context: Record<string, unknown>,
+  /** This run's in-progress body is up, and only this write takes it down. */
+  started = false,
 ): Promise<string> {
   const publish = result.publish === true;
 
@@ -473,7 +475,7 @@ async function settle(
           prHeadSha: payload.prHeadSha,
         }),
       );
-    } else if (summary.sessionCount > 0) {
+    } else if (summary.sessionCount > 0 || started) {
       // Replaces the in-progress body posted before the cascade. clearSticky would
       // skip that write (started is marked emptied), so this path always upserts.
       commentId = await upsertSticky(
@@ -931,10 +933,12 @@ export async function analyzePr(
     );
     await storeDigests(result.digests);
 
-    // Every matched transcript is gone (`cascade.ts:load`): retrying cannot bring
-    // a lost file back, and an analysis of nothing is not a clean one.
-    if (result.sessionIds.length === 0) {
-      await closeFailed(result.stage, "no matched transcript could be read");
+    // No session left and a transcript gone (`cascade.ts:load`), which may be the one
+    // that did the work: retrying cannot bring a lost file back, and an analysis of
+    // nothing is not a clean one. All of them read and none edited is no failure: it
+    // is a pull request with no session, found out only after the comment opened.
+    if (result.sessionIds.length === 0 && result.digests.length < sessions.length) {
+      await closeFailed(result.stage, "a matched transcript could not be read");
       return;
     }
 
@@ -946,6 +950,7 @@ export async function analyzePr(
       hadPriorFindings,
       log,
       context,
+      true,
     );
 
     // Credits pay for what the plan had no room for: the whole run once the
