@@ -250,7 +250,9 @@ export function stateOf(row: AnalysisRow, states: PrStates): PrState {
 /**
  * Zone 1: one card per still-open pull request (the empty state reads "No open
  * pull requests"). A closed one moves to the archive rather than disappearing —
- * `archivedPrs` is the other half of the same split.
+ * `archivedPrs` is the other half of the same split. One whose newest run ended
+ * silent with no session gets no card: nobody read anything about it, and a card
+ * would score it clean.
  */
 export function activePrs(
   rows: readonly AnalysisRow[],
@@ -260,6 +262,7 @@ export function activePrs(
 ): ActivePR[] {
   return latestPerPr(rows)
     .filter((row) => stateOf(row, states) === "open")
+    .filter((row) => row.outcome !== "silent" || row.sessionIds.length > 0)
     .map((row) => {
       const signals = signalsOf(row);
       const agent = row.sessionIds

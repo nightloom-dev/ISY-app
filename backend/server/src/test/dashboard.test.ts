@@ -237,6 +237,28 @@ test("a quiet run is scored without touching the sessions behind it", () => {
   assert.equal(scoreOf(analysis({ signals: null })), 1);
 });
 
+test("a pull request whose newest run found no session is off the board", () => {
+  const older = new Date("2026-08-21T10:00:00Z");
+  const newer = new Date("2026-08-22T10:00:00Z");
+  const rows = [
+    analysis({ id: "no-session", outcome: "silent", sessionIds: [], createdAt: newer }),
+    // Force-pushed away from the session that earned the findings.
+    analysis({ id: "left-with-none", prNumber: 43, outcome: "silent", sessionIds: [], createdAt: newer }),
+    analysis({ id: "had-findings", prNumber: 43, signals: [signal("high")], createdAt: older }),
+    // A session arrived after the run that found none.
+    analysis({ id: "session-came", prNumber: 44, outcome: "silent", createdAt: newer }),
+    analysis({ id: "none-yet", prNumber: 44, outcome: "silent", sessionIds: [], createdAt: older }),
+    // A failed attempt computed nothing, so the run before it still speaks for the pull request.
+    analysis({ id: "failed", prNumber: 45, outcome: "error", createdAt: newer }),
+    analysis({ id: "none-before-failure", prNumber: 45, outcome: "silent", sessionIds: [], createdAt: older }),
+  ];
+
+  assert.deepEqual(
+    activePrs(rows, new Map(), new Set(), new Map()).map((pr) => pr.id),
+    ["session-came"],
+  );
+});
+
 test("the tabs split a pull request by whether ISY had anything to say", () => {
   const rows = [
     analysis({ id: "loud", signals: [signal("high")] }),
