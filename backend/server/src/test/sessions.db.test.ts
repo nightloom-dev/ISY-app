@@ -33,6 +33,8 @@ let app: FastifyInstance;
 let userId: string;
 let dataDir: string;
 const savedDataDir = process.env.ISY_DATA_DIR;
+/** What the route warned about, as the lines its logger wrote. */
+const warnings: string[] = [];
 
 /** A gzipped transcript of a given size, so "grew" is a real difference. */
 function transcript(lines: number): { body: string; hash: string } {
@@ -64,13 +66,24 @@ function payload(
   };
 }
 
-async function post(body: Record<string, unknown>) {
+async function post(body: Record<string, unknown>, token = TOKEN) {
   return app.inject({
     method: "POST",
     url: "/api/v1/sessions",
-    headers: { authorization: `Bearer ${TOKEN}` },
+    headers: { authorization: `Bearer ${token}` },
     payload: body,
   });
+}
+
+/** A key of its own: the hourly limit counts per key, and a burst would spend the shared one. */
+async function ownKey(label: string): Promise<string> {
+  const token = `${TOKEN}-${label}`;
+  await prisma.apiToken.upsert({
+    where: { tokenHash: hashToken(token) },
+    create: { tokenHash: hashToken(token), userId },
+    update: { userId, revokedAt: null },
+  });
+  return token;
 }
 
 before(async () => {
@@ -92,7 +105,7 @@ before(async () => {
     update: { userId, revokedAt: null },
   });
 
-  app = Fastify();
+  app = Fastify({ logger: { level: "warn", stream: { write: (line: string) => void warnings.push(line) } } });
   await registerSessionRoutes(app);
   await app.ready();
 });
@@ -649,8 +662,63 @@ test("a resume of nothing but newlines is answered without holding up the server
     assert.equal(answer.statusCode, 200);
     assert.ok(worst < 1000, `the event loop stood still for ${Math.round(worst)}ms`);
     const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
-    assert.equal(row.branch, home);
+    assert.equal(row.branch, `elsewhere-${stamp}`, "what cannot be read cannot say it only looked");
+    assert.ok(warnings.some((line) => line.includes(row.id)), "and the log says which session");
   }
+});
+
+test("a resume refused a place in line follows the checkout, and says so", { skip: !database }, async () => {
+  const stamp = `refused-${Date.now()}`;
+  const key = await ownKey("refused");
+  const ids = Array.from({ length: 24 }, (_, index) => `${stamp}-${index}`);
+  const before = [call(WORKED, "Edit", EDIT)];
+  const home = { remote: REPO, branch: `home-${stamp}`, headSha: sha("b"), recentShas: [] };
+  for (const id of ids) await post(payload(id, 1, WORKED, { ...recorded(before), git: home }), key);
+
+  warnings.length = 0;
+  const elsewhere = { remote: REPO, branch: `elsewhere-${stamp}`, headSha: sha("c"), recentShas: [] };
+  const after = recorded([...before, call(RESUMED, "Edit", EDIT)]);
+  const answers = await Promise.all(ids.map((id) => post(payload(id, 1, RESUMED, { ...after, git: elsewhere }), key)));
+
+  assert.deepEqual([...new Set(answers.map((answer) => answer.statusCode))], [200]);
+  const rows = await prisma.session.findMany({ where: { userId, claudeSessionId: { in: ids } } });
+  assert.equal(rows.filter((row) => row.branch === elsewhere.branch).length, ids.length);
+  assert.ok(warnings.length > 0, "some were refused");
+});
+
+test("a scan that will not finish costs nobody their answer", { skip: !database }, async () => {
+  const stamp = `slow-${Date.now()}`;
+  const key = await ownKey("slow");
+  const before = [call(WORKED, "Edit", EDIT)];
+  const home = { remote: REPO, branch: `home-${stamp}`, headSha: sha("b"), recentShas: [] };
+  const elsewhere = { remote: REPO, branch: `elsewhere-${stamp}`, headSha: sha("c"), recentShas: [] };
+  for (const id of ["slow", "behind"]) {
+    await post(payload(`${stamp}-${id}`, 1, WORKED, { ...recorded(before), git: home }), key);
+  }
+
+  // Each line holds a word worth parsing and then throws, for as long as the line budget allows.
+  const junk = Array.from({ length: 900_000 }, (_, index) => `{"type":"tool_use" junk ${index}`).join("\n");
+  const slow = post(
+    payload(`${stamp}-slow`, 1, RESUMED, {
+      contentHash: `sha256:${createHash("sha256").update(junk).digest("hex")}`,
+      transcript: gzipSync(junk).toString("base64"),
+      git: elsewhere,
+    }),
+    key,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const started = performance.now();
+  const behind = await post(
+    payload(`${stamp}-behind`, 1, RESUMED, { ...recorded([...before, call(RESUMED, "Read", { file_path: "a.ts" })]), git: elsewhere }),
+    key,
+  );
+  const waited = performance.now() - started;
+  await slow;
+
+  assert.equal(behind.statusCode, 200);
+  assert.ok(waited < 9000, `an upload behind it waited ${Math.round(waited)}ms, and the client gives up at 10 s`);
+  const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: `${stamp}-slow` } });
+  assert.equal(row.branch, elsewhere.branch, "what ran out of time has not said it only looked");
 });
 
 test("a new mark moves a session whatever the transcript added", { skip: !database }, async () => {

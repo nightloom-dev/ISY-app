@@ -224,8 +224,13 @@ const BEARS_ON_WRITES = ['"tool_use"', '"tool_result"', '"parentToolUseID"'];
  * so long before this, and the next upload asks again about what comes after it.
  */
 const MAX_ADDED_BYTES = 16 * 1024 * 1024;
-/** Uploads kept waiting on a scan, each holding its body. Any more stay where they are. */
+/** Uploads kept waiting on a scan, each holding its body. Any more follow the checkout unread. */
 const MAX_WAITING_SCANS = 8;
+/**
+ * How long an upload waits on its scan, the queue included. A real scan takes under
+ * a second and the client gives up at 10, so past this the answer is "cannot tell".
+ */
+const MAX_SCAN_MS = 5000;
 
 const COMMITS_OR_BRANCHES =
   /^\s*(?:sudo\s+)?git\s+(?:-[Cc]\s+\S+\s+|-[^Cc\s]\S*\s+){0,8}(?:commit(?=\s|$)|checkout\s(?:.*\s)?-[bB](?=\s|$)|switch\s(?:.*\s)?(?:-[cC]|--(?:force-)?create)(?=\s|$))/;
@@ -242,14 +247,11 @@ export function commitsOrBranches(command: string): boolean {
  * The records an upload adds to the version stored until `since`. By time rather
  * than by position: a subagent's records are spliced in where they happened, and
  * a newer client can redact the part already stored differently.
- *
- * ponytail: a line of junk holding one of those words costs a thrown SyntaxError
- * here, about 10 s across the whole line budget, in slices no request waits long
- * for. Count them against a budget of their own if that shows up on the host.
  */
-async function* addedRecords(raw: Buffer, since: Date): AsyncGenerator<string> {
+async function* addedRecords(raw: Buffer, since: Date, signal: AbortSignal): AsyncGenerator<string> {
   let bytes = 0;
   for await (const line of transcriptLines(raw)) {
+    signal.throwIfAborted();
     if (!BEARS_ON_WRITES.some((word) => line.includes(word))) continue;
     const text = line.toString("utf8");
     if (!(recordedAt(text) > since.getTime())) continue;
@@ -262,22 +264,24 @@ async function* addedRecords(raw: Buffer, since: Date): AsyncGenerator<string> {
 /**
  * Whether what an upload adds could have written a file, by the rule that decides
  * whether a session edited at all (`SessionMeta.hasFileEdits`), or made a commit
- * or a branch. A transcript that will not inflate, or is past what the worker
- * reads, cannot be analysed either, so it has nothing to move for.
+ * or a branch. What could not be read has not said it only looked: it follows the
+ * checkout, as every resume did before this scan existed.
  */
-async function scanAdded(raw: Buffer, since: Date): Promise<boolean> {
+async function scanAdded(raw: Buffer, since: Date, signal: AbortSignal, log: FastifyRequest["log"]): Promise<boolean> {
   try {
-    const session = await parseLineStream(addedRecords(raw, since));
+    const session = await parseLineStream(addedRecords(raw, since, signal));
     if (session.meta.hasFileEdits) return true;
     for (const use of session.toolUses) {
+      signal.throwIfAborted();
       const { command } = use.input;
       if (use.name === "Bash" && typeof command === "string" && commitsOrBranches(command)) return true;
       await nextTurn();
     }
-  } catch {
-    // Not a transcript the worker could read either.
+    return false;
+  } catch (error) {
+    log.warn({ err: error }, "could not read what a resume added: it follows the checkout");
+    return true;
   }
-  return false;
 }
 
 let scanning: Promise<unknown> = Promise.resolve();
@@ -288,10 +292,14 @@ let waiting = 0;
  * shares, so a burst of large resumes must cost everything else one scan's share
  * of the event loop, however many arrive.
  */
-function workedSince(raw: Buffer, since: Date): Promise<boolean> {
-  if (waiting >= MAX_WAITING_SCANS) return Promise.resolve(false);
+function workedSince(raw: Buffer, since: Date, log: FastifyRequest["log"]): Promise<boolean> {
+  if (waiting >= MAX_WAITING_SCANS) {
+    log.warn({ waiting }, "too many resumes waiting on a scan: this one follows the checkout");
+    return Promise.resolve(true);
+  }
   waiting += 1;
-  const scan = scanning.then(() => scanAdded(raw, since)).finally(() => {
+  const signal = AbortSignal.timeout(MAX_SCAN_MS);
+  const scan = scanning.then(() => scanAdded(raw, since, signal, log)).finally(() => {
     waiting -= 1;
   });
   scanning = scan;
@@ -309,15 +317,16 @@ function workedSince(raw: Buffer, since: Date): Promise<boolean> {
  * leaves a row there, and no pull request has that branch.
  */
 async function followsCheckout(
-  stored: GitFields & { endedAt: Date },
+  stored: GitFields & { id: string; endedAt: Date },
   incoming: GitFields,
   raw: Buffer,
+  log: FastifyRequest["log"],
 ): Promise<boolean> {
   return (
     stored.branch === incoming.branch ||
     stored.branch === "HEAD" ||
     gitMoved(stored, incoming) ||
-    (await workedSince(raw, stored.endedAt))
+    (await workedSince(raw, stored.endedAt, log.child({ sessionId: stored.id })))
   );
 }
 
@@ -456,7 +465,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
         });
       }
 
-      const stays = stored && !(await followsCheckout(stored, git, raw));
+      const stays = stored && !(await followsCheckout(stored, git, raw, request.log));
       const digest = body.contentHash.slice("sha256:".length);
       const rawPath = await storeTranscript(auth.userId, body.sessionId, digest, raw);
 
