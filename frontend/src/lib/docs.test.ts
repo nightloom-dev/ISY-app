@@ -114,5 +114,6 @@ test("the docs name what counts as an edit, not any shell command that writes", 
   const silence = rendered("troubleshooting").get("silence") ?? ""
   assert.ok(!silence.includes("A shell command that writes a file counts"), "formatters and scripts do not")
   assert.match(silence, /a redirect, sed -i, tee, cp, mv or git apply count/)
-  assert.match(silence, /A formatter, generator or script counts only if the session then commits/)
+  assert.match(silence, /A formatter, generator or script counts only if the session then runs git commit itself/)
+  assert.match(silence, /a merge, a pull or a make target does not/)
 })

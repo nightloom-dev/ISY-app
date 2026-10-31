@@ -318,7 +318,7 @@ const SILENCE = [
   },
   {
     term: "The session edited no files",
-    what: "A session that changed nothing never joins a pull request. Edit, Write, a redirect, sed -i, tee, cp, mv or git apply count. A formatter, generator or script counts only if the session then commits.",
+    what: "A session that changed nothing never joins a pull request. Edit, Write, a redirect, sed -i, tee, cp, mv or git apply count. A formatter, generator or script counts only if the session then runs git commit itself; a merge, a pull or a make target does not.",
   },
   {
     term: "The pull request is a draft",
