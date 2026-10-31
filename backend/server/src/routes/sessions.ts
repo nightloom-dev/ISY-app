@@ -209,12 +209,22 @@ function keptMarks(stored: GitFields["commits"], incoming: GitFields["commits"])
   return [...stored.filter((mark) => !sent.has(mark.sha)), ...incoming].slice(-MAX_MARKS);
 }
 
-function recordedAt(line: string): number {
+function parsedRecord(line: string): { timestamp?: string; message?: { content?: unknown } } | null {
   try {
-    return Date.parse(JSON.parse(line).timestamp);
+    return JSON.parse(line);
   } catch {
-    return Number.NaN;
+    return null;
   }
+}
+
+/** The shell text one record hands the parser. */
+function shellChars(record: ReturnType<typeof parsedRecord>): number {
+  const content = record?.message?.content;
+  if (!Array.isArray(content)) return 0;
+  return content.reduce((sum: number, block) => {
+    const command = block?.input?.command;
+    return typeof command === "string" ? sum + command.length : sum;
+  }, 0);
 }
 
 /** Only a record holding one of these can bear on `SessionMeta.hasFileEdits`. */
@@ -225,6 +235,16 @@ const BEARS_ON_WRITES = ['"tool_use"', '"tool_result"', '"parentToolUseID"'];
  * only asks about what comes after it, so what went unread here is never read again.
  */
 const MAX_ADDED_BYTES = 16 * 1024 * 1024;
+/**
+ * How much shell one record may hand the parser here. Its regexes are quadratic on
+ * crafted text, a record is parsed in one go, and no budget can interrupt a regex, so
+ * this is what bounds a stall: about 800 ms at worst, where 400 KB took two minutes.
+ * Real commands this long are nearly all writes (16 of 34,875, one of them a look).
+ *
+ * ponytail: a slice of the event loop, not none of it. Scan in a worker thread if a
+ * parser's regexes ever stop being the slowest thing a resume can reach.
+ */
+const MAX_SHELL_CHARS = 16 * 1024;
 /** Uploads kept waiting on a scan, each holding its body. Any more follow the checkout unread. */
 const MAX_WAITING_SCANS = 8;
 /**
@@ -276,12 +296,14 @@ async function* addedRecords(raw: Buffer, since: Date, signal: AbortSignal): Asy
     if (line.length === 0) unread = true;
     if (!BEARS_ON_WRITES.some((word) => line.includes(word))) continue;
     const text = line.toString("utf8");
-    const at = recordedAt(text);
+    const record = parsedRecord(text);
+    const at = Date.parse(record?.timestamp as string);
     if (at <= since.getTime()) unread = false;
     if (!(at > since.getTime())) continue;
     if (unread) break;
     bytes += line.length;
     if (bytes > MAX_ADDED_BYTES) throw new Error(`a resume added over ${MAX_ADDED_BYTES} bytes`);
+    if (shellChars(record) > MAX_SHELL_CHARS) throw new Error(`a record a resume added holds over ${MAX_SHELL_CHARS} characters of shell`);
     yield text;
   }
   if (unread) throw new Error("a record a resume added is too long to read");

@@ -795,6 +795,39 @@ test("a resume of nothing but newlines is answered without holding up the server
   }
 });
 
+test("a shell call too long to read on the request path follows the checkout without holding up the server", { skip: !database }, async () => {
+  // The parser's regexes are quadratic on these, and nothing can interrupt one. Each
+  // alone reads as a look, so only the size can move the session.
+  const size = 100_000;
+  const fill = (unit: string): string => `echo ${unit.repeat(Math.ceil(size / unit.length)).slice(0, size)}`;
+  // Short enough each, too long together: one record is parsed in one go.
+  const split = Array.from({ length: 8 }, (_, index) => ({ type: "tool_use", id: `t${index}`, name: "Bash", input: { command: fill("sh ").slice(0, 12_000) } }));
+  for (const added of [
+    [call(RESUMED, "Bash", { command: fill('\\"') })],
+    [call(RESUMED, "Bash", { command: fill("sh ") })],
+    [{ type: "assistant", uuid: "split", timestamp: RESUMED, message: { role: "assistant", content: split } }],
+  ]) {
+    warnings.length = 0;
+    let worst = 0;
+    let last = performance.now();
+    const beat = setInterval(() => {
+      const now = performance.now();
+      worst = Math.max(worst, now - last);
+      last = now;
+    }, 10);
+    const { row, elsewhere } = await resumeAdding("stall", added);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    clearInterval(beat);
+
+    assert.ok(worst < 1000, `the event loop stood still for ${Math.round(worst)}ms`);
+    assert.equal(row.branch, elsewhere, "what was not read has not said it only looked");
+    assert.ok(warnings.some((line) => line.includes(row.id)), "and the log says which session");
+  }
+
+  const long = await resume("long-look", "Bash", { command: `echo ${"a".repeat(8_000)}` });
+  assert.equal(long.row.branch, long.home, "a long look of an ordinary size is still a look");
+});
+
 test("a resume refused a place in line follows the checkout, and says so", { skip: !database }, async () => {
   const stamp = `refused-${Date.now()}`;
   const key = await ownKey("refused");
