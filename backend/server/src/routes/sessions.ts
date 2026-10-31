@@ -344,7 +344,8 @@ async function scanAdded(raw: Buffer, since: Date, signal: AbortSignal, log: Fas
     for (const use of session.toolUses) {
       signal.throwIfAborted();
       const { command } = use.input;
-      if (use.name === "Bash" && typeof command === "string" && !onlyLooks(command)) return true;
+      // A shell call whose command cannot be read has not said it only looked.
+      if ((use.name === "Bash" || command !== undefined) && !(typeof command === "string" && onlyLooks(command))) return true;
       // Named by its server, so nothing here says whether it looked or committed.
       if (use.name.startsWith("mcp__")) return true;
       await nextTurn();

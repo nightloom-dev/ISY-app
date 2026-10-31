@@ -490,6 +490,19 @@ test("a resume that commits or branches goes there, where no hook left a mark", 
   }
 });
 
+test("a shell call the scan cannot read, or one run by another tool, goes there", { skip: !database }, async () => {
+  for (const [name, input] of [
+    ["Bash", { cmd: "git commit -m x" }],
+    ["Bash", { command: ["git", "commit", "-m", "x"] }],
+    ["Monitor", { command: "git commit -m x", description: "d" }],
+  ] as const) {
+    const { row, elsewhere } = await resume("unread-shell", name, input);
+    assert.equal(row.branch, elsewhere, JSON.stringify(input));
+  }
+  const { row, home } = await resume("monitor-look", "Monitor", { command: "tail -f log", description: "d" });
+  assert.equal(row.branch, home);
+});
+
 test("a resume through an MCP tool goes there: nothing says whether it looked or committed", { skip: !database }, async () => {
   const { row, elsewhere } = await resume("mcp", "mcp__git__git_commit", { message: "add retry" });
   assert.equal(row.branch, elsewhere);
