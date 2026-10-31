@@ -268,7 +268,7 @@ const HOOK_ROWS = [
 const REDACTIONS = [
   {
     term: "Secrets",
-    what: "Private key blocks, JWTs, sk-ant- and sk- keys, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA ids, AIza keys, passwords inside connection strings, and any password, secret, token, api_key or private_key assignment of eight characters or more. From CLI 1.0.6, also what an Authorization or Cookie header carries and passwords passed on a command line.",
+    what: "Private key blocks, JWTs, sk-ant- and sk- keys, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA ids, AIza keys, passwords inside connection strings, and any password, secret, token, api_key or private_key assignment of eight characters or more, though accessToken: … and accessToken = …, as YAML and code write them, stay. From CLI 1.0.6, also what an Authorization or Cookie header carries and passwords passed on a command line.",
   },
   {
     term: "Dotenv files",

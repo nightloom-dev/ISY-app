@@ -108,6 +108,8 @@ test("what only the next CLI cuts is promised from that version, on both pages",
 
   // Cut from the output on the way up, it can no longer be learned on the way back.
   assert.match(privacy, /a value an older CLI cut from a dotenv read but left quoted elsewhere[^<]*stays/)
+  // Neither 1.0.5 nor the next client cuts this spelling, however generated the value looks.
+  for (const html of [privacy, docs]) assert.match(html, /accessToken: …[^<]*stay/)
 })
 
 test("the docs name what counts as an edit, not any shell command that writes", () => {
