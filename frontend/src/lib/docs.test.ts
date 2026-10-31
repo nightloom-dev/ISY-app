@@ -109,3 +109,10 @@ test("what only the next CLI cuts is promised from that version, on both pages",
   // Cut from the output on the way up, it can no longer be learned on the way back.
   assert.match(privacy, /a value an older CLI cut from a dotenv read but left quoted elsewhere[^<]*stays/)
 })
+
+test("the docs name what counts as an edit, not any shell command that writes", () => {
+  const silence = rendered("troubleshooting").get("silence") ?? ""
+  assert.ok(!silence.includes("A shell command that writes a file counts"), "formatters and scripts do not")
+  assert.match(silence, /a redirect, sed -i, tee, cp, mv or git apply count/)
+  assert.match(silence, /A formatter, generator or script counts only if the session then commits/)
+})
