@@ -241,8 +241,8 @@ const MAX_ADDED_BYTES = 16 * 1024 * 1024;
  * this is what bounds a stall: about 800 ms at worst, where 400 KB took two minutes.
  * Real commands this long are nearly all writes (16 of 34,875, one of them a look).
  *
- * ponytail: a slice of the event loop, not none of it. Scan in a worker thread if a
- * parser's regexes ever stop being the slowest thing a resume can reach.
+ * ponytail: a slice of the event loop, not none of it. Scan in a worker thread, which
+ * can be killed mid-regex, if such a slice ever shows in request times.
  */
 const MAX_SHELL_CHARS = 16 * 1024;
 /** Uploads kept waiting on a scan, each holding its body. Any more follow the checkout unread. */
