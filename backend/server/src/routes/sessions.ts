@@ -256,8 +256,7 @@ function segmentLooks(segment: string): boolean {
  * session off its pull request. So this names what only looks, and what it does not
  * know follows the checkout, which is what every resume did before it existed.
  *
- * ponytail: `awk` and the like could run anything, and an MCP tool that commits is
- * not read here. Name them when a real session shows one.
+ * ponytail: `awk` and the like could run anything. Name them when a real session shows one.
  */
 export function onlyLooks(command: string): boolean {
   return commandSegments(withoutHeredocs(command)).every(segmentLooks);
@@ -302,6 +301,8 @@ async function scanAdded(raw: Buffer, since: Date, signal: AbortSignal, log: Fas
       signal.throwIfAborted();
       const { command } = use.input;
       if (use.name === "Bash" && typeof command === "string" && !onlyLooks(command)) return true;
+      // Named by its server, so nothing here says whether it looked or committed.
+      if (use.name.startsWith("mcp__")) return true;
       await nextTurn();
     }
     return false;

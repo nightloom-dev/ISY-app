@@ -490,6 +490,11 @@ test("a resume that commits or branches goes there, where no hook left a mark", 
   }
 });
 
+test("a resume through an MCP tool goes there: nothing says whether it looked or committed", { skip: !database }, async () => {
+  const { row, elsewhere } = await resume("mcp", "mcp__git__git_commit", { message: "add retry" });
+  assert.equal(row.branch, elsewhere);
+});
+
 test("only a shell call known to look counts as looking", () => {
   for (const command of [
     "git commit -m x",
