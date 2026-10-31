@@ -26,9 +26,9 @@ test("a transcript's lines come back whole, wherever the chunks fall", async () 
   assert.deepEqual(await linesOf("\n"), []);
 });
 
-test("a line over a megabyte is dropped, and the next one read", async () => {
+test("a line over a megabyte comes back empty, and the next one read", async () => {
   const long = "x".repeat(1024 * 1024 + 1);
-  assert.deepEqual(await linesOf(`before\n${long}\nafter\n${long}`), ["before", "after"]);
+  assert.deepEqual(await linesOf(`before\n${long}\nafter\n${long}`), ["before", "", "after", ""]);
 });
 
 test("reading a transcript line by line stops where reading it whole would refuse", async () => {

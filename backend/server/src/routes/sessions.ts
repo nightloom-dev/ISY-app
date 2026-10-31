@@ -220,8 +220,9 @@ function recordedAt(line: string): number {
 /** Only a record holding one of these can bear on `SessionMeta.hasFileEdits`. */
 const BEARS_ON_WRITES = ['"tool_use"', '"tool_result"', '"parentToolUseID"'];
 /**
- * How much of what an upload adds is read to decide. A resume that wrote has done
- * so long before this, and the next upload asks again about what comes after it.
+ * How much of what an upload adds is read to decide. A resume that wrote has done so
+ * long before this, and one that gets this far follows the checkout: the next upload
+ * only asks about what comes after it, so what went unread here is never read again.
  */
 const MAX_ADDED_BYTES = 16 * 1024 * 1024;
 /** Uploads kept waiting on a scan, each holding its body. Any more follow the checkout unread. */
@@ -269,15 +270,22 @@ export function onlyLooks(command: string): boolean {
  */
 async function* addedRecords(raw: Buffer, since: Date, signal: AbortSignal): AsyncGenerator<string> {
   let bytes = 0;
+  // A line too long to read, with no record after it yet to say it is an old one.
+  let unread = false;
   for await (const line of transcriptLines(raw)) {
     signal.throwIfAborted();
+    if (line.length === 0) unread = true;
     if (!BEARS_ON_WRITES.some((word) => line.includes(word))) continue;
     const text = line.toString("utf8");
-    if (!(recordedAt(text) > since.getTime())) continue;
+    const at = recordedAt(text);
+    if (at <= since.getTime()) unread = false;
+    if (!(at > since.getTime())) continue;
+    if (unread) break;
     bytes += line.length;
-    if (bytes > MAX_ADDED_BYTES) return;
+    if (bytes > MAX_ADDED_BYTES) throw new Error(`a resume added over ${MAX_ADDED_BYTES} bytes`);
     yield text;
   }
+  if (unread) throw new Error("a record a resume added is too long to read");
 }
 
 /**

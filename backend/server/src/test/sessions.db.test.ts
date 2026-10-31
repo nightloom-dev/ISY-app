@@ -704,6 +704,58 @@ test("what a resume added is found among blank lines and long records", { skip: 
   assert.equal(row.branch, `elsewhere-${stamp}`);
 });
 
+test("a resume past what is read follows the checkout, whatever comes after", { skip: !database }, async () => {
+  const output = (index: number): Record<string, unknown> => ({
+    type: "user",
+    uuid: `r${index}`,
+    timestamp: RESUMED,
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: `t${index}`, content: "x".repeat(500_000) }] },
+  });
+  const reads = Array.from({ length: 40 }, (_, index) => output(index));
+  for (const added of [
+    reads,
+    [...reads, call(RESUMED, "Edit", EDIT)],
+    [...reads, call(RESUMED, "Bash", { command: "git commit -m x" })],
+  ]) {
+    warnings.length = 0;
+    const { row, elsewhere } = await resumeAdding("past", added);
+    assert.equal(row.branch, elsewhere);
+    assert.ok(warnings.some((line) => line.includes(row.id)), "and the log says which session");
+  }
+});
+
+test("a resume's record too long to read follows the checkout, one the stored part held does not", { skip: !database }, async () => {
+  warnings.length = 0;
+  const written = await resume("long", "Write", { file_path: "gen.ts", content: "x".repeat(1_100_000) });
+  assert.equal(written.row.branch, written.elsewhere);
+  assert.ok(warnings.some((line) => line.includes(written.row.id)), "and the log says which session");
+
+  const stamp = `long-old-${Date.now()}`;
+  const home = `home-${stamp}`;
+  const before = [
+    call(WORKED, "Edit", EDIT),
+    {
+      type: "user",
+      uuid: "output",
+      timestamp: WORKED,
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "x".repeat(2_000_000) }] },
+    },
+    call(WORKED, "Read", { file_path: "a.ts" }),
+  ];
+  const key = await ownKey("long");
+  await post(payload(stamp, 1, WORKED, { ...recorded(before), git: { remote: REPO, branch: home, headSha: sha("b"), recentShas: [] } }), key);
+  const answer = await post(
+    payload(stamp, 1, RESUMED, {
+      ...recorded([...before, call(RESUMED, "Read", { file_path: "b.ts" })]),
+      git: { remote: REPO, branch: `elsewhere-${stamp}`, headSha: sha("c"), recentShas: [] },
+    }),
+    key,
+  );
+  assert.equal(answer.statusCode, 200);
+  const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+  assert.equal(row.branch, home);
+});
+
 test("a resume of nothing but newlines is answered without holding up the server", { skip: !database }, async () => {
   // Split whole, two million stall every request for many seconds, and 140
   // million abort the process, the worker with it.

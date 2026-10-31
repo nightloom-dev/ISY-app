@@ -21,7 +21,7 @@ export const MAX_TRANSCRIPT_BYTES = 256 * 1024 * 1024;
  */
 export const MAX_TRANSCRIPT_LINES = 1_000_000;
 
-/** Past what a model can write in one reply: only a tool's output runs longer. */
+/** Nearly always a tool's output past this, though a long enough `Write` gets here too. */
 const MAX_LINE_BYTES = 1024 * 1024;
 
 function dataDir(): string {
@@ -77,8 +77,8 @@ export async function readTranscript(rawPath: string): Promise<string> {
  * worker, which share this process. Here each chunk comes back through the event
  * loop, and what stays in memory is one line.
  *
- * Throws where `readTranscript` would refuse the file. A line over a megabyte is
- * dropped: the one caller wants what the agent asked for, not what a tool answered.
+ * Throws where `readTranscript` would refuse the file. A line over a megabyte comes
+ * back empty, as no other line does, so the caller knows one went unread.
  */
 export async function* transcriptLines(compressed: Buffer): AsyncGenerator<Buffer> {
   const inflating = createGunzip();
@@ -99,7 +99,8 @@ export async function* transcriptLines(compressed: Buffer): AsyncGenerator<Buffe
       if (lines > MAX_TRANSCRIPT_LINES) throw new Error(`transcript has over ${MAX_TRANSCRIPT_LINES} lines`);
 
       const length = partialBytes + end - start;
-      if (length > 0 && length <= MAX_LINE_BYTES) yield Buffer.concat([...partial, chunk.subarray(start, end)]);
+      if (length > MAX_LINE_BYTES) yield Buffer.alloc(0);
+      else if (length > 0) yield Buffer.concat([...partial, chunk.subarray(start, end)]);
       partial = [];
       partialBytes = 0;
       start = end + 1;
@@ -109,7 +110,8 @@ export async function* transcriptLines(compressed: Buffer): AsyncGenerator<Buffe
     if (partialBytes <= MAX_LINE_BYTES) partial.push(chunk.subarray(start));
   }
 
-  if (partialBytes > 0 && partialBytes <= MAX_LINE_BYTES) yield Buffer.concat(partial);
+  if (partialBytes > MAX_LINE_BYTES) yield Buffer.alloc(0);
+  else if (partialBytes > 0) yield Buffer.concat(partial);
 }
 
 /**
