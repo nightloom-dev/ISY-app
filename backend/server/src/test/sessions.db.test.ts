@@ -828,6 +828,53 @@ test("a shell call too long to read on the request path follows the checkout wit
   assert.equal(long.row.branch, long.home, "a long look of an ordinary size is still a look");
 });
 
+test("a record that gives no time has not said it is old", { skip: !database }, async () => {
+  // How an older Kimi CLI's session reaches the server: `context.jsonl` holds no time, on any record.
+  const timeless = (record: Record<string, unknown>, timestamp?: unknown): Record<string, unknown> => {
+    const { timestamp: _dropped, ...rest } = record;
+    return timestamp === undefined ? rest : { ...rest, timestamp };
+  };
+  const read = call(WORKED, "Read", { file_path: "a.ts" });
+  const cases: [string, Record<string, unknown>[], Record<string, unknown>[], boolean][] = [
+    ["no time on an edit", [timeless(read)], [timeless(read), timeless(call(RESUMED, "Edit", EDIT))], true],
+    ["no time on a commit", [timeless(read)], [timeless(read), timeless(call(RESUMED, "Bash", { command: "git commit -m x" }))], true],
+    ["a time in numbers", [read], [read, timeless(call(RESUMED, "Edit", EDIT), Date.parse(RESUMED))], true],
+    ["no time, and only reads", [timeless(read)], [timeless(read), timeless(call(RESUMED, "Read", { file_path: "b.ts" }))], false],
+  ];
+  const key = await ownKey("timeless");
+  for (const [label, before, after, moves] of cases) {
+    const stamp = `timeless-${Date.now()}-${Math.random()}`;
+    const here = { remote: REPO, branch: `home-${stamp}`, headSha: sha("b"), recentShas: [] };
+    await post(payload(stamp, 1, WORKED, { ...recorded(before), git: here }), key);
+    const there = { remote: REPO, branch: `elsewhere-${stamp}`, headSha: sha("c"), recentShas: [] };
+    assert.equal((await post(payload(stamp, 1, RESUMED, { ...recorded(after), git: there }), key)).statusCode, 200);
+    const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+    assert.equal(row.branch, moves ? there.branch : here.branch, label);
+  }
+});
+
+test("a resume's record that does not parse follows the checkout", { skip: !database }, async () => {
+  const stamp = `torn-${Date.now()}`;
+  const before = [call(WORKED, "Edit", EDIT)];
+  const here = { remote: REPO, branch: `home-${stamp}`, headSha: sha("b"), recentShas: [] };
+  const key = await ownKey("torn");
+  await post(payload(stamp, 1, WORKED, { ...recorded(before), git: here }), key);
+  // A record cut off where a live session was still being written.
+  const plain = [...before.map((record) => JSON.stringify(record)), JSON.stringify(call(RESUMED, "Edit", EDIT)).slice(0, -5)].join("\n");
+  const there = { remote: REPO, branch: `elsewhere-${stamp}`, headSha: sha("c"), recentShas: [] };
+  const answer = await post(
+    payload(stamp, 1, RESUMED, {
+      contentHash: `sha256:${createHash("sha256").update(plain).digest("hex")}`,
+      transcript: gzipSync(plain).toString("base64"),
+      git: there,
+    }),
+    key,
+  );
+  assert.equal(answer.statusCode, 200);
+  const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
+  assert.equal(row.branch, there.branch);
+});
+
 test("a resume refused a place in line follows the checkout, and says so", { skip: !database }, async () => {
   const stamp = `refused-${Date.now()}`;
   const key = await ownKey("refused");
@@ -857,16 +904,10 @@ test("a scan that will not finish costs nobody their answer", { skip: !database 
     await post(payload(`${stamp}-${id}`, 1, WORKED, { ...recorded(before), git: home }), key);
   }
 
-  // Each line holds a word worth parsing and then throws, for as long as the line budget allows.
-  const junk = Array.from({ length: 900_000 }, (_, index) => `{"type":"tool_use" junk ${index}`).join("\n");
-  const slow = post(
-    payload(`${stamp}-slow`, 1, RESUMED, {
-      contentHash: `sha256:${createHash("sha256").update(junk).digest("hex")}`,
-      transcript: gzipSync(junk).toString("base64"),
-      git: elsewhere,
-    }),
-    key,
-  );
+  // Each record is as much shell as may be parsed, and far more of them than the time budget covers.
+  const command = `echo ${"sh ".repeat(5_000)}`;
+  const slowly = recorded(Array.from({ length: 150 }, () => call(RESUMED, "Bash", { command })));
+  const slow = post(payload(`${stamp}-slow`, 1, RESUMED, { ...slowly, git: elsewhere }), key);
   await new Promise((resolve) => setTimeout(resolve, 300));
   const started = performance.now();
   const behind = await post(

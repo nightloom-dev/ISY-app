@@ -298,8 +298,11 @@ async function* addedRecords(raw: Buffer, since: Date, signal: AbortSignal): Asy
     const text = line.toString("utf8");
     const record = parsedRecord(text);
     const at = Date.parse(record?.timestamp as string);
-    if (at <= since.getTime()) unread = false;
-    if (!(at > since.getTime())) continue;
+    if (at <= since.getTime()) {
+      unread = false;
+      continue;
+    }
+    // A record with no time has not said it is old: an older Kimi CLI writes none on any.
     if (unread) break;
     bytes += line.length;
     if (bytes > MAX_ADDED_BYTES) throw new Error(`a resume added over ${MAX_ADDED_BYTES} bytes`);
@@ -318,7 +321,8 @@ async function* addedRecords(raw: Buffer, since: Date, signal: AbortSignal): Asy
 async function scanAdded(raw: Buffer, since: Date, signal: AbortSignal, log: FastifyRequest["log"]): Promise<boolean> {
   try {
     const session = await parseLineStream(addedRecords(raw, since, signal));
-    if (session.meta.hasFileEdits) return true;
+    // A bearing record that does not parse, as a live session's last line can be, says nothing.
+    if (session.meta.hasFileEdits || session.skipped.malformedJson > 0) return true;
     for (const use of session.toolUses) {
       signal.throwIfAborted();
       const { command } = use.input;
