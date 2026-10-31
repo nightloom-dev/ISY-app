@@ -556,6 +556,28 @@ test("only a shell call known to look counts as looking", () => {
     "git branch -D feat/y",
     "git tag v1",
     "git worktree add -b feat/y ../x",
+    "git checkout -bnew",
+    "git checkout --orphan=new",
+    "git checkout -t origin/x",
+    "git checkout --track origin/x",
+    "git switch -cnew",
+    "git switch --create=new",
+    "git switch -t origin/x",
+    "git status # see what's changed\ngit add . && git commit -m x",
+    "ls # don't care\ngit commit -m x",
+    "git log -1 # today's\ngit merge feature",
+    "cd app # let's go\nnpm version patch",
+    "cat a.ts # it's fine\n./release.sh",
+    'grep -n "<<EOF" a.sh\ngit commit -m x',
+    'echo "a <<b"\ngit commit -m x',
+    "cat <<< word\ngit commit -m x",
+    "echo it\\'s; git commit -m x",
+    'echo \\"; git commit -m x',
+    "X=`./release.sh`",
+    "X=<(./release.sh)",
+    "ls # <<EOF\ngit commit -m x",
+    "echo \\<<EOF\ngit commit -m x",
+    "echo $((1<<x))\ngit commit -m x",
   ]) {
     assert.equal(onlyLooks(command), false, command);
   }
@@ -596,6 +618,10 @@ test("only a shell call known to look counts as looking", () => {
     'grep -rn "git commit" docs',
     "cat <<EOF\ngit commit -m x\nEOF",
     "# look first\ngit status",
+    "cat -n <<'EOF'\ngit commit -m x\nEOF\ngit status",
+    "git status # what's left",
+    "cd app && cat > /tmp/note <<'EOF'\nhello\nEOF",
+    'grep "a\\"b" a.ts',
   ]) {
     assert.equal(onlyLooks(command), true, command);
   }

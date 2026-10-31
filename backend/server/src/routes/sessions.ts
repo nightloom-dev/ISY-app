@@ -257,15 +257,33 @@ const MAX_SCAN_MS = 5000;
 const LOOKS =
   /^(?:cd|ls|pwd|cat|head|tail|less|more|bat|nl|wc|grep|egrep|fgrep|rg|ag|tree|stat|file|du|df|which|type|echo|printf|date|sort|uniq|cut|tr|sed|awk|jq|yq|xxd|od|diff|cmp|comm|basename|dirname|realpath|readlink|true|false|test|\[|ps|sleep|uname|whoami|hostname)(?=\s|$)|^find(?=\s|$)(?!.*\s-(?:exec|ok|delete))|^gh\s+(?:pr|issue|run|repo|release)\s+(?:view|list|diff|checks|status)(?=\s|$)/;
 const GIT_LOOKS =
-  /^git\s+(?:-[Cc]\s+\S+\s+|-[^Cc\s]\S*\s+){0,8}(?:(?:status|log|diff|show|blame|grep|shortlog|describe|rev-parse|rev-list|ls-files|ls-tree|ls-remote|cat-file|merge-base|name-rev|for-each-ref|show-ref|check-ignore|fetch|remote|config|reflog|count-objects|help)(?=\s|$)|checkout(?=\s|$)(?!.*\s(?:-[a-zA-Z]*[bB]|--orphan)(?:\s|$))|switch(?=\s|$)(?!.*\s(?:-[a-zA-Z]*[cC]|--(?:force-)?create|--orphan)(?:\s|$))|(?:branch|tag)(?:\s+-\S+)*\s*$|(?:stash\s+(?:list|show)|worktree\s+list)(?=\s|$))/;
+  /^git\s+(?:-[Cc]\s+\S+\s+|-[^Cc\s]\S*\s+){0,8}(?:(?:status|log|diff|show|blame|grep|shortlog|describe|rev-parse|rev-list|ls-files|ls-tree|ls-remote|cat-file|merge-base|name-rev|for-each-ref|show-ref|check-ignore|fetch|remote|config|reflog|count-objects|help)(?=\s|$)|checkout(?=\s|$)(?!.*\s(?:-[a-zA-Z]*[bBt]|--orphan|--track))|switch(?=\s|$)(?!.*\s(?:-[a-zA-Z]*[cCt]|--(?:force-)?create|--orphan|--track))|(?:branch|tag)(?:\s+-\S+)*\s*$|(?:stash\s+(?:list|show)|worktree\s+list)(?=\s|$))/;
 const LEADING_ASSIGNMENTS = /^(?:[A-Za-z_]\w*=\S*(?:\s+|$))+/;
 /** A command run inside another, where `commandSegments` lifts out only a plain `$(…)`. */
 const RUNS_INSIDE = /`|[$<>]\(/;
 
 function segmentLooks(segment: string): boolean {
-  const run = segment.trim().replace(LEADING_ASSIGNMENTS, "");
-  if (run === "" || /^#[^\n]*$/.test(run)) return true;
-  return !RUNS_INSIDE.test(run) && (LOOKS.test(run) || GIT_LOOKS.test(run));
+  const line = segment.trim();
+  if (line === "" || /^#[^\n]*$/.test(line)) return true;
+  // Taken for one quoted word, this can be a whole other command behind a comment's
+  // apostrophe or an escaped quote: `ls # don't\ngit commit`, `echo \"; git commit`.
+  if (line.includes("\n") || (/\\['"]/.test(line) && /[;&|]/.test(line)) || RUNS_INSIDE.test(line)) return false;
+  const run = line.replace(LEADING_ASSIGNMENTS, "");
+  return run === "" || LOOKS.test(run) || GIT_LOOKS.test(run);
+}
+
+/** Before these on its line a `<<` is quoted, commented out, escaped or a shift, and opens nothing. */
+const NO_HEREDOC_AFTER = /['"`\\#$(]/;
+
+/**
+ * Whether every `<<` opens a real heredoc. `withoutHeredocs` cuts what follows any of
+ * them as its body, and in `grep "<<EOF" a\ngit commit` that body is the commit.
+ */
+function heredocsAreReal(command: string): boolean {
+  return command.split("\n").every((line) => {
+    const at = line.indexOf("<<");
+    return at === -1 || (line[at + 2] !== "<" && !NO_HEREDOC_AFTER.test(line.slice(0, at)));
+  });
 }
 
 /**
@@ -279,7 +297,7 @@ function segmentLooks(segment: string): boolean {
  * ponytail: `awk` and the like could run anything. Name them when a real session shows one.
  */
 export function onlyLooks(command: string): boolean {
-  return commandSegments(withoutHeredocs(command)).every(segmentLooks);
+  return heredocsAreReal(command) && commandSegments(withoutHeredocs(command)).every(segmentLooks);
 }
 
 /**
