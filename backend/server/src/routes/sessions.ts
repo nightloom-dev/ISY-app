@@ -232,15 +232,34 @@ const MAX_WAITING_SCANS = 8;
  */
 const MAX_SCAN_MS = 5000;
 
-const COMMITS_OR_BRANCHES =
-  /^\s*(?:sudo\s+)?git\s+(?:-[Cc]\s+\S+\s+|-[^Cc\s]\S*\s+){0,8}(?:commit(?=\s|$)|checkout\s(?:.*\s)?-[bB](?=\s|$)|switch\s(?:.*\s)?(?:-[cC]|--(?:force-)?create)(?=\s|$))/;
+/** Commands that make no commit and no branch, whatever they are given. */
+const LOOKS =
+  /^(?:cd|ls|pwd|cat|head|tail|less|more|bat|nl|wc|grep|egrep|fgrep|rg|ag|tree|stat|file|du|df|which|type|echo|printf|date|sort|uniq|cut|tr|sed|awk|jq|yq|xxd|od|diff|cmp|comm|basename|dirname|realpath|readlink|true|false|test|\[|ps|sleep|uname|whoami|hostname)(?=\s|$)|^find(?=\s|$)(?!.*\s-(?:exec|ok|delete))|^gh\s+(?:pr|issue|run|repo|release)\s+(?:view|list|diff|checks|status)(?=\s|$)/;
+const GIT_LOOKS =
+  /^git\s+(?:-[Cc]\s+\S+\s+|-[^Cc\s]\S*\s+){0,8}(?:(?:status|log|diff|show|blame|grep|shortlog|describe|rev-parse|rev-list|ls-files|ls-tree|ls-remote|cat-file|merge-base|name-rev|for-each-ref|show-ref|check-ignore|fetch|remote|config|reflog|count-objects|help)(?=\s|$)|checkout(?=\s|$)(?!.*\s(?:-[a-zA-Z]*[bB]|--orphan)(?:\s|$))|switch(?=\s|$)(?!.*\s(?:-[a-zA-Z]*[cC]|--(?:force-)?create|--orphan)(?:\s|$))|(?:branch|tag)(?:\s+-\S+)*\s*$|(?:stash\s+(?:list|show)|worktree\s+list)(?=\s|$))/;
+const LEADING_ASSIGNMENTS = /^(?:[A-Za-z_]\w*=\S*(?:\s+|$))+/;
+/** A command run inside another, where `commandSegments` lifts out only a plain `$(…)`. */
+const RUNS_INSIDE = /`|[$<>]\(/;
+
+function segmentLooks(segment: string): boolean {
+  const run = segment.trim().replace(LEADING_ASSIGNMENTS, "");
+  if (run === "" || /^#[^\n]*$/.test(run)) return true;
+  return !RUNS_INSIDE.test(run) && (LOOKS.test(run) || GIT_LOOKS.test(run));
+}
 
 /**
- * Whether a shell call makes a commit or starts a branch. Neither writes a file
- * by the parser's rule, and where no hook runs no mark will ever say so.
+ * Whether a shell call can only have looked. A commit or a new branch writes no
+ * file by the parser's rule, and where no hook runs no mark will ever say so. There
+ * are more ways to make one than a list could name (`HUSKY=0 git commit`, `git
+ * merge`, `npm version`, `make commit`, any script), and each one missed takes a
+ * session off its pull request. So this names what only looks, and what it does not
+ * know follows the checkout, which is what every resume did before it existed.
+ *
+ * ponytail: `awk` and the like could run anything, and an MCP tool that commits is
+ * not read here. Name them when a real session shows one.
  */
-export function commitsOrBranches(command: string): boolean {
-  return commandSegments(withoutHeredocs(command)).some((segment) => COMMITS_OR_BRANCHES.test(segment));
+export function onlyLooks(command: string): boolean {
+  return commandSegments(withoutHeredocs(command)).every(segmentLooks);
 }
 
 /**
@@ -263,9 +282,9 @@ async function* addedRecords(raw: Buffer, since: Date, signal: AbortSignal): Asy
 
 /**
  * Whether what an upload adds could have written a file, by the rule that decides
- * whether a session edited at all (`SessionMeta.hasFileEdits`), or made a commit
- * or a branch. What could not be read has not said it only looked: it follows the
- * checkout, as every resume did before this scan existed.
+ * whether a session edited at all (`SessionMeta.hasFileEdits`), or could have made a
+ * commit or a branch. What could not be read has not said it only looked: it follows
+ * the checkout, as every resume did before this scan existed.
  */
 async function scanAdded(raw: Buffer, since: Date, signal: AbortSignal, log: FastifyRequest["log"]): Promise<boolean> {
   try {
@@ -274,7 +293,7 @@ async function scanAdded(raw: Buffer, since: Date, signal: AbortSignal, log: Fas
     for (const use of session.toolUses) {
       signal.throwIfAborted();
       const { command } = use.input;
-      if (use.name === "Bash" && typeof command === "string" && commitsOrBranches(command)) return true;
+      if (use.name === "Bash" && typeof command === "string" && !onlyLooks(command)) return true;
       await nextTurn();
     }
     return false;

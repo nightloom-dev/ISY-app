@@ -11,7 +11,7 @@ import { candidateDigest, prCandidateDigest } from "../cascade.js";
 import { prisma } from "../db.js";
 import { matchSessions } from "../matching.js";
 import { backfillDigests, reusableAnalysis } from "../queue.js";
-import { commitsOrBranches, gitMoved, registerSessionRoutes, supersedes } from "../routes/sessions.js";
+import { gitMoved, onlyLooks, registerSessionRoutes, supersedes } from "../routes/sessions.js";
 import { hashToken } from "../tokens.js";
 import type { Candidate } from "isy/types";
 
@@ -420,12 +420,13 @@ async function resumeAdding(
   const prNumber = 930_000 + Math.floor(Math.random() * 60_000);
   const before = [call(WORKED, "Edit", EDIT)];
   const here = { remote: REPO, branch: home, headSha: sha("b"), recentShas: [sha("b")] };
-  await post(payload(stamp, 1, WORKED, { ...recorded(before), git: here, commits: commits.before }));
+  const key = await ownKey("resume");
+  await post(payload(stamp, 1, WORKED, { ...recorded(before), git: here, commits: commits.before }), key);
   await openPr(prNumber, elsewhere);
 
   const after = recorded([...before, ...added]);
   const there = { remote: REPO, branch: elsewhere, headSha: sha("c"), recentShas: [sha("c")] };
-  const answer = await post(payload(stamp, 1, RESUMED, { ...after, git: there, commits: commits.after }));
+  const answer = await post(payload(stamp, 1, RESUMED, { ...after, git: there, commits: commits.after }), key);
   assert.equal(answer.statusCode, 200);
 
   const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
@@ -447,6 +448,8 @@ test("a resume that only reads, from another branch, moves nothing", { skip: !da
     assert.equal(row.contentHash, contentHash);
     assert.equal(row.endedAt.toISOString(), RESUMED);
   }
+  const { row, home } = await resume("look", "Bash", { command: "git log --oneline -5 | head -3" });
+  assert.equal(row.branch, home);
 });
 
 test("a resume that writes goes where the work is", { skip: !database }, async () => {
@@ -468,6 +471,9 @@ test("a resume that commits or branches goes there, where no hook left a mark", 
     "git add -A && git commit -m 'add retry'",
     "git checkout -b feat/y",
     "git switch -c feat/y",
+    "HUSKY=0 git commit -m x",
+    "git push -u origin feat/y",
+    "npm version patch",
   ]) {
     const { row, elsewhere, prNumber } = await resume("commit", "Bash", { command });
     assert.equal(row.branch, elsewhere, command);
@@ -484,57 +490,122 @@ test("a resume that commits or branches goes there, where no hook left a mark", 
   }
 });
 
-test("a shell call that commits or branches is told from one that only names them", () => {
+test("only a shell call known to look counts as looking", () => {
   for (const command of [
     "git commit -m x",
     "git commit",
     "  git commit --amend --no-edit",
     "sudo git commit -m x",
     "git -C app commit -m x",
+    'git -C "my repo" commit -m x',
     "git -c user.name=x -c user.email=y commit -m x",
     "git --no-pager commit -m x",
+    "git --git-dir .git commit -m x",
+    "git --work-tree . commit -m x",
     "cd app && git add . && git commit -m x",
     "npm test; git commit -m x",
     "git status\ngit commit -m x",
+    "HUSKY=0 git commit -m x",
+    "GIT_AUTHOR_DATE=now git commit -m x",
+    "env FOO=1 git commit -m x",
+    "command git commit -m x",
+    "time git commit -m x",
+    "nice git commit -m x",
+    "(git commit -m x)",
+    "{ git commit -m x; }",
+    "if git commit -m x; then echo ok; fi",
+    "bash -c 'git add . && git commit -m x'",
+    'sh -c "git commit -m x"',
+    "git log | xargs git commit -m x",
+    "cat a.sh | sh",
+    "find . -name x -exec git commit -m y {} +",
+    "echo $(git commit -m x)",
+    "echo `git commit -m x`",
+    "echo $(ls $(git commit -m x))",
+    "# don't\ngit commit -m x",
+    "git ci -m x",
+    "git commit-tree HEAD^{tree}",
+    "mygit commit",
+    "git am x.patch",
+    "git cherry-pick abc1234",
+    "git merge feature",
+    "git rebase main",
+    "git revert HEAD",
+    "git pull origin main",
+    "git push -u origin feat/y",
+    "gh pr create --fill",
+    "gh pr merge 3",
+    "npm version patch",
+    "make commit",
+    "./scripts/commit.sh",
+    "npm run release",
     "git checkout -b feat/y",
     "git checkout -B feat/y origin/main",
     "git checkout --quiet -b feat/y",
+    "git checkout -qb feat/y",
     "git switch -c feat/y",
     "git switch -C feat/y",
     "git switch --create feat/y",
     "git switch --force-create feat/y",
+    "git branch feat/y && git switch feat/y",
+    "git branch -D feat/y",
+    "git tag v1",
+    "git worktree add -b feat/y ../x",
   ]) {
-    assert.equal(commitsOrBranches(command), true, command);
+    assert.equal(onlyLooks(command), false, command);
   }
 
   for (const command of [
+    "",
     "git status",
+    "git log --oneline -5",
     "git log --grep='git commit'",
+    "git log -b",
     "git show HEAD",
-    "git commit-tree HEAD^{tree}",
-    "git commit-graph verify",
+    "git diff HEAD~1",
+    "git blame src/commit.ts",
+    "git fetch origin",
+    "git stash list",
+    "git --no-pager log",
+    "git -C app status",
+    "git -c a=b show",
+    "PAGER=cat git log",
     "git checkout main",
     "git checkout feat/-b",
     "git checkout -- a.ts",
     "git switch main",
     "git switch feat/-c",
+    "git branch",
     "git branch -a",
-    "git log -b",
+    "git branch --show-current",
+    "git tag -l",
+    "ls",
+    "ls -la src | head -5",
+    "cd app && ls",
+    "wc -l a.ts || true",
+    "X=1; echo $X",
+    "find . -name '*.ts'",
+    "gh pr view 12",
+    'echo "$(git rev-parse HEAD)"',
     "echo 'git commit -m x'",
     'grep -rn "git commit" docs',
     "cat <<EOF\ngit commit -m x\nEOF",
-    "mygit commit",
+    "# look first\ngit status",
   ]) {
-    assert.equal(commitsOrBranches(command), false, command);
+    assert.equal(onlyLooks(command), true, command);
   }
 });
 
-test("telling a commit from a shell call gets through 200 KB of text built to stall it", () => {
+test("telling a look from a shell call gets through 200 KB of text built to stall it", () => {
   const size = 200_000;
   const fill = (unit: string): string => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
   for (const command of [
     `git ${fill("-x ")}`,
     `git ${fill("-c a ")}`,
+    `${fill("a=b ")}git commit`,
+    `${fill("a=")} git commit`,
+    `find ${fill("a ")}`,
+    `git branch ${fill("-a ")}x`,
     `git -c ${fill("a")}`,
     `git checkout ${fill("a ")}`,
     `git checkout ${fill("- ")}`,
@@ -552,7 +623,7 @@ test("telling a commit from a shell call gets through 200 KB of text built to st
     fill("<<EOF\n"),
   ]) {
     const started = performance.now();
-    commitsOrBranches(command);
+    onlyLooks(command);
     const took = performance.now() - started;
     assert.ok(took < 1000, `took ${Math.round(took)}ms on ${JSON.stringify(command.slice(0, 24))}…`);
   }
