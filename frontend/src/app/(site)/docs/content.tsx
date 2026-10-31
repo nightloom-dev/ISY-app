@@ -261,15 +261,18 @@ const HOOK_ROWS = [
   },
 ] as const
 
-/** What the client replaces before the transcript leaves the machine (`redact.ts`). */
+/**
+ * What the client replaces before the transcript leaves the machine (`redact.ts`). A
+ * client updates when its owner chooses, so what only a newer one cuts says so.
+ */
 const REDACTIONS = [
   {
     term: "Secrets",
-    what: "Private key blocks, JWTs, sk-ant- and sk- keys, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA ids, AIza keys, what an Authorization or Cookie header carries, passwords inside connection strings or passed on a command line, and any password, secret, token, api_key or private_key assignment of eight characters or more.",
+    what: "Private key blocks, JWTs, sk-ant- and sk- keys, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA ids, AIza keys, passwords inside connection strings, and any password, secret, token, api_key or private_key assignment of eight characters or more. From CLI 1.0.6, also what an Authorization or Cookie header carries and passwords passed on a command line.",
   },
   {
     term: "Dotenv files",
-    what: "A tool call touching a dotenv file (.env, .env.local, prod.env) loses its content, old_string, new_string and new_source — and so does the result that call returned. A shell command naming one keeps the command and loses its output and what it writes. A value such a call showed goes from the rest of the session.",
+    what: "A tool call touching a file whose name starts with .env loses its content, old_string, new_string and new_source — and so does the result that call returned. From CLI 1.0.6, so does one touching any dotenv file (.env.local, prod.env), a shell command naming one keeps the command and loses its output and what it writes, and a value such a call showed goes from the rest of the session.",
   },
   {
     term: "Email addresses",
@@ -1029,8 +1032,9 @@ npx @nightloom/isy settings unset categories                       # back to def
           <P>
             What is left is uploaded gzipped over your key and stored as it arrived. The stored
             file is never rewritten: it is the evidence behind every note, and its content hash
-            has to stay true. Masking runs again every time it is read instead, so the report,
-            the trail in the comment and the analysis itself all see the clean copy.
+            has to stay true. Masking runs again every time it is read instead, with the rules
+            of the CLI version the server runs, so the report, the trail in the comment and the
+            analysis itself all see a copy cleaned by those rules.
           </P>
         ),
       },

@@ -28,15 +28,18 @@ const UPDATED = "31 October 2026"
  * This is the technical half of the document. It has not been through a lawyer.
  */
 
-/** `redact.ts:BUILTIN_RULES` and `mask-paths.ts`, in the words a reader needs. */
+/**
+ * `redact.ts:BUILTIN_RULES` and `mask-paths.ts`, in the words a reader needs. A
+ * client updates when its owner chooses, so what only a newer one cuts says so.
+ */
 const REDACTION = [
   {
     term: "Secrets",
-    what: "Private key blocks, PGP ones included, JWTs, sk-ant- and sk- keys, Stripe secret and restricted keys, Slack xox tokens, npm_ tokens, bearer tokens and whatever else an Authorization or Cookie header carries, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA identifiers, AIza keys, the password in a URL of any scheme, one passed on a command line (--password, curl -u, sshpass -p, redis-cli -a, docker login -p, mysql -p), and eight characters or more assigned to any name that holds password, secret, token, api_key, private_key, access_key, pass, pwd, auth, credentials, passphrase or cookie — STRIPE_SECRET_KEY, PGPASSWORD, SMTP_PASS and \"accessToken\" as much as the bare word, though pass, auth, credentials or cookie alone before a plain word is taken for prose or test output and stays. Each is replaced by a placeholder that says what kind of thing was there.",
+    what: "Private key blocks, PGP ones included, JWTs, sk-ant- and sk- keys, Stripe secret and restricted keys, Slack xox tokens, npm_ tokens, bearer tokens, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA identifiers, AIza keys, the password in a URL of any scheme, and eight characters or more assigned to any name that holds password, secret, token, api_key, private_key or access_key — STRIPE_SECRET_KEY, PGPASSWORD and \"accessToken\" as much as the bare word. From CLI 1.0.6, also whatever else an Authorization or Cookie header carries, a password passed on a command line (--password, curl -u, sshpass -p, redis-cli -a, docker login -p, mysql -p), and the same eight characters assigned to any name that holds pass, pwd, auth, credentials, passphrase or cookie — SMTP_PASS as much as the bare word, though pass, auth, credentials or cookie alone before a plain word is taken for prose or test output and stays. Each is replaced by a placeholder that says what kind of thing was there.",
   },
   {
     term: "Dotenv files",
-    what: "A tool call touching a dotenv file — .env, .env.local, prod.env — loses its content, its old and new strings and its result — and so does the result that call returned. A shell command that names one — cat .env, grep KEY .env.local, source .env, node --env-file=.env — keeps the command and loses its output, unless it is one that prints none of the file, such as ls, stat or git add; one that writes one — cat > .env << EOF, echo KEY=… >> .env, sed -i — loses what it writes too. A value such a call showed or wrote then goes from the whole session, before the call and after it, if it is long and unusual enough to read as a value. A value no such call showed stays where it is quoted, and so does what a program prints after opening the file without its name on the command line.",
+    what: "A tool call touching a file whose name starts with .env loses its content, its old and new strings and its result — and so does the result that call returned. A shell command that reads one — cat .env, grep KEY .env.local, source .env — keeps the command and loses its output; one that writes one — cat > .env << EOF, echo KEY=… >> .env — loses what it writes too. From CLI 1.0.6, the same goes for any dotenv file, prod.env as much as .env.local, and for any command that names one — node --env-file=.env, sed -i — unless it prints none of the file, such as ls, stat or git add, and a value such a call showed or wrote goes from the whole session, before the call and after it, if it is long and unusual enough to read as a value. A value no such call showed stays where it is quoted, and so does what a program prints after opening the file without its name on the command line.",
   },
   {
     term: "Email addresses",
@@ -276,10 +279,14 @@ const SECTIONS: readonly LegalSection[] = [
         </P>
         <P>
           The stored file is never rewritten afterwards: it is the evidence behind
-          every note, and its content hash has to keep being true. Redaction runs
-          again, with the current rules, every time it is read instead, so the
-          report, the trail in the comment and the analysis itself all see the
-          clean copy — a transcript an older CLI uploaded included.
+          every note, and its content hash has to keep being true, so what the CLI
+          that uploaded it let through stays in that file. Redaction runs again
+          every time it is read instead, with the rules of the CLI version the
+          server runs, so the report, the trail in the comment and the analysis
+          itself all see a copy cleaned by those rules — a transcript an older CLI
+          uploaded included. The exception is a value an older CLI cut from a
+          dotenv read but left quoted elsewhere in the session: it stays, because
+          the output that showed it was a value is gone.
         </P>
         <P>
           One honest limit. Redaction matches shapes we know — the list above is

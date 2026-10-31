@@ -4,6 +4,7 @@ import test from "node:test"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { DOCS } from "../app/(site)/docs/content"
+import PrivacyPage from "../app/(site)/privacy/page"
 import { GITHUB_APP_URL } from "./routes"
 
 /** The text between each `open` and the first `close` after it. */
@@ -83,4 +84,28 @@ test("the README does not read silence as a clean pull request", async () => {
 
   // Silence is also what a repository without the App looks like.
   assert.ok(intro.includes("short summary"), intro)
+})
+
+test("what only the next CLI cuts is promised from that version, on both pages", () => {
+  const docs = DOCS.flatMap((doc) =>
+    doc.sections.map((section) => renderToStaticMarkup(section.body))
+  ).join("")
+  const privacy = renderToStaticMarkup(PrivacyPage())
+
+  // The published 1.0.5 keeps each of these in the upload, so a row saying it in the
+  // present tense would be false for everyone who has not updated.
+  for (const [page, html, terms] of [
+    ["/privacy", privacy, ["Cookie header", "sshpass", "SMTP_PASS", "prod.env", "--env-file", "sed -i", "goes from the whole session"]],
+    ["/docs", docs, ["Cookie header", "passed on a command line", "prod.env", "goes from the rest of the session"]],
+  ] as const) {
+    for (const term of terms) {
+      const at = html.indexOf(term)
+      assert.ok(at >= 0, `${page} no longer says ${term}`)
+      const from = html.lastIndexOf("From CLI 1.0.6", at)
+      assert.ok(from >= 0 && !html.slice(from, at).includes("</"), `${page} promises ${term} of every CLI`)
+    }
+  }
+
+  // Cut from the output on the way up, it can no longer be learned on the way back.
+  assert.match(privacy, /a value an older CLI cut from a dotenv read but left quoted elsewhere[^<]*stays/)
 })
