@@ -420,7 +420,7 @@ async function resumeAdding(
   const prNumber = 930_000 + Math.floor(Math.random() * 60_000);
   const before = [call(WORKED, "Edit", EDIT)];
   const here = { remote: REPO, branch: home, headSha: sha("b"), recentShas: [sha("b")] };
-  const key = await ownKey("resume");
+  const key = await ownKey(`resume-${label}`);
   await post(payload(stamp, 1, WORKED, { ...recorded(before), git: here, commits: commits.before }), key);
   await openPr(prNumber, elsewhere);
 
