@@ -316,7 +316,7 @@ export const VERDICT_HINT: Record<Verdict, string> = {
   reused: "Nothing changed since the last run, so no model was called.",
   error: "The run failed before it reached a verdict.",
   over_limit: "The plan's analyses, or its runs on this pull request, ran out before a model was called.",
-  no_sessions: "No uploaded session matched this pull request.",
+  no_sessions: "No session that edited files could be matched or read for this revision.",
   no_candidates: "The detectors found nothing worth paying a model for.",
   triage_declined: "Triage read the session and judged it not worth a deep analysis.",
   below_threshold: "The deep analysis found signals; the gate held them back.",

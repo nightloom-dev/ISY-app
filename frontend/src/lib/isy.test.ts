@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { parseConnectCode } from "./isy"
+import { VERDICT_HINT, parseConnectCode } from "./isy"
 
 test("parseConnectCode forgives the typing and refuses everything else", () => {
   // What `isy init` prints, and what a reader might retype in its place.
@@ -18,4 +18,11 @@ test("parseConnectCode forgives the typing and refuses everything else", () => {
   assert.equal(parseConnectCode(undefined), null)
   // `?connect=a&connect=b` arrives as an array.
   assert.equal(parseConnectCode(["ABCDEFGH", "ZZZZZZZZ"]), null)
+})
+
+test("the no-session hint holds for every way a run ends up with none", () => {
+  // None uploaded, one that only read, and an older run's file lost after it matched:
+  // that last row's comment still counts the session, so "none matched" would call it wrong.
+  assert.match(VERDICT_HINT.no_sessions, /matched or read/)
+  assert.match(VERDICT_HINT.no_sessions, /edited files/)
 })
