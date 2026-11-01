@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import type { Candidate } from "isy/types";
 import { truncateDiff } from "../github.js";
 import { maskTranscript } from "../mask.js";
@@ -272,6 +274,32 @@ test("harness turns and the 2.1.30x envelope stay out of the prompt", () => {
 test("a transcript the filter does not understand is passed through whole", () => {
   // Better an unfiltered prompt than an empty one: nothing reads as a clean session.
   assert.equal(trimForModel("not jsonl at all").transcript, "not jsonl at all");
+});
+
+test("a session reaches the model a record at a time, never all of it in the heap", () => {
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  // Four bytes each on the line and 24 each in the heap: past the string, an array holds them boxed.
+  const raw = Array.from(
+    { length: 8 },
+    (_, n) => `{"type":"user","uuid":"n${n}","x":["",${"0.5,".repeat(1_000_000)}0]}`,
+  ).join("\n");
+
+  const parse = JSON.parse;
+  collect();
+  const baseline = process.memoryUsage().heapUsed;
+  let peak = 0;
+  JSON.parse = (text: string) => {
+    collect();
+    peak = Math.max(peak, process.memoryUsage().heapUsed - baseline);
+    return parse(text);
+  };
+  try {
+    assert.equal(trimForModel(raw).records.length, 8);
+  } finally {
+    JSON.parse = parse;
+  }
+  assert.ok(peak < 100 * 1024 * 1024, `the heap grew by ${Math.round(peak / 1024 / 1024)} MB`);
 });
 
 /** One call and its result, in the shape a real transcript stores them. */

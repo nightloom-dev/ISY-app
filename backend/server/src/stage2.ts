@@ -737,7 +737,17 @@ export interface TrimmedTranscript {
  * prompt and nowhere else.
  */
 export function trimForModel(raw: string): TrimmedTranscript {
-  const records: Record<string, unknown>[] = [];
+  // Each line is parsed twice rather than every record held between the two passes.
+  // The cascade holds this session parsed already, and a small upload's lines can
+  // parse to more than the heap has left for a second copy of all of them.
+  const lines: string[] = [];
+  // The clock every record is read against: one date on the session instead of
+  // a date repeated on each of a few thousand lines.
+  let base: string | undefined;
+  // A result names its call but not the tool behind it, and an edit's call comes
+  // before the patch that makes it redundant — so both directions are read first.
+  const tools = new Map<string, string>();
+  const patched = new Set<string>();
 
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
@@ -755,24 +765,9 @@ export function trimForModel(raw: string): TrimmedTranscript {
     // summary a compaction leaves of turns still above it. Read as the
     // developer's words, it would be quoted back as what they asked for.
     if (record.isMeta === true || record.isCompactSummary === true) continue;
-    records.push(record);
-  }
+    lines.push(trimmed);
 
-  // A transcript this filter empties is one it does not understand. Sending the
-  // model nothing at all reads as a clean session, so hand over the original.
-  if (records.length === 0)
-    return { transcript: raw, records: raw.split("\n"), uuids: [], byUuid: new Map() };
-
-  // The clock every record is read against: one date on the session instead of
-  // a date repeated on each of a few thousand lines.
-  const base = records.find((record) => typeof record.timestamp === "string")
-    ?.timestamp as string | undefined;
-
-  // A result names its call but not the tool behind it, and an edit's call comes
-  // before the patch that makes it redundant — so both directions are read first.
-  const tools = new Map<string, string>();
-  const patched = new Set<string>();
-  for (const record of records) {
+    if (base === undefined && typeof record.timestamp === "string") base = record.timestamp;
     for (const block of blocksOf(record)) {
       if (
         block.type === "tool_use" &&
@@ -795,11 +790,17 @@ export function trimForModel(raw: string): TrimmedTranscript {
     }
   }
 
+  // A transcript this filter empties is one it does not understand. Sending the
+  // model nothing at all reads as a clean session, so hand over the original.
+  if (lines.length === 0)
+    return { transcript: raw, records: raw.split("\n"), uuids: [], byUuid: new Map() };
+
   const kept: string[] = [];
   const uuids: (string | undefined)[] = [];
   const byUuid = new Map<string, number>();
 
-  for (const record of records) {
+  for (const line of lines) {
+    const record = JSON.parse(line) as Record<string, unknown>;
     const uuid = typeof record.uuid === "string" ? record.uuid : undefined;
     const i = kept.length;
     if (uuid && !byUuid.has(uuid)) byUuid.set(uuid, i);
