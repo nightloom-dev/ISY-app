@@ -1,7 +1,7 @@
-import { gunzipSync } from "node:zlib";
 import "dotenv/config";
 import Fastify from "fastify";
 import type { FastifyError } from "fastify";
+import { parseJsonBody } from "./body.js";
 import { startWorker } from "./queue.js";
 import { registerAccountRoutes } from "./routes/account.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -11,51 +11,12 @@ import { registerDashboardRoutes } from "./routes/dashboard.js";
 import { registerKeyRoutes } from "./routes/keys.js";
 import { registerPairingRoutes } from "./routes/pairing.js";
 import { registerReportRoutes } from "./routes/reports.js";
-import { MAX_BODY_BYTES, registerSessionRoutes } from "./routes/sessions.js";
+import { registerSessionRoutes } from "./routes/sessions.js";
 import { registerWebhookRoutes } from "./routes/webhooks.js";
 
 const app = Fastify({ logger: true });
 
-function httpError(statusCode: number, message: string): Error {
-  return Object.assign(new Error(message), { statusCode });
-}
-
-// Fastify does not decompress request bodies. The hook sends gzip.
-app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {
-  let raw = body as Buffer;
-  // Kept before decompression: the webhook signature covers the bytes as sent.
-  request.rawBody = raw;
-
-  if (/\bgzip\b/i.test(request.headers["content-encoding"] ?? "")) {
-    try {
-      // Each route's own limit, not the upload's: this runs before any handler,
-      // so a webhook would otherwise inflate 100 MB for a sender whose signature
-      // nobody has checked yet.
-      const limit = request.routeOptions.bodyLimit ?? MAX_BODY_BYTES;
-      raw = gunzipSync(raw, { maxOutputLength: limit * 2 });
-    } catch (cause) {
-      const tooLarge = (cause as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE";
-      done(
-        tooLarge
-          ? httpError(413, "decompressed body exceeds the size limit")
-          : httpError(400, "body is not valid gzip"),
-        undefined,
-      );
-      return;
-    }
-  }
-
-  if (raw.length === 0) {
-    done(null, undefined);
-    return;
-  }
-
-  try {
-    done(null, JSON.parse(raw.toString("utf8")));
-  } catch {
-    done(httpError(400, "body is not valid JSON"), undefined);
-  }
-});
+app.addContentTypeParser("application/json", { parseAs: "buffer" }, parseJsonBody);
 
 // Fastify's default handler puts a thrown error's message in the response, and
 // for a 500 that is a database or library message about our internals. The
