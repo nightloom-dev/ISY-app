@@ -278,6 +278,13 @@ const MAX_DIFF_LINES = 80;
  */
 const MAX_CODE_LINES = 200;
 
+/** The lines a split would make, without making them: a result can hold more than the heap does. */
+function lineCount(text: string): number {
+  let count = 1;
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) count++;
+  return count;
+}
+
 function shorten(text: string, limit: number): string {
   const flat = text.trim();
   return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
@@ -788,25 +795,34 @@ export function diffOfEdit(use: ToolUse): UnifiedDiffData | undefined {
  */
 const NUMBERED = /^\s*(\d+)[\t→]/;
 
-function codeLines(text: string): CodeLine[] {
-  const raw = text.split("\n");
-  // A file read to its end leaves a trailing empty line that is an artefact of
-  // the split, not a line of the file.
-  if (raw.length > 1 && raw[raw.length - 1] === "") raw.pop();
-
-  const hits = raw.map((line) => NUMBERED.exec(line));
-  if (hits.filter(Boolean).length <= raw.length / 2) {
-    return raw.map((text, i) => ({ num: i + 1, text }));
+function codeLines(text: string): { lines: CodeLine[]; total: number } {
+  // Walked, not split: a read can hold millions of short lines, which outgrow
+  // the heap one object each, and all but the head of them are only counted. A
+  // file read to its end has no line after its last newline.
+  const head: string[] = [];
+  let total = 0;
+  let numbered = 0;
+  for (let from = 0, end = 0; from < text.length; from = end + 1) {
+    end = text.indexOf("\n", from);
+    if (end === -1) end = text.length;
+    const line = text.slice(from, end);
+    total += 1;
+    if (NUMBERED.test(line)) numbered += 1;
+    if (head.length < MAX_CODE_LINES) head.push(line);
+  }
+  if (numbered <= total / 2) {
+    return { lines: head.map((text, i) => ({ num: i + 1, text })), total };
   }
 
   let last = 0;
-  return raw.map((line) => {
+  const lines = head.map((line) => {
     const hit = NUMBERED.exec(line);
     // A line without the gutter — a wrapped one, or a notice the tool appended
     // — follows the one above it rather than restarting the count.
     last = hit ? Number(hit[1]) : last + 1;
     return { num: last, text: hit ? line.slice(hit[0].length) : line };
   });
+  return { lines, total };
 }
 
 /**
@@ -822,11 +838,9 @@ export function codeOfRead(use: ToolUse): CodeBlockData | undefined {
   const text = use.result?.fileContent ?? use.result?.text ?? "";
   if (text.trim().length === 0) return undefined;
 
-  const lines = codeLines(text);
-  const dropped = lines.length - MAX_CODE_LINES;
-  return dropped > 0
-    ? { file, lines: lines.slice(0, MAX_CODE_LINES), truncated: dropped }
-    : { file, lines };
+  const { lines, total } = codeLines(text);
+  const dropped = total - MAX_CODE_LINES;
+  return dropped > 0 ? { file, lines, truncated: dropped } : { file, lines };
 }
 
 /**
@@ -891,7 +905,7 @@ export function transcriptMessages(session: ParsedSession): TranscriptMessageDat
       // fallback is left only to the tools that have neither and printed
       // nothing — otherwise a silent `Bash` would show its command twice.
       content: code ? "" : shorten(output || (command ? "" : detailOf(use)), MAX_CONTENT),
-      lines: output ? output.split("\n").length : undefined,
+      lines: output ? lineCount(output) : undefined,
       ...(EDIT_TOOLS.has(use.name) ? { diff: diffOfEdit(use) } : {}),
       ...(command ? { command: shorten(command, MAX_CONTENT) } : {}),
       ...(code ? { code } : {}),
