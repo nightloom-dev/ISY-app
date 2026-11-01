@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createGunzip, gunzip } from "node:zlib";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { promisify } from "node:util";
 import { maskTranscript } from "./mask.js";
 
@@ -61,14 +62,22 @@ export async function storeTranscript(
  * rewriting it would make the content hash a lie — so this is the boundary
  * where the developer's machine stops being visible.
  */
-export async function readTranscript(rawPath: string): Promise<string> {
+async function inflated(rawPath: string): Promise<string> {
   const plain = await gunzipAsync(await readFile(rawPath), { maxOutputLength: MAX_TRANSCRIPT_BYTES });
   let lines = 0;
   for (let at = plain.indexOf(0x0a); at !== -1; at = plain.indexOf(0x0a, at + 1)) {
     lines += 1;
     if (lines > MAX_TRANSCRIPT_LINES) throw new Error(`transcript has over ${MAX_TRANSCRIPT_LINES} lines`);
   }
-  return maskTranscript(plain.toString("utf8"));
+  return plain.toString("utf8");
+}
+
+export async function readTranscript(rawPath: string): Promise<string> {
+  const text = await inflated(rawPath);
+  // Inflating holds the transcript twice off the heap until the event loop has turned.
+  // Masking and the parse behind it run in one go, beside those copies otherwise.
+  await nextTurn();
+  return maskTranscript(text);
 }
 
 /**

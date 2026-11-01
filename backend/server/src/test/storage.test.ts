@@ -3,6 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { MAX_TRANSCRIPT_LINES, readTranscript, transcriptLines } from "../storage.js";
 
@@ -38,6 +40,31 @@ test("reading a transcript line by line stops where reading it whole would refus
   await assert.rejects(async () => {
     for await (const _ of transcriptLines(gzipSync("one\ntwo\n").subarray(0, 12)));
   });
+});
+
+test("a transcript is masked without both copies inflating it leaves off the heap", async () => {
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  const size = 32 * 1024 * 1024;
+  const dir = await mkdtemp(join(tmpdir(), "isy-storage-"));
+  const parse = JSON.parse;
+  try {
+    const path = join(dir, "t.jsonl.gz");
+    await writeFile(path, gzipSync(`{"type":"user","x":"${"x".repeat(size)}"}`));
+    collect();
+    const baseline = process.memoryUsage().arrayBuffers;
+    let peak = 0;
+    JSON.parse = (text: string) => {
+      collect();
+      peak = Math.max(peak, process.memoryUsage().arrayBuffers - baseline);
+      return parse(text);
+    };
+    await readTranscript(path);
+    assert.ok(peak < size * 1.5, `${Math.round(peak / 1024 / 1024)} MB of buffers were still held`);
+  } finally {
+    JSON.parse = parse;
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("a stored transcript of nothing but newlines is refused rather than split", async () => {
