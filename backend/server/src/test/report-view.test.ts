@@ -101,6 +101,56 @@ test("a question to the user is named for what it is, and its text stays out", (
   );
 });
 
+test("a path of tens of thousands of slashes costs the page next to nothing", () => {
+  const slashes = "/".repeat(60_000);
+  const session = parseLines([
+    assistant("s1", 1, [use("t1", "Read", { file_path: `${slashes}a` })]),
+    assistant("s2", 2, [use("t2", "Read", { file_path: `b${slashes}` })]),
+    assistant("s3", 3, [use("t3", "Read", { file_path: `${slashes}c${slashes}d${slashes}` })]),
+  ]);
+
+  const started = performance.now();
+  const nodes = feedNodes(session, Date.parse(START));
+  const took = performance.now() - started;
+
+  assert.ok(took < 2000, `the feed took ${Math.round(took)} ms`);
+  assert.deepEqual(
+    nodes.map((node) => node.target),
+    ["a", "b", "d"],
+  );
+});
+
+test("a file is named by its last part, however its path is written", () => {
+  const session = parseLines(
+    [
+      "/repo/src/core.py",
+      "src/core.py/",
+      "C:\\repo\\src\\core.py",
+      "C:\\repo/src\\core.py\\\\",
+      "core.py",
+      "/a//b//",
+      "/a",
+      "/",
+      "\\\\",
+    ].map((path, index) => assistant(`n${index}`, index, [use(`t${index}`, "Read", { file_path: path })])),
+  );
+
+  assert.deepEqual(
+    feedNodes(session, Date.parse(START)).map((node) => [node.label, node.target]),
+    [
+      ["Reading …/src/core.py", "core.py"],
+      ["Reading src/core.py/", "core.py"],
+      ["Reading …/src/core.py", "core.py"],
+      ["Reading …/src/core.py", "core.py"],
+      ["Reading core.py", "core.py"],
+      ["Reading /a/b", "b"],
+      ["Reading /a", "a"],
+      ["Reading /", undefined],
+      ["Reading /", undefined],
+    ],
+  );
+});
+
 test("an absolute path is shown relative to where the agent worked", () => {
   const cwd = "/home/main/Documents/Code/Team/isy-test";
   const line = (

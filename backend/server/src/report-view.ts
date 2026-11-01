@@ -254,11 +254,30 @@ function targetOf(use: ToolUse): string | undefined {
   for (const key of TARGET_KEYS) {
     const value = use.input[key];
     if (typeof value !== "string" || value.length === 0) continue;
-    const base = value.replace(/[/\\]+$/, "").split(/[/\\]/).pop();
+    const base = lastParts(value, 1)[0];
     if (base) return base;
   }
   return undefined;
 }
+
+/**
+ * The last parts of a path, walked from its end. A transcript can name a path of
+ * millions of slashes: a regex takes hours over one, and `split` makes a part of each.
+ */
+function lastParts(path: string, most: number): string[] {
+  const isSeparator = (at: number) => path.charCodeAt(at) === 47 || path.charCodeAt(at) === 92;
+  const parts: string[] = [];
+  let end = path.length;
+  while (end > 0 && parts.length < most) {
+    while (end > 0 && isSeparator(end - 1)) end -= 1;
+    let start = end;
+    while (start > 0 && !isSeparator(start - 1)) start -= 1;
+    if (start < end) parts.unshift(path.slice(start, end));
+    end = start;
+  }
+  return parts;
+}
+
 /**
  * Beyond this the page stops being a page. Rows, not nodes: a run of forty
  * calls is one row and the reasoning it swallowed is none, so a budget spent
@@ -339,7 +358,7 @@ const NAMED: Record<string, string> = {
  */
 function shortPath(value: string): string {
   if (!/^([/\\]|[a-zA-Z]:)/.test(value)) return value;
-  const parts = value.split(/[/\\]/).filter(Boolean);
+  const parts = lastParts(value, 3);
   return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : `/${parts.join("/")}`;
 }
 
