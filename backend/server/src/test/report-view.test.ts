@@ -1068,20 +1068,20 @@ test("a long read is cut and says how much it cut", () => {
 });
 
 test("a read of millions of lines is counted past what it shows, not held", () => {
-  // About 100 KB of an upload. Held line by line this ends the process, the
+  // Under 90 KB of an upload. Held line by line this ends the process, the
   // queue and every other request with it.
   const total = 12_000_000;
   const [message] = transcriptMessages(
     parseLines([
       assistant("a1", 0, [use("t1", "Read", { file_path: "src/a.ts" })]),
-      toolResult("r1", 1, "t1", "7\tx\n".repeat(total)),
+      toolResult("r1", 1, "t1", "7\t\n".repeat(total)),
     ]),
   );
 
   assert.equal(message?.lines, total + 1);
   assert.equal(message?.code?.lines.length, 200);
   assert.equal(message?.code?.truncated, total - 200);
-  assert.deepEqual(message?.code?.lines[0], { num: 7, text: "x" });
+  assert.deepEqual(message?.code?.lines[0], { num: 7, text: "" });
 });
 
 test("a gutter is judged on all of a read, not on the lines it shows", () => {
