@@ -783,6 +783,35 @@ test("a resume past what is read follows the checkout, whatever comes after", { 
   }
 });
 
+test("a resume of empty blocks follows the checkout without holding the server's memory", { skip: !database }, async () => {
+  const blocks = (index: number, empties: number): Record<string, unknown> => ({
+    type: "user",
+    uuid: `b${index}`,
+    timestamp: RESUMED,
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: `t${index}` }, ...new Array(empties).fill({})] },
+  });
+
+  // Three bytes each and an object each in the parser: under 20 KB gzipped held a gigabyte.
+  const bomb = Array.from({ length: 15 }, (_, index) => blocks(index, 300_000));
+  assert.ok(gzipSync(Buffer.from(bomb.map((record) => JSON.stringify(record)).join("\n"))).length < 20_000);
+  let peak = 0;
+  const baseline = process.memoryUsage().heapUsed;
+  const sample = setInterval(() => {
+    peak = Math.max(peak, process.memoryUsage().heapUsed - baseline);
+  }, 5);
+  const { row, elsewhere } = await resumeAdding("blocks", bomb);
+  clearInterval(sample);
+  assert.ok(peak < 300 * 1024 * 1024, `the heap grew by ${Math.round(peak / 1024 / 1024)} MB`);
+  assert.equal(row.branch, elsewhere, "what was not read has not said it only looked");
+
+  // Few enough on each line, too many together.
+  const split = await resumeAdding("blocks-split", Array.from({ length: 3 }, (_, index) => blocks(index, 30_000)));
+  assert.equal(split.row.branch, split.elsewhere);
+
+  const look = await resumeAdding("blocks-few", [blocks(0, 4_000)]);
+  assert.equal(look.row.branch, look.home, "a resume that only looked holds about this many at most");
+});
+
 test("a resume's record too long to read follows the checkout, one the stored part held does not", { skip: !database }, async () => {
   warnings.length = 0;
   const written = await resume("long", "Write", { file_path: "gen.ts", content: "x".repeat(1_100_000) });

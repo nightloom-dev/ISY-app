@@ -233,6 +233,12 @@ const BEARS_ON_WRITES = ['"tool_use"', '"tool_result"', '"parentToolUseID"'];
  */
 const MAX_ADDED_BYTES = 16 * 1024 * 1024;
 /**
+ * How many objects and arrays that may open, counting brackets inside strings. The parser
+ * keeps each one, so at three bytes of `{},` apiece the bytes above are no limit: 16 KB
+ * gzipped held a gigabyte here. Real resumes that only looked open 3,539 at most.
+ */
+const MAX_ADDED_STRUCTURES = 64 * 1024;
+/**
  * How much shell one record may hand the parser here. Its regexes are quadratic on
  * crafted text, a record is parsed in one go, and no budget can interrupt a regex, so
  * this is what bounds a stall: about a second at worst, where 400 KB took two minutes.
@@ -313,6 +319,14 @@ export function onlyLooks(command: string): boolean {
   return heredocsAreReal(command) && commandSegments(withoutHeredocs(command)).every(segmentLooks);
 }
 
+function structuresIn(line: Buffer): number {
+  let count = 0;
+  for (const opening of [0x7b, 0x5b]) {
+    for (let at = line.indexOf(opening); at !== -1; at = line.indexOf(opening, at + 1)) count += 1;
+  }
+  return count;
+}
+
 /**
  * The records an upload adds to the version stored until `since`. By time rather
  * than by position: a subagent's records are spliced in where they happened, and
@@ -320,6 +334,7 @@ export function onlyLooks(command: string): boolean {
  */
 async function* addedRecords(raw: Buffer, since: Date, signal: AbortSignal): AsyncGenerator<string> {
   let bytes = 0;
+  let structures = 0;
   // A line too long to read, with no record after it yet to say it is an old one.
   let unread = false;
   for await (const line of transcriptLines(raw)) {
@@ -337,6 +352,8 @@ async function* addedRecords(raw: Buffer, since: Date, signal: AbortSignal): Asy
     if (unread) break;
     bytes += line.length;
     if (bytes > MAX_ADDED_BYTES) throw new Error(`a resume added over ${MAX_ADDED_BYTES} bytes`);
+    structures += structuresIn(line);
+    if (structures > MAX_ADDED_STRUCTURES) throw new Error(`a resume added over ${MAX_ADDED_STRUCTURES} objects and arrays`);
     const shell = shellOf(record);
     if (shell.reduce((sum, command) => sum + command.length, 0) > MAX_SHELL_CHARS) throw new Error(`a record a resume added holds over ${MAX_SHELL_CHARS} characters of shell`);
     if (shell.some(shellWrites)) throw SHELL_WROTE;
