@@ -95,8 +95,8 @@ test("what only the next CLI cuts is promised from that version, on both pages",
   // The published 1.0.5 keeps each of these in the upload, so a row saying it in the
   // present tense would be false for everyone who has not updated.
   for (const [page, html, terms] of [
-    ["/privacy", privacy, ["Cookie header", "sshpass", "SMTP_PASS", "prod.env", "--env-file", "sed -i", "goes from the whole session"]],
-    ["/docs", docs, ["Cookie header", "passed on a command line", "prod.env", "goes from the rest of the session"]],
+    ["/privacy", privacy, ["Cookie header", "sshpass", "SMTP_PASS", "DB_PWD", "DB_PASSWORD_PROD", "SECRET_VALUE", "GITHUB_TOKEN_2", "tokenValue=", "accessToken2", "accessToken=&quot;", "accessToken: &quot;", "--token-prod", "prod.env", "--env-file", "sed -i", "goes from the whole session"]],
+    ["/docs", docs, ["Cookie header", "passed on a command line", "SMTP_PASS", "DB_PWD", "DB_PASSWORD_PROD", "SECRET_VALUE", "GITHUB_TOKEN_2", "tokenValue=", "accessToken: &quot;", "prod.env", "goes from the rest of the session"]],
   ] as const) {
     for (const term of terms) {
       const at = html.indexOf(term)
@@ -108,8 +108,19 @@ test("what only the next CLI cuts is promised from that version, on both pages",
 
   // Cut from the output on the way up, it can no longer be learned on the way back.
   assert.match(privacy, /a value an older CLI cut from a dotenv read but left quoted elsewhere[^<]*stays/)
-  // Neither 1.0.5 nor the next client cuts this spelling, however generated the value looks.
-  for (const html of [privacy, docs]) assert.match(html, /accessToken: …[^<]*stay/)
+  for (const html of [privacy, docs]) {
+    // A name that goes on past the word keeps its value on 1.0.5, and many of them on the next client too.
+    assert.doesNotMatch(html, /name that holds|any password, secret, token/)
+    assert.match(html, /a name that ends in password, passwd, secret, token, api_key, private_key or access_key/)
+    assert.match(html, /only &quot;accessToken&quot;: &quot;…&quot; and accessToken=… count/)
+    // Neither 1.0.5 nor the next client cuts these spellings, however generated the value looks.
+    assert.match(html, /On every client[^<]*accessToken:…[^<]*accessToken = …[^<]*stay/)
+    assert.match(html, /On every client[^<]*PASSWORD_HASH[^<]*TOKEN_COUNT[^<]*PASSWORD_PROD_OLD/)
+    // Only on a value that looks generated does the next client cut this one.
+    assert.match(html, /From CLI 1.0.6[^<]*Token, Secret or Password[^<]*looks generated/)
+    // The shell's own: a bare `pwd` is kept by every client, on purpose.
+    assert.match(html, /From CLI 1.0.6[^<]*pwd and PWD with no word in front stay/)
+  }
 })
 
 test("the docs name what counts as an edit, not any shell command that writes", () => {

@@ -268,7 +268,11 @@ const HOOK_ROWS = [
 const REDACTIONS = [
   {
     term: "Secrets",
-    what: "Private key blocks, JWTs, sk-ant- and sk- keys, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA ids, AIza keys, passwords inside connection strings, and any password, secret, token, api_key or private_key assignment of eight characters or more, though accessToken: … and accessToken = …, as YAML and code write them, stay. From CLI 1.0.6, also what an Authorization or Cookie header carries and passwords passed on a command line.",
+    what: "Private key blocks, JWTs, sk-ant- and sk- keys, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA ids, AIza keys and passwords inside connection strings. From CLI 1.0.6, also what an Authorization or Cookie header carries and passwords passed on a command line.",
+  },
+  {
+    term: "Secret names",
+    what: "Eight characters or more assigned to a name that ends in password, passwd, secret, token, api_key, private_key or access_key, or in one of those and KEY or BASE: DB_PASSWORD, STRIPE_SECRET_KEY. Where the word opens with a capital after another word, as in accessToken, only \"accessToken\": \"…\" and accessToken=… count. From CLI 1.0.6, also a name that ends in pass or pwd as a word of its own, passphrase, auth, authorization, credential, credentials, cookie or account_key (SMTP_PASS, DB_PWD), though pwd and PWD with no word in front stay, as they name the shell's working directory; any of these names followed by value, prod, production, dev, stage, staging, test, live, old, new or local, by a version of one to three digits, or by both (DB_PASSWORD_PROD, SECRET_VALUE, GITHUB_TOKEN_2, tokenValue=…); a camelCase name before any quoted value (accessToken: \"…\"); and one that ends in Token, Secret or Password before an unquoted value that looks generated. On every client, accessToken:… and accessToken = … with no quotes stay, as YAML and code write them, and so does a name that goes on in any other way, whatever it holds: PASSWORD_HASH, TOKEN_COUNT, PASSWORD_PROD_OLD, token_2022.",
   },
   {
     term: "Dotenv files",
