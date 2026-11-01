@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { structuredPatch } from "diff";
 import { parseLines } from "isy/parser";
 import { maskTranscript } from "../mask.js";
 import type { ToolUse } from "isy/types";
@@ -843,6 +844,116 @@ test("an edit that changed nothing has no diff at all", () => {
     ),
     undefined,
   );
+});
+
+test("an edit with nothing in common prints both sides whole, and soon", () => {
+  const started = performance.now();
+  const diff = diffOfEdit(
+    editUse({
+      file_path: "src/a.ts",
+      old_string: "a\n".repeat(12_000),
+      new_string: "b\n".repeat(12_000),
+    }),
+  );
+
+  assert.ok(performance.now() - started < 1000);
+  assert.deepEqual(diff?.lines.slice(0, 2), [
+    { kind: "meta", text: "@@ -1,12000 +1,12000 @@" },
+    { kind: "del", oldNum: 1, text: "a" },
+  ]);
+  assert.equal(diff?.truncated, 24_001 - 80);
+});
+
+test("a long edit that changed one line keeps its real diff", () => {
+  const before = Array.from({ length: 20_000 }, (_, i) => `line ${i}`).join("\n");
+  const after = before.replace("line 9000\n", "line nine thousand\n");
+
+  const diff = diffOfEdit(
+    editUse({ file_path: "src/a.ts", old_string: before, new_string: after }),
+  );
+
+  assert.deepEqual(
+    diff?.lines.map((line) => line.kind),
+    ["meta", "context", "context", "context", "del", "add", "context", "context", "context"],
+  );
+});
+
+test("a side with no other to compare to reads as the library prints it", () => {
+  const texts = ["a", "a\n", "a\nb", "a\n\nb\n", "\n", "\n\n", "a\r\nb\r\n", "a\r\n\r\n", "\r"];
+  for (const text of texts) {
+    for (const [before, after] of [["", text], [text, ""]] as const) {
+      const [hunk] = structuredPatch("a", "b", before, after, "", "", { context: 3 }).hunks;
+      const input = before
+        ? { file_path: "src/a.ts", old_string: before, new_string: after }
+        : { file_path: "src/a.ts", content: after };
+
+      const diff = diffOfEdit(editUse(input, before ? "Edit" : "Write"));
+
+      assert.equal(
+        diff?.lines[0]?.text,
+        `@@ -${hunk!.oldStart},${hunk!.oldLines} +${hunk!.newStart},${hunk!.newLines} @@`,
+      );
+      assert.deepEqual(
+        diff?.lines.slice(1).map((line) => line.text),
+        hunk!.lines.filter((line) => !line.startsWith("\\")).map((line) => line.slice(1)),
+      );
+    }
+  }
+});
+
+/** One `Edit` call, in a record of its own. */
+function editLine(uuid: string, seconds: number, before: string, after: string): string {
+  return assistant(uuid, seconds, [
+    use(uuid, "Edit", { file_path: "src/a.ts", old_string: before, new_string: after }),
+  ]);
+}
+
+test("a page of many edits with nothing in common is not many times as slow", () => {
+  // Each is cheap alone: only a budget the edits share holds their sum.
+  const session = parseLines(
+    Array.from({ length: 200 }, (_, i) =>
+      editLine(`a${i}`, i, "a\n".repeat(500), "b\n".repeat(500)),
+    ),
+  );
+
+  const started = performance.now();
+  const messages = transcriptMessages(session);
+
+  assert.ok(performance.now() - started < 5000);
+  assert.equal(messages.length, 200);
+  assert.ok(messages.every((message) => message.diff?.truncated === 1_001 - 80));
+});
+
+test("the diff budget is the page's, not each session's", () => {
+  const session = (id: string, seconds: number, lines: string[]) => ({
+    id,
+    claudeSessionId: id,
+    agent: "claude",
+    startedAt: new Date(Date.parse(START) + seconds * 1000),
+    endedAt: new Date(Date.parse(START) + (seconds + 1) * 1000),
+    parsed: parseLines(lines),
+  });
+  const report = buildReportView({
+    analysisId: "an2",
+    repoFullName: "acme/api",
+    prNumber: 7,
+    prTitle: "Budget",
+    signals: [],
+    tokens: 0,
+    sessions: [
+      session("s1", 0, [editLine("a1", 0, "a\n".repeat(12_000), "b\n".repeat(12_000))]),
+      session("s2", 10, [editLine("a2", 10, "same\nold\n", "same\nnew\n")]),
+    ],
+  });
+
+  // Still a correct record of the edit, only no longer the shortest one.
+  assert.deepEqual(report.transcript.at(-1)?.diff?.lines, [
+    { kind: "meta", text: "@@ -1,2 +1,2 @@" },
+    { kind: "del", oldNum: 1, text: "same" },
+    { kind: "del", oldNum: 2, text: "old" },
+    { kind: "add", newNum: 1, text: "same" },
+    { kind: "add", newNum: 2, text: "new" },
+  ]);
 });
 
 test("a tool call without a path has no diff", () => {

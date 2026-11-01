@@ -724,21 +724,67 @@ function editPairs(use: ToolUse): Array<{ before: string; after: string }> {
   return before === "" && after === "" ? [] : [{ before, after }];
 }
 
-/**
- * ponytail: Myers is O(ND), and the two sides of an edit are near-identical by
- * construction, so this only bites on a `Write` of something enormous. Both
- * sides are cut rather than the diff skipped — the output is capped anyway.
- */
+/** Both sides are cut rather than the diff skipped: the output is capped anyway. */
 const MAX_DIFF_CHARS = 400_000;
 
-function hunksOf(before: string, after: string) {
+/**
+ * ponytail: what one report page spends on diffs, in the library's worst case
+ * for an edit, (changes + 1) x (lines + changes), at about 30 ns each on the
+ * event loop. Counted rather than timed, because the page's bytes are its ETag.
+ * The heaviest of 1635 real transcripts spends under 40 thousand. Past this an
+ * edit prints whole, correct but not the shortest; off the event loop a page
+ * could afford more.
+ */
+const DIFF_WORK = 25_000_000;
+
+/**
+ * All of one side gone and all of the other new: what the library prints for
+ * sides with nothing in common, at the cost of reading them once.
+ */
+function wholeSides(before: string, after: string) {
+  const side = (text: string, mark: string): string[] =>
+    text === ""
+      ? []
+      : (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n").map((line) => mark + line);
+  const removed = side(before, "-");
+  const added = side(after, "+");
+  return {
+    oldStart: 1,
+    oldLines: removed.length,
+    newStart: 1,
+    newLines: added.length,
+    lines: removed.concat(added),
+  };
+}
+
+function hunksOf(before: string, after: string, budget: { left: number }) {
   const cut = (text: string): string =>
     text.length > MAX_DIFF_CHARS ? text.slice(0, MAX_DIFF_CHARS) : text;
-  // File names and headers go unused: the view prints `file` itself, and the
-  // `--- / +++` preamble would only repeat it.
-  return structuredPatch("a", "b", cut(before), cut(after), "", "", {
-    context: DIFF_CONTEXT,
-  }).hunks;
+  const from = cut(before);
+  const to = cut(after);
+  if (from === to) return [];
+
+  // With a side empty, as in a `Write`, there is nothing to compare or to spend.
+  if (from !== "" && to !== "" && budget.left > 0) {
+    const lines = lineCount(from) + lineCount(to);
+    // Either term of the worst case can reach what is left, so each is held
+    // under it: an edit that stops overspends at most twofold.
+    const most = Math.floor(Math.min(budget.left / (lines + 1), Math.sqrt(budget.left)));
+    // File names and headers go unused: the view prints `file` itself, and the
+    // `--- / +++` preamble would only repeat it.
+    const patch = structuredPatch("a", "b", from, to, "", "", {
+      context: DIFF_CONTEXT,
+      maxEditLength: most,
+    });
+    const changes = patch
+      ? patch.hunks
+          .flatMap((hunk) => hunk.lines)
+          .filter((line) => line.startsWith("-") || line.startsWith("+")).length
+      : most;
+    budget.left -= (changes + 1) * (lines + changes);
+    if (patch) return patch.hunks;
+  }
+  return [wholeSides(from, to)];
 }
 
 /**
@@ -752,13 +798,13 @@ function hunksOf(before: string, after: string) {
  * Reading it back off an earlier `Read` in the same session would place most of
  * them, at the cost of being wrong whenever it guesses the wrong `Read`.
  */
-export function diffOfEdit(use: ToolUse): UnifiedDiffData | undefined {
+export function diffOfEdit(use: ToolUse, budget = { left: DIFF_WORK }): UnifiedDiffData | undefined {
   const file = typeof use.input.file_path === "string" ? use.input.file_path : undefined;
   if (!file) return undefined;
 
   const lines: DiffLine[] = [];
   for (const { before, after } of editPairs(use)) {
-    for (const hunk of hunksOf(before, after)) {
+    for (const hunk of hunksOf(before, after, budget)) {
       lines.push({
         kind: "meta",
         text: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
@@ -858,7 +904,10 @@ const TYPED_REASON = /(the user said:)[\s\S]*/i;
  * what every tool call returned. `thinking` is left out on purpose — it is the
  * most sensitive part of a transcript and the design has no role for it.
  */
-export function transcriptMessages(session: ParsedSession): TranscriptMessageData[] {
+export function transcriptMessages(
+  session: ParsedSession,
+  budget = { left: DIFF_WORK },
+): TranscriptMessageData[] {
   const messages: TranscriptMessageData[] = [];
   const useById = new Map(session.toolUses.map((use) => [use.id, use]));
 
@@ -906,7 +955,7 @@ export function transcriptMessages(session: ParsedSession): TranscriptMessageDat
       // nothing — otherwise a silent `Bash` would show its command twice.
       content: code ? "" : shorten(output || (command ? "" : detailOf(use)), MAX_CONTENT),
       lines: output ? lineCount(output) : undefined,
-      ...(EDIT_TOOLS.has(use.name) ? { diff: diffOfEdit(use) } : {}),
+      ...(EDIT_TOOLS.has(use.name) ? { diff: diffOfEdit(use, budget) } : {}),
       ...(command ? { command: shorten(command, MAX_CONTENT) } : {}),
       ...(code ? { code } : {}),
       ...(failed ? { failed } : {}),
@@ -1034,9 +1083,10 @@ export function buildReportView(source: ReportSource): ReportViewData {
   // insight belongs in, since a signal is about the work that produced it.
   const transcript: TranscriptMessageData[] = [];
   const anchorTarget = new Map<string, { id: string; session: number }>();
+  const diffs = { left: DIFF_WORK };
   for (const [index, session] of ordered.entries()) {
     if (!session.parsed) continue;
-    const messages = transcriptMessages(session.parsed);
+    const messages = transcriptMessages(session.parsed, diffs);
     for (const message of messages) {
       const uuid = message.id.slice(0, message.id.lastIndexOf("-"));
       if (uuid && !anchorTarget.has(uuid)) anchorTarget.set(uuid, { id: message.id, session: index });
