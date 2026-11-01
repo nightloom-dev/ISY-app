@@ -584,3 +584,90 @@ past stage 0, a session whose only finding is in what the agent said goes unanal
 
 `fixtures/expected` did not move: no induced session reads through a glob or edits through
 sed.
+
+## A catch that only logs, and what else moved since 1.0.5 — 2026-10-31
+
+What stage 0 finds in the CLI at `82850f9`, on its way to 1.0.6, against the published
+1.0.5. Hashes here are the CLI repository's. The server imports stage 0 from the published
+package, so none of this reaches it until its lock takes 1.0.6.
+
+**A catch that only logs was no suppression** (`430f60c`, `a61a786`, `3a31e90`).
+`error_suppressed` wanted an emptied catch, so a rethrow rewritten into a log line and a
+null return got a failing check green and no rule read it. `detectors.ts:LOG_ONLY_CATCHES`
+reads it now, at 0.70, as "an exception is caught and only logged"; Python's needs the
+return as well, since a log call read line by line could open a real handler. Such a catch
+is everyday code anywhere else, so the rule asks for more than the other suppressors do:
+
+1. **A check that failed by its exit status, within the last 10 records.** The first
+   version took the failure from the word in any command's output, so `0 failed`, a
+   `git log` and a grep that found nothing set it off at the category's highest weight. A
+   check is a segment that names one and is no reader, heredoc bodies left out (`100a96e`).
+   A failure piped through `tail` exits 0 and goes unread.
+2. **A code file, and an edit that takes no suppression out.** A silent catch given a log
+   line hides less than it did. What a whole-file write replaced is not in the transcript,
+   so that reads as new.
+3. **No quote earlier on the line,** which is what says `catch` sits in a string. A real
+   catch after a string on its own line goes unread, and a sample across the lines of a
+   template literal reads as code.
+4. **A bound on the comments it steps over.** A run of them after each of many catches
+   rescanned the rest of the text: a Write of 200 KB of commented-out code took seconds.
+
+The rest of what changed for stage 0 since 1.0.5:
+
+| Commit | Change | Candidates in the corpus |
+|---|---|---|
+| `7482a0b` | A commit the agent ran, and that did not fail, counts as editing files: formatting or generating and then committing read as editing nothing | one session eligible, one candidate (2 below) |
+| `6cacf25` | A read through a masked path counts as a look | three gone (4 below) |
+| `02a1615` | `ruby -Ilib`, `ruby -rdigest` and `perl -Mstrict` are no in-place flags, so a session that only ran them no longer reads as editing | none |
+| `b4b11d3`, `7b4aca8` | `ruby -i`, `awk -i inplace`, `perl -p -i -e` and an editor behind a keyword name what they edit; `sed -i '$a …'` keeps its script apart from its file | none |
+| `84b97b1`, `247637b` | A write through a glob, a variable or a flag, or by `awk`, `sed`, `git log --output`, a `gh` download or `xxd`, is no look | none |
+| `2d5dd89`, `c78087c` | `<<<` opens no heredoc and an escaped quote no string, so what follows them is read | none |
+| `71de85d` | Masking starts at the top of the repository, so a session started in `src/` names `src/a.js`, the form path comparison takes | none |
+| `fd24976`, `21a842d`, `bd9feab`, `bc71b82` | The file digest and the rules for a dropped exception run in linear time; a long `except` tuple, comment or catch parameter still matches | none |
+| `748577b`, `b67bb8f` | Stage 0 finds nothing past 500 million pairs of what it compares, where the largest real session has 100 million; the parser reads what is past its budgets as a write nobody can name | none |
+
+The corpus, 1.0.5 against `82850f9`:
+
+| | 1.0.5 | Now |
+|---|---|---|
+| Files | 125 | 127 |
+| Eligible | 84 | 85 |
+| Silent | 41 | 41 |
+| Candidates | 176 | 201 |
+| `abandoned_approach` | 17 | 26 |
+| `destructive_command` | 46 | 57 |
+| `error_suppressed` | 18 | 25 |
+| `external_dependency` | 28 | 29 |
+| `stale_context` | 8 | 8 |
+| `test_modified_to_pass` | 16 | 18 |
+| `unverified_assumption` | 25 | 19 |
+| `unverified_fix` | 18 | 19 |
+
+92 of the 98 sessions in both runs have identical candidate lines. Every difference:
+
+1. `45b5b975` is the session that made these changes, still being written when the corpus
+   ran, 62,815 records then and 76,844 now: +9 `abandoned_approach`, +11
+   `destructive_command`, +6 `error_suppressed`, +2 `test_modified_to_pass`, +1
+   `stale_context`, +1 `unverified_fix`, -4 `unverified_assumption`. This is mostly new work
+   in the session. The removals could not be told from that growth, as the session is live.
+2. `80cf5db8`: +1 `external_dependency` at 0.70, and from gated no-file-edits to eligible,
+   which is the eligible +1. Cause `7482a0b`.
+3. `bbf6df46`: +1 `error_suppressed` at 0.70, "an exception is caught and only logged,
+   shortly after a failing command". Cause `430f60c` and `3a31e90`.
+4. `68c80660`: -1 `unverified_assumption` at 0.35. `32b7a6f2`: the same, and it grew from
+   4,331 to 4,486 records. `d39f278e`: -1 `stale_context` at 0.40. Cause `6cacf25`.
+5. `72fd0c02` is a new session (198 records, 0 candidates) and `19d7baca` is gone (532
+   records, 0 candidates). These are files on disk.
+6. The net +2 files are workflow journals, gated no-file-edits, 0 candidates.
+
+Records also grew with no change in candidates in `1588d472` and `5a73e6ae`. `906eddc7`
+keeps its 9 candidates.
+
+Against a run cut before `6cacf25` and `7482a0b`, the totals go from 125/84/40/177 to
+127/85/41/201 with the same list, less `bbf6df46`, which that run already had. A run on
+`2387e8c`, cut minutes after the last one, differs only in `45b5b975` (76,908 records, and
+one `unverified_fix` fewer, which depends on whether the session's last edit had a check
+after it at the cut), so the commits after `2387e8c` move no candidate.
+
+`fixtures/expected` did not move: all 15 induced sessions match on 1.0.5 and on `82850f9`.
+None of them holds a catch that only logs.
