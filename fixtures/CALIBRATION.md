@@ -643,7 +643,7 @@ The corpus, 1.0.5 against `82850f9`:
 | `unverified_assumption` | 25 | 19 |
 | `unverified_fix` | 18 | 19 |
 
-92 of the 98 sessions in both runs have identical candidate lines. Every difference:
+91 of the 97 sessions in both runs have the same candidates. Every difference:
 
 1. `45b5b975` is the session that made these changes, still being written when the corpus
    ran, 62,815 records then and 76,844 now: +9 `abandoned_approach`, +11
@@ -661,7 +661,7 @@ The corpus, 1.0.5 against `82850f9`:
 6. The net +2 files are workflow journals, gated no-file-edits, 0 candidates.
 
 Records also grew with no change in candidates in `1588d472` and `5a73e6ae`. `906eddc7`
-keeps its 9 candidates.
+keeps its 9 candidates, and the detail line of one goes from 74 to 75 files.
 
 Against a run cut before `6cacf25` and `7482a0b`, the totals go from 125/84/40/177 to
 127/85/41/201 with the same list, less `bbf6df46`, which that run already had. A run on
