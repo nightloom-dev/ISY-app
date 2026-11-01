@@ -1068,8 +1068,7 @@ test("a scan that will not finish costs nobody their answer", { skip: !database 
 });
 
 test("an upload waiting on its scan does not undo one that landed meanwhile", { skip: !database }, async (t) => {
-  t.after(parsingSlowly(40));
-  const looks = Array.from({ length: 15 }, () => call(RESUMED, "Bash", { command: HELD_UP }));
+  const looks = Array.from({ length: 120 }, () => call(RESUMED, "Bash", { command: HELD_UP }));
   const before = [call(WORKED, "Edit", EDIT)];
   const later = "2026-08-21T10:00:00.000Z";
   const mark = { sha: sha("d"), records: 2 };
@@ -1082,6 +1081,10 @@ test("an upload waiting on its scan does not undo one that landed meanwhile", { 
     const home = git(`home-${stamp}`, "b");
     await post(payload(stamp, 1, WORKED, { ...recorded(before), git: home }), key);
 
+    // Short holds: the upload behind the scan needs dozens of turns of the event loop, each as
+    // long as one hold, and has to land well inside the scan.
+    const fullSpeed = parsingSlowly(10);
+    t.after(fullSpeed);
     const scanned = recorded([...before, ...looks, ...(waitingIsNewer ? [call(later, "Read", { file_path: "a.ts" })] : [])]);
     const waiting = post(
       payload(stamp, 1, waitingIsNewer ? later : RESUMED, { ...scanned, git: git(`scan-${stamp}`, "c") }),
@@ -1099,6 +1102,8 @@ test("an upload waiting on its scan does not undo one that landed meanwhile", { 
     assert.equal(answer.statusCode, 200);
     const meanwhile = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
     assert.equal(meanwhile.contentHash, landed.contentHash, "it landed while the other still scanned");
+    // Held to its end, a scan on a busy machine runs out of `MAX_SCAN_MS`, and that is another story.
+    fullSpeed();
     await waiting;
 
     const row = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: stamp } });
