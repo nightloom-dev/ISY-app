@@ -739,7 +739,9 @@ export interface TrimmedTranscript {
 export function trimForModel(raw: string): TrimmedTranscript {
   // Each line is parsed twice rather than every record held between the two passes.
   // The cascade holds this session parsed already, and a small upload's lines can
-  // parse to more than the heap has left for a second copy of all of them.
+  // parse to more than the heap has left for a second copy of all of them. A pass
+  // takes each line in a call of its own: a loop's frame would still hold the last
+  // record while the next one is parsed.
   const lines: string[] = [];
   // The clock every record is read against: one date on the session instead of
   // a date repeated on each of a few thousand lines.
@@ -749,22 +751,22 @@ export function trimForModel(raw: string): TrimmedTranscript {
   const tools = new Map<string, string>();
   const patched = new Set<string>();
 
-  for (const line of raw.split("\n")) {
+  raw.split("\n").forEach((line) => {
     const trimmed = line.trim();
-    if (trimmed.length === 0) continue;
+    if (trimmed.length === 0) return;
 
     let record: unknown;
     try {
       record = JSON.parse(trimmed);
     } catch {
-      continue;
+      return;
     }
-    if (!isObject(record)) continue;
-    if (!MODEL_RECORD_TYPES.has(record.type as string)) continue;
+    if (!isObject(record)) return;
+    if (!MODEL_RECORD_TYPES.has(record.type as string)) return;
     // Harness text written as a user turn — skill bodies, system reminders, the
     // summary a compaction leaves of turns still above it. Read as the
     // developer's words, it would be quoted back as what they asked for.
-    if (record.isMeta === true || record.isCompactSummary === true) continue;
+    if (record.isMeta === true || record.isCompactSummary === true) return;
     lines.push(trimmed);
 
     if (base === undefined && typeof record.timestamp === "string") base = record.timestamp;
@@ -788,7 +790,7 @@ export function trimForModel(raw: string): TrimmedTranscript {
           patched.add(block.tool_use_id);
       }
     }
-  }
+  });
 
   // A transcript this filter empties is one it does not understand. Sending the
   // model nothing at all reads as a clean session, so hand over the original.
@@ -799,7 +801,7 @@ export function trimForModel(raw: string): TrimmedTranscript {
   const uuids: (string | undefined)[] = [];
   const byUuid = new Map<string, number>();
 
-  for (const line of lines) {
+  lines.forEach((line) => {
     const record = JSON.parse(line) as Record<string, unknown>;
     const uuid = typeof record.uuid === "string" ? record.uuid : undefined;
     const i = kept.length;
@@ -831,7 +833,7 @@ export function trimForModel(raw: string): TrimmedTranscript {
 
     kept.push(JSON.stringify({ i, ...at(base, timestamp), ...record }));
     uuids.push(uuid);
-  }
+  });
 
   return { transcript: kept.join("\n"), records: kept, startedAt: stamp(base), uuids, byUuid };
 }

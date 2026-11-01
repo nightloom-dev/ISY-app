@@ -299,7 +299,8 @@ test("a session reaches the model a record at a time, never all of it in the hea
   } finally {
     JSON.parse = parse;
   }
-  assert.ok(peak < 100 * 1024 * 1024, `the heap grew by ${Math.round(peak / 1024 / 1024)} MB`);
+  // What was kept of the lines before, 4 MB each. A parsed record held any longer is 24.
+  assert.ok(peak < 50 * 1024 * 1024, `the heap grew by ${Math.round(peak / 1024 / 1024)} MB`);
 });
 
 /** One call and its result, in the shape a real transcript stores them. */
