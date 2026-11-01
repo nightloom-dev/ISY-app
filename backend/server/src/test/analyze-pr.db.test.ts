@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import type { Octokit } from "@octokit/rest";
+import * as parser from "isy/parser";
 import { PLANS } from "../account.js";
 import { reposOf } from "../auth.js";
 import { prisma } from "../db.js";
@@ -604,4 +605,21 @@ test("a run whose worker died has no verdict either", { skip: !database }, async
   const report = await loadReportView(row.id);
   assert.equal(report?.view.friction, null);
   assert.equal(report?.view.noVerdict, "error");
+});
+
+// `STRUCTURES` came with the parser's bounds. The parser before them dies on this
+// transcript and takes the process with it: 1.3 KB of gzip, from any key.
+test("a stranger's small transcript costs neither the run nor its page the process", { skip: !database || !("STRUCTURES" in parser) }, async () => {
+  const payload = pullRequest();
+  const command = `sed -i x ${"a ".repeat(7900)}`;
+  const shell = { ...JSON.parse(record(1, "assistant", [tool("tool-2", "Bash", { command })])), cwd: "a".repeat(900_000) };
+  const session = await upload(author.id, "crafted", payload, [record(0, "assistant", [EDIT]), JSON.stringify(shell)].join("\n"));
+  assert.ok(session.sizeBytes < 2000);
+
+  await run(payload);
+
+  const row = await latestRow(payload);
+  assert.deepEqual(row.sessionIds, [session.id]);
+  const report = await loadReportView(row.id);
+  assert.equal(report?.view.sessions.length, 1);
 });
