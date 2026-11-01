@@ -1017,7 +1017,28 @@ test("a resume refused a place in line follows the checkout, and says so", { ski
   assert.ok(warnings.length > 0, "some were refused");
 });
 
-test("a scan that will not finish costs nobody their answer", { skip: !database }, async () => {
+/** Long enough that the event loop turns between records: inflating hands them over a chunk at a time. */
+const HELD_UP = `echo held-up ${"a ".repeat(8_000)}`;
+
+/**
+ * Makes each parse of a record of `HELD_UP` take `ms`, and returns what undoes it. How long a
+ * scan takes has to hold whichever parser is locked, and what is slow in one is fixed in the next.
+ */
+function parsingSlowly(ms: number): () => void {
+  const parse = JSON.parse;
+  JSON.parse = (text: string, reviver?: (key: string, value: unknown) => unknown) => {
+    if (typeof text === "string" && text.includes("held-up")) {
+      const until = performance.now() + ms;
+      while (performance.now() < until);
+    }
+    return parse(text, reviver);
+  };
+  return () => {
+    JSON.parse = parse;
+  };
+}
+
+test("a scan that will not finish costs nobody their answer", { skip: !database }, async (t) => {
   const stamp = `slow-${Date.now()}`;
   const key = await ownKey("slow");
   const before = [call(WORKED, "Edit", EDIT)];
@@ -1027,9 +1048,9 @@ test("a scan that will not finish costs nobody their answer", { skip: !database 
     await post(payload(`${stamp}-${id}`, 1, WORKED, { ...recorded(before), git: home }), key);
   }
 
-  // Each record is as much shell as may be parsed, and far more of them than the time budget covers.
-  const command = `echo ${"sh ".repeat(5_000)}`;
-  const slowly = recorded(Array.from({ length: 150 }, () => call(RESUMED, "Bash", { command })));
+  // Far more records than the time budget covers.
+  t.after(parsingSlowly(50));
+  const slowly = recorded(Array.from({ length: 150 }, () => call(RESUMED, "Bash", { command: HELD_UP })));
   const slow = post(payload(`${stamp}-slow`, 1, RESUMED, { ...slowly, git: elsewhere }), key);
   await new Promise((resolve) => setTimeout(resolve, 300));
   const started = performance.now();
@@ -1046,9 +1067,9 @@ test("a scan that will not finish costs nobody their answer", { skip: !database 
   assert.equal(row.branch, elsewhere.branch, "what ran out of time has not said it only looked");
 });
 
-test("an upload waiting on its scan does not undo one that landed meanwhile", { skip: !database }, async () => {
-  const command = `echo ${"sh ".repeat(5_000)}`;
-  const looks = Array.from({ length: 15 }, () => call(RESUMED, "Bash", { command }));
+test("an upload waiting on its scan does not undo one that landed meanwhile", { skip: !database }, async (t) => {
+  t.after(parsingSlowly(40));
+  const looks = Array.from({ length: 15 }, () => call(RESUMED, "Bash", { command: HELD_UP }));
   const before = [call(WORKED, "Edit", EDIT)];
   const later = "2026-08-21T10:00:00.000Z";
   const mark = { sha: sha("d"), records: 2 };
