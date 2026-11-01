@@ -600,6 +600,9 @@ test("only a shell call known to look counts as looking", () => {
     "cat <<EOF\n$(git commit -m x)\nEOF",
     "cat <<EOF\n`git commit -m x`\nEOF",
     "cat <<-EOF\n\t$(git commit -m x)\n\tEOF",
+    // Nor does it take a backslash-newline as a break, so its delimiter can be split in two.
+    "cat <<EOF\nEO\\\nF\ngit commit -m x\nEOF",
+    "cat <<-EOF\n\tEO\\\nF\ngit commit -m x\n\tEOF",
   ]) {
     assert.equal(onlyLooks(command), false, command);
   }
@@ -650,6 +653,8 @@ test("only a shell call known to look counts as looking", () => {
     "cat <<-EOF\n\tbody\n\tEOF",
     "cat <<EOF | head -1\nbody\nEOF",
     "cat <<EOF;ls\nbody\nEOF",
+    "cat <<'EOF'\nEO\\\nF\ngit commit -m x\nEOF",
+    'cat <<"EOF"\nEO\\\nF\ngit commit -m x\nEOF',
   ]) {
     assert.equal(onlyLooks(command), true, command);
   }

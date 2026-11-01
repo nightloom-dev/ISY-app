@@ -291,17 +291,18 @@ const DELIMITER_ENDS = /^(?:[ \t;&|<>)]|$)/;
  * Whether cutting heredoc bodies leaves everything the shell would run. `withoutHeredocs`
  * cuts what follows each `<<` as its body, so in `grep "<<EOF" a\ngit commit` that body
  * is the commit, and in `cat <<EOF-1` it ends at an `EOF` that never comes. A body under
- * an unquoted delimiter runs what it substitutes, too. Anywhere in the command counts as
- * in the body: this errs towards the checkout.
+ * an unquoted delimiter runs what it substitutes, too, and joins lines at a backslash-newline,
+ * which can spell the delimiter that ends it. Anywhere in the command counts as in the
+ * body: this errs towards the checkout.
  */
 function heredocsAreReal(command: string): boolean {
-  const substitutes = /\$\(|`/.test(command);
+  const bodyActs = /\$\(|`|\\\n/.test(command);
   return command.split("\n").every((line) => {
     const at = line.indexOf("<<");
     if (at === -1) return true;
     if (line[at + 2] === "<" || NO_HEREDOC_AFTER.test(line.slice(0, at))) return false;
     const opener = HEREDOC.exec(line);
-    return !opener || (DELIMITER_ENDS.test(line.slice(opener.index + opener[0].length)) && (opener[1] !== "" || !substitutes));
+    return !opener || (DELIMITER_ENDS.test(line.slice(opener.index + opener[0].length)) && (opener[1] !== "" || !bodyActs));
   });
 }
 
