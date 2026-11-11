@@ -78,9 +78,10 @@ export const PRIVACY_PATH = "/privacy"
 export const TERMS_PATH = "/terms"
 
 /**
- * Where people reach us fastest, shown on `/contact` and `/support`. Kept in one
+ * Where people reach us fastest, shown on `/contact`, `/support` and `/pricing`. Kept in one
  * place so a changed handle cannot leave the two pages pointing at different
  * accounts.
  */
 export const TELEGRAM = { handle: "@unwinned", href: "https://t.me/unwinned" }
+export const EMAIL = "unwinned@nightloom-dev.com"
 export const X = { handle: "@nightloom_dev", href: "https://x.com/nightloom_dev" }

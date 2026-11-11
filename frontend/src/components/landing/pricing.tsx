@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 
-import { SIGN_IN_PATH, TELEGRAM, signInHref } from "@/lib/routes"
+import { EMAIL, SIGN_IN_PATH, TELEGRAM, signInHref } from "@/lib/routes"
 import { cn } from "@/lib/utils"
 
 type Plan = {
@@ -455,6 +455,30 @@ export function Pricing() {
               {failure.message}
             </p>
           ) : null}
+        </div>
+      </div>
+
+      {/* Payoneer is set up by hand, so paying with it starts with a person.
+          Same card as the credits above, both channels one tap away. */}
+      <div className="mt-l-gutter-sm grid gap-l-stack rounded-landing border border-border-default bg-raised p-6 md:grid-cols-[1fr_auto] md:items-center md:gap-l-gutter">
+        <div className="min-w-0">
+          <h3 className="text-l-h2-sm font-medium text-fg-strong md:text-l-h2">
+            Rather pay with Payoneer?
+          </h3>
+          <p className="mt-l-stack-sm max-w-l-prose text-l-body text-fg-muted">
+            Write to support before paying and we will set up the payment by
+            hand. Questions about plans or invoices go the same way, straight to
+            the founders.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <a href={TELEGRAM.href} target="_blank" rel="noreferrer" className={ctaClass(true)}>
+            Telegram {TELEGRAM.handle} ↗
+          </a>
+          <a href={`mailto:${EMAIL}`} className={ctaClass()}>
+            {EMAIL}
+          </a>
         </div>
       </div>
 

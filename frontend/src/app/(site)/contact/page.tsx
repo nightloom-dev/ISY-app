@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 
 import { Claim, Footer, Section, TopBar } from "@/components/landing/chrome"
-import { TELEGRAM, X } from "@/lib/routes"
+import { EMAIL, TELEGRAM, X } from "@/lib/routes"
 
 import { CopyEmail } from "./copy-email"
 
@@ -13,8 +13,6 @@ export const metadata: Metadata = {
 
 /** The CLI's public repository: the parser, the hooks and the adapters live there. */
 const ISSUES_URL = "https://github.com/nightloom-dev/ISY-cli/issues"
-
-const EMAIL = "unwinned@nightloom-dev.com"
 
 /**
  * The CTA's shape and motion, outlined instead of filled: as tall and as easy to

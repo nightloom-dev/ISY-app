@@ -209,6 +209,16 @@ const PROCESSORS = [
     ),
   },
   {
+    term: "Payoneer",
+    what: (
+      <>
+        Used only when you arrange a payment with support instead of Heleket.
+        Payment details go to them and never to us; what comes back to us is the
+        notice that the payment arrived.
+      </>
+    ),
+  },
+  {
     term: "PostHog",
     what: (
       <>

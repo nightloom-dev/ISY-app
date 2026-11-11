@@ -227,8 +227,8 @@ const SECTIONS: readonly LegalSection[] = [
               again.
             </>,
             <>
-              Payment is handled by Heleket. Payment details go to them and never
-              to us. Unused analyses are not refundable; if we take money for a
+              Payment is handled by Heleket, or by Payoneer when arranged with
+              support. Payment details go to them and never to us. Unused analyses are not refundable; if we take money for a
               plan we then fail to provide at all, write to us and we will sort it
               out. Prices can change — a change is published on{" "}
               <A href="/pricing">/pricing</A> before it applies to you, and never
@@ -245,7 +245,8 @@ const SECTIONS: readonly LegalSection[] = [
         <P>
           Checkout is open. A plan is bought for a month or a year, and credits in
           packs, as a single invoice through Heleket; we can also set a plan or
-          credits by hand on request. During the open beta the Free plan stays
+          credits by hand on request, for example after a payment through
+          Payoneer arranged with support. During the open beta the Free plan stays
           free, and you are charged nothing you have not bought.
         </P>
       </>
