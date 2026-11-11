@@ -12,12 +12,12 @@ export interface PRSwitcherProps {
   now: number
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Centered fixed overlay — not anchored to the trigger. Extra classes merge onto the panel itself. */
+  /** Centered fixed overlay - not anchored to the trigger. Extra classes merge onto the panel itself. */
   className?: string
 }
 
 /**
- * DESIGN_SYSTEM_PATCH §3 — deliberately not a command palette: pull requests
+ * DESIGN_SYSTEM_PATCH §3 - deliberately not a command palette: pull requests
  * only, no commands, settings or navigation.
  */
 export function PRSwitcher({
@@ -41,7 +41,7 @@ export function PRSwitcher({
     )
   }, [items, query])
 
-  // Cmd/Ctrl+K is global — it works on every screen.
+  // Cmd/Ctrl+K is global - it works on every screen.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -53,7 +53,7 @@ export function PRSwitcher({
     return () => window.removeEventListener("keydown", onKey)
   }, [open, onOpenChange])
 
-  // Reset while rendering rather than in an effect — the React-recommended
+  // Reset while rendering rather than in an effect - the React-recommended
   // "adjust state when a prop changes" pattern.
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {

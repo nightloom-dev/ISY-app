@@ -9,11 +9,11 @@ import { requestNow } from "@/lib/now"
 import { API_KEYS_PATH, signInHref } from "@/lib/routes"
 
 export const metadata: Metadata = {
-  title: "API keys — ISY",
+  title: "API keys - ISY",
 }
 
 /**
- * The keys this account signs with — the same `ApiToken` rows the CLI uploads
+ * The keys this account signs with - the same `ApiToken` rows the CLI uploads
  * with and this browser is signed in on.
  *
  * A page of its own rather than a fifth group on `/settings`: those settings
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
  * `?connect=<code>` means a terminal is waiting: `isy init` opened a pairing
  * and sent the browser here, so a key made on this page goes back to it
  * instead of being copied across the screen (`backend/server/src/pairing.ts`).
- * The code rides through the sign-in as part of `returnTo` — a machine being
+ * The code rides through the sign-in as part of `returnTo` - a machine being
  * set up for the first time is a browser that has never signed in either.
  */
 export default async function ApiKeysPage({

@@ -12,7 +12,7 @@ import { useState } from "react"
  * over a block of machine output and wrong for the one string on the page a
  * reader came to take.
  *
- * ponytail: no `document.execCommand` fallback, same as `CopyButton` — the
+ * ponytail: no `document.execCommand` fallback, same as `CopyButton` - the
  * Clipboard API is everywhere the landing is read, and the address stays
  * selectable by hand if it ever is not.
  */

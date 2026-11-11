@@ -7,13 +7,13 @@ import type { AccountData } from "@/lib/isy"
 import { signInHref } from "@/lib/routes"
 
 export const metadata: Metadata = {
-  title: "Account — ISY",
+  title: "Account - ISY",
 }
 
 /**
  * One request, because the endpoint is one answer: profile, plan, lifetime
  * counters and the spend window are aggregated server-side so the screen has
- * nothing left to compute — including `daysLeft`, which a browser in another
+ * nothing left to compute - including `daysLeft`, which a browser in another
  * timezone would round to a different number.
  */
 export default async function AccountPage() {

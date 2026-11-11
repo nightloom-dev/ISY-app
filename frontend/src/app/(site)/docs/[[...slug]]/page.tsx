@@ -24,13 +24,13 @@ export async function generateMetadata({
 }: PageProps<"/docs/[[...slug]]">): Promise<Metadata> {
   const doc = docOf((await params).slug)
   if (!doc) return {}
-  return { title: `ISY — ${doc.title.toLowerCase()}`, description: doc.lead }
+  return { title: `ISY - ${doc.title.toLowerCase()}`, description: doc.lead }
 }
 
 /**
  * The left rail: every page, grouped, with the current one marked. It is the
  * same list on every page, so it is rendered from `DOCS` rather than written
- * out — and it is a `nav` of plain links, which is what makes the whole of
+ * out - and it is a `nav` of plain links, which is what makes the whole of
  * `/docs` work with no client JavaScript at all.
  */
 function DocNav({ active }: { active: Doc }) {
@@ -74,7 +74,7 @@ function DocNav({ active }: { active: Doc }) {
  * they scroll with a short page and stand still on a long one; each is given
  * the viewport minus that bar as its height, which is also what draws the
  * vertical rule beside the column. Below `lg` the left rail folds into a
- * native `details` — the reader still needs the way to the other pages, and a
+ * native `details` - the reader still needs the way to the other pages, and a
  * disclosure element is one that needs no script.
  *
  * Every anchor target carries `scroll-mt-24`: the bar is 64px of sticky
@@ -102,7 +102,7 @@ export default async function DocsPage({ params }: PageProps<"/docs/[[...slug]]"
       </details>
 
       {/* Wider than `--container-l`: the landing's 1200px holds one column, and
-          three of them — 208 + 768 + 192 plus gutters — do not fit in it, so the
+          three of them - 208 + 768 + 192 plus gutters - do not fit in it, so the
           768px measure would only ever be reached on paper. */}
       <div className="mx-auto flex w-full max-w-[1440px] gap-l-gutter px-l-gutter-sm md:px-l-gutter">
         <aside className="sticky top-16 hidden h-[calc(100dvh-4rem)] w-[13rem] shrink-0 overflow-y-auto border-r border-border-subtle py-l-block pr-l-gutter-sm scrollbar-none lg:block">

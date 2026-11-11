@@ -1,8 +1,8 @@
 /**
  * What stands in while a product screen's data is in flight.
  *
- * Every screen behind the rail loads from the API on the server — the triage
- * page from five endpoints at once — and until now a navigation between them
+ * Every screen behind the rail loads from the API on the server - the triage
+ * page from five endpoints at once - and until now a navigation between them
  * showed nothing at all. The shape is deliberately the shape they share (a
  * title, then rows) rather than a replica of any one of them: a skeleton that
  * guesses wrong reads worse than one that only promises a page is coming.

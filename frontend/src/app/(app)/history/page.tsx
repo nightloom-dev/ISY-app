@@ -95,7 +95,7 @@ export default async function HistoryPage({
         <LockedPreview
           title="Unlock Session History"
           features={[
-            "Every run and session, open and closed — not just the last 24 hours",
+            "Every run and session, open and closed - not just the last 24 hours",
             "Run chains with the signal delta between pushes",
             "Trend, categories and agent comparison over up to 52 weeks",
           ]}

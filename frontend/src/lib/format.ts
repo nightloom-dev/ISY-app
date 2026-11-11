@@ -1,5 +1,5 @@
 /**
- * DESIGN_SYSTEM §5 — time in the report is always relative to session start.
+ * DESIGN_SYSTEM §5 - time in the report is always relative to session start.
  * `t` is seconds. Under an hour: `+04:12`. From an hour: `+1:04:12`.
  */
 export function relTime(t: number): string {
@@ -18,7 +18,7 @@ const DAY = 24 * HOUR
 
 /**
  * Two units, never the smaller one once a larger has appeared: past an hour the
- * seconds are noise — `134m 12s` is a number nobody reads — and past a day the
+ * seconds are noise - `134m 12s` is a number nobody reads - and past a day the
  * minutes are too. A session is unique per `[userId, claudeSessionId]` and grows
  * across commits, so a week-long one is ordinary and used to print `10322m31s`.
  *
@@ -34,17 +34,17 @@ function twoUnits(sec: number, gap: string): string {
   return `${Math.floor(total / DAY)}d${gap}${pad(Math.floor(total / HOUR) % 24)}h`
 }
 
-/** `12s` / `4m 12s` / `1h 11m` / `7d 04h` — group and session durations, pauses, stats. */
+/** `12s` / `4m 12s` / `1h 11m` / `7d 04h` - group and session durations, pauses, stats. */
 export function duration(sec: number): string {
   return twoUnits(sec, " ")
 }
 
-/** `12s` / `4m12s` / `1h11m` / `7d04h` — the denser logbook column. */
+/** `12s` / `4m12s` / `1h11m` / `7d04h` - the denser logbook column. */
 export function compactDuration(sec: number): string {
   return twoUnits(sec, "")
 }
 
-/** `now` / `12m` / `2h` / `3d` / `2w` — card and switcher age. */
+/** `now` / `12m` / `2h` / `3d` / `2w` - card and switcher age. */
 export function age(iso: string, now: number): string {
   const sec = Math.max(0, (now - new Date(iso).getTime()) / 1000)
   if (sec < 60) return "now"
@@ -69,7 +69,7 @@ export function absolute(iso: string): string {
 }
 
 /**
- * `August 28, 14:00` — the one place the report shows a wall clock, on a
+ * `August 28, 14:00` - the one place the report shows a wall clock, on a
  * session header (DESIGN_SYSTEM §5). Locale and zone are pinned so the server
  * and the browser render the same string.
  */
@@ -85,7 +85,7 @@ export function sessionStamp(iso: string): string {
 }
 
 /**
- * `April 2, 2026` — a date with no clock, for the account screen's "member
+ * `April 2, 2026` - a date with no clock, for the account screen's "member
  * since". Locale and zone are pinned for the same reason `sessionStamp` pins
  * them: the server renders this string first and the browser has to agree.
  */
@@ -99,27 +99,27 @@ export function dayStamp(iso: string): string {
 }
 
 /**
- * `$1.42` / `$0.0125` — money. Two decimals reads as money and four as a
+ * `$1.42` / `$0.0125` - money. Two decimals reads as money and four as a
  * meter, which is what a spend column of sub-cent runs actually is.
  */
 export function usd(value: number, digits = 2): string {
   return `$${value.toFixed(digits)}`
 }
 
-/** `1,204` — a counter wide enough to need the grouping. */
+/** `1,204` - a counter wide enough to need the grouping. */
 export function count(value: number): string {
   return value.toLocaleString("en-US")
 }
 
 /**
- * `840ms` / `5s` / `1m 40s` — what the pipeline measured in milliseconds.
+ * `840ms` / `5s` / `1m 40s` - what the pipeline measured in milliseconds.
  * Under a second it stays in milliseconds: `duration` would round it to `0s`.
  */
 export function durationMs(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)}ms` : duration(ms / 1000)
 }
 
-/** `1 CRITICAL` / `2 CRITICALS` — HOMEPAGE_SPEC §2.C. */
+/** `1 CRITICAL` / `2 CRITICALS` - HOMEPAGE_SPEC §2.C. */
 export function plural(n: number, word: string): string {
   return n === 1 ? word : `${word}S`
 }

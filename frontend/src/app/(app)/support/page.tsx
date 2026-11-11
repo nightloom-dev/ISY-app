@@ -4,7 +4,7 @@ import Link from "next/link"
 import { TELEGRAM, X } from "@/lib/routes"
 
 export const metadata: Metadata = {
-  title: "Support — ISY",
+  title: "Support - ISY",
 }
 
 /** The upsell's button (`components/upsell.tsx`): the filled link the product screens already use. */
@@ -27,7 +27,7 @@ export default function SupportPage() {
               Need help or have questions?
             </p>
             <p className="max-w-110 text-meta text-fg-muted">
-              For the fastest help, message us on Telegram or X — that is where
+              For the fastest help, message us on Telegram or X - that is where
               we answer first.
             </p>
 

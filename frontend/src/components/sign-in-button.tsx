@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
  *
  * It stays an anchor: `/auth/github` is the API behind a rewrite, so the visit
  * has to be a real navigation and not a client-side route change. The click
- * handler only latches — a second click would issue a second `state` on the
+ * handler only latches - a second click would issue a second `state` on the
  * server, and the first one would then be a pending value nobody ever spends.
  */
 export function SignInButton({

@@ -8,12 +8,12 @@ import { Claim, Frame, Raw, Section } from "./chrome"
  * The session is the second one on the pull request 01 and 03 already showed:
  * the same branch, pushed again the next day, where the seed left over from the
  * database reset is picked up after a long break. The page therefore never
- * leaves #142 — the sticky comment in 04 carries this note as its second, and
+ * leaves #142 - the sticky comment in 04 carries this note as its second, and
  * this column is that note opened.
  */
 
 /**
- * One signal as stage 2 returns it, minus `body` — the sentence it carries is
+ * One signal as stage 2 returns it, minus `body` - the sentence it carries is
  * printed in stage 03, where the reader meets it as the comment, and repeating
  * it here would set the same line twice across three columns.
  *
@@ -44,12 +44,12 @@ const SIGNAL_TAIL = `,
 /**
  * What the code throws away, keyed by the field of the answer on the left that
  * each rule reads. Every row is a filter in `applyGate` and its two neighbours
- * in the cascade — no model call happens past this column, which is the reason
+ * in the cascade - no model call happens past this column, which is the reason
  * the section can promise anything at all.
  *
  * Four rows, not the whole gate: these are the ones whose field is visible in
  * column 01, so the reader can follow a rule back to the value it reads. Dedup
- * across sessions and the cut at the eighth signal are gone from here — both
+ * across sessions and the cut at the eighth signal are gone from here - both
  * read the set rather than the signal, and neither has anything to point at on
  * the left.
  *
@@ -77,7 +77,7 @@ const GATE = [
     field: `"survivedToDiff": false`,
     verdict: "downgraded",
     tone: "downgrade",
-    text: "Nothing in the diff carries the signal any more. Severity drops — unless the category is about what is missing.",
+    text: "Nothing in the diff carries the signal any more. Severity drops - unless the category is about what is missing.",
   },
   {
     field: `"confidence" < 0.5`,
@@ -100,7 +100,7 @@ const TONE = {
  * Two constraints from the code shape it, and both are the point of the
  * column. The evidence slice keeps `recordIndex <= anchorIndex` and stops at
  * five steps, so the trail is never longer than five and never carries a step
- * after the anchored one — the last row *is* the moment the note points at,
+ * after the anchored one - the last row *is* the moment the note points at,
  * which is why it takes the closing `└` and why it is the row lit here.
  *
  * The lit row is the one liberty the replica takes with GitHub, which would
@@ -121,7 +121,7 @@ const TRAIL_ANCHOR = `11:41 └ Edit  prisma/seed.ts`
  *
  * A conveyor, read left to right: what the model returns, what the code throws
  * away, what a reviewer is left with. The three stages are one row because the
- * claim is about the order they happen in — stacking them into a list would
+ * claim is about the order they happen in - stacking them into a list would
  * make three rules out of what is one pipeline.
  *
  * The middle column is narrower than its neighbours (`1fr 0.8fr 1fr`). It
@@ -130,7 +130,7 @@ const TRAIL_ANCHOR = `11:41 └ Edit  prisma/seed.ts`
  * out, the narrow one is what they pass through.
  *
  * The claim sits above all three rather than sticking beside them, which is
- * what 06 used to do — a sticky column and a horizontal conveyor want the
+ * what 06 used to do - a sticky column and a horizontal conveyor want the
  * reader's eye in two directions at once. `rhythm.md` is updated with it.
  *
  * The colour is not decoration in either place it appears: `--color-friction`
@@ -183,7 +183,7 @@ export function Section06() {
 
         <Stage ordinal="03" name="Comment" actor="pull request">
           {/* GitHub's palette, not ISY's: the reader has to recognise their own
-              pull request. One block, because that is what is posted — the
+              pull request. One block, because that is what is posted - the
               trail is a `<details>` inside the note, not a second object. */}
           <div className="flex min-w-0 flex-col overflow-hidden rounded-landing border border-gh-border bg-gh-canvas">
             <div className="border-b border-gh-border-muted bg-gh-subtle px-4 py-2 font-mono text-l-code-sm text-gh-fg-muted">
@@ -206,7 +206,7 @@ export function Section06() {
 
               {/* The one row of the replica that really opens, because it is
                   the one the section claims can be opened. Height changes in a
-                  single frame — height is layout, and layout is not animated;
+                  single frame - height is layout, and layout is not animated;
                   only the caret turns. The `Prompt for AI agents` row below it
                   stays drawn, not wired: there is no prompt behind it to show. */}
               <details

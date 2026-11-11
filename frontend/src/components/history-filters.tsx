@@ -186,7 +186,7 @@ export function WindowSelect({
 /**
  * The path filter, as a chip that only removes.
  *
- * Every other filter is chosen from a list; this one arrives already chosen —
+ * Every other filter is chosen from a list; this one arrives already chosen -
  * a hot file on the triage screen links here with its path in the URL. A menu
  * would have to list every path any signal ever named, which is the log itself.
  */
@@ -195,7 +195,7 @@ function FileChip({ path, onClear }: { path: string; onClear: () => void }) {
     <button
       type="button"
       onClick={onClear}
-      title={`${path} — click to clear`}
+      title={`${path} - click to clear`}
       className={cn(
         "group/file flex h-7 cursor-pointer items-center gap-1.5 rounded-sm border border-border-default bg-selected px-2.5",
         "transition-[border-color,background-color] duration-fast ease-isy hover:bg-hover"

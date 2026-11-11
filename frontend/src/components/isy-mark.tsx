@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
  * slanted stem is capped perpendicular, so its tips overshoot the frame at
  * this weight and a 0..156 box would both clip them and offset the mark.
  *
- * The mark is taller than it is wide — call sites size it with `h-*`, never
+ * The mark is taller than it is wide - call sites size it with `h-*`, never
  * `size-*`, which would squash it.
  */
 export function IsyMark({ className }: { className?: string }) {

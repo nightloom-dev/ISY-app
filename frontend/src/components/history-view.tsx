@@ -174,7 +174,7 @@ export function HistoryView({
             filters={filters}
             agents={agents}
             // The sessions log has no signals, no verdict and no pull-request
-            // state, so those filters do not survive the switch — left in the
+            // state, so those filters do not survive the switch - left in the
             // URL they would be silently ignored and the count would not add up.
             onMode={(next) =>
               push(
@@ -233,8 +233,8 @@ export function HistoryView({
           <AgentPanel
             agents={summary.agents}
             active={filters.agent}
-            // Unlike a category, an agent means something in both logs — a
-            // session has one — so this click leaves the mode where it is.
+            // Unlike a category, an agent means something in both logs - a
+            // session has one - so this click leaves the mode where it is.
             onSelect={(agent) => onChange("agent", agent)}
           />
           <CleanPrPanel data={summary.cleanPrs} />

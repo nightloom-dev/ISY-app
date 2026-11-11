@@ -7,7 +7,7 @@ import { Caption, Claim, Section } from "./chrome"
 /**
  * The cost of one unnamed deviation, case by case.
  *
- * ponytail: the three cases are the shape, not the record — `facts.md` has no
+ * ponytail: the three cases are the shape, not the record - `facts.md` has no
  * production numbers (GAPS §8), so `narrative2.md` marks all three as invented
  * and pending replacement before publication. The structure is what is being
  * built here; swapping the values touches this array and nothing else. Note
@@ -84,10 +84,10 @@ const CASES = [
  * merely fills the column stops at the row edge, while the next point sits an
  * offset further down. Spanning the whole row means one row's line ends exactly
  * where the next one starts, so the rail is continuous across the three points.
- * `group-first:top-1.5` is the one exception — the first line starts at its own
+ * `group-first:top-1.5` is the one exception - the first line starts at its own
  * point instead of at the card edge, since there is nothing above it.
  *
- * ponytail: linear with a ceiling, not a log scale — three cases spanning 1 to
+ * ponytail: linear with a ceiling, not a log scale - three cases spanning 1 to
  * 22 days need no better curve, and `RAIL_MAX` is what stops a future 200-day
  * case from being a screen of empty line. Revisit if a case ever lands past it.
  */
@@ -105,7 +105,7 @@ function rail(from: number | null, to: number | null | undefined): number {
 /**
  * 02 · split · raised · 72 · normal · high density · mobile: stack
  *
- * Two columns per case, 35/65. The left one is the record — name, the key the
+ * Two columns per case, 35/65. The left one is the record - name, the key the
  * product files it under, one sentence, and the price. The right one is the
  * only thing the left one cannot say: how long the gap between merging it and
  * paying for it actually was.
@@ -116,13 +116,13 @@ function rail(from: number | null, to: number | null | undefined): number {
  * plus the space says the same thing and leaves the rail as the only drawn
  * line in the section, which is where the reader should be looking.
  *
- * The trail is drawn, not printed as a log. Mono here is the marker only —
+ * The trail is drawn, not printed as a log. Mono here is the marker only -
  * `chrome.tsx` reads mono as "came out of the transcript", and these three
  * stories are ours, so setting them wholly in mono would dress invented numbers
  * as evidence. The rail carries the rhythm a log would have carried.
  *
  * Wider than 01 narrowed to: two columns do not sit in 920px. The claim itself
- * still narrows — it is `max-w`, not the container, that holds it.
+ * still narrows - it is `max-w`, not the container, that holds it.
  */
 export function Section02() {
   return (

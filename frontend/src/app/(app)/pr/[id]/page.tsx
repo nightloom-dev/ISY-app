@@ -7,7 +7,7 @@ import { requestNow } from "@/lib/now"
 import { signInHref } from "@/lib/routes"
 
 /**
- * The report, keyed by analysis id — the same id the sticky comment links to
+ * The report, keyed by analysis id - the same id the sticky comment links to
  * (§9). The page itself needs no session: access is by unguessable link, and
  * the switcher is the only part that does, so a signed-out reader simply gets
  * no switcher rather than a redirect.

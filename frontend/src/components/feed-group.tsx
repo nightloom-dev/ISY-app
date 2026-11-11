@@ -15,7 +15,7 @@ import {
 export interface FeedGroupProps {
   kind: NodeKind
   items: FeedNodeData[]
-  /** `Edited core.py` — what the run was about, when it was about one thing. */
+  /** `Edited core.py` - what the run was about, when it was about one thing. */
   label?: string
   durationSec?: number
   absorbed?: number
@@ -25,7 +25,7 @@ export interface FeedGroupProps {
   onSelect?: (id: string) => void
 }
 
-/** COMPONENTS §B — collapses a run of >= 4 nodes with no insight between. */
+/** COMPONENTS §B - collapses a run of >= 4 nodes with no insight between. */
 export function FeedGroup({
   kind,
   items,

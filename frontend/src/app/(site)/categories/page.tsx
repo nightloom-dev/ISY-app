@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 import { Caption, Footer, Section } from "@/components/landing/chrome"
 
 export const metadata: Metadata = {
-  title: "ISY — the ten kinds of finding",
+  title: "ISY - the ten kinds of finding",
   description: "Every category ISY can publish, and what each one means for the pull request.",
 }
 
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
  * is found: no detector thresholds, no corpus rates, no pipeline stages.
  *
  * `tone` is the product's severity band (`serialize.ts:uiSeverity`), not a
- * per-category colour — three bands, ten categories.
+ * per-category colour - three bands, ten categories.
  */
 const CATEGORIES = [
   {

@@ -5,13 +5,13 @@ declare global {
 }
 
 /**
- * Umami, on the public pages only — see `(site)/layout.tsx` for why the
+ * Umami, on the public pages only - see `(site)/layout.tsx` for why the
  * boundary is a route group and not a setting in their dashboard.
  *
  * `UMAMI_WEBSITE_ID` is read wherever this renders, which is both build and
  * request time, and the Dockerfile declares the same build arg in two stages
  * because of it. Almost every page in this group is prerendered (`○` in the
- * build output), so the tag is baked into static HTML by `next build` — which
+ * build output), so the tag is baked into static HTML by `next build` - which
  * is why the value cannot be a container-only variable. `/signin` is the
  * exception: it awaits `searchParams` for `returnTo`, `error` and `ref`, which
  * makes the whole route dynamic (`ƒ`), and it is the last page before an
@@ -20,10 +20,10 @@ declare global {
  * and a preview deploy want.
  *
  * The key on the product side is runtime only, because those screens are
- * dynamic anyway — see `(app)/layout.tsx`.
+ * dynamic anyway - see `(app)/layout.tsx`.
  *
  * Requests go through `/um` rather than at the instance directly, and here that
- * is not only the usual dodge around blockers — the audience is developers, so
+ * is not only the usual dodge around blockers - the audience is developers, so
  * the share of them running one is the high end of the range. Umami is
  * self-hosted inside the compose network (`docker-compose.prod.yml`), where a
  * browser cannot reach it at all, so the two paths Caddy maps onto it are the
@@ -33,13 +33,13 @@ declare global {
  * `data-host-url` is needed, and setting one would point the browser back at a
  * hostname only the compose network resolves. The visitor address it hashes
  * into a daily id comes from `cf-connecting-ip`, which Cloudflare sets and
- * nothing on the way strips — Umami prefers that header over
+ * nothing on the way strips - Umami prefers that header over
  * `x-forwarded-for`, which is the one Caddy overwrites with its own peer to
  * stop it being spoofed.
  *
  * Query strings stay out of what is recorded (`data-exclude-search`). On the
  * way into `isy init` a signed-out browser lands on `/signin?returnTo=…`, and
- * that `returnTo` carries the pairing code a key is claimed with — while the
+ * that `returnTo` carries the pairing code a key is claimed with - while the
  * dashboard's share link lets anyone holding it read every recorded URL.
  */
 export function UmamiScript() {

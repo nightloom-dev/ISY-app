@@ -62,7 +62,7 @@ function AgentMark({ agent }: { agent: HistoryRow["agent"] }) {
 }
 
 /**
- * One pull request, and — once expanded — every run ISY made on it.
+ * One pull request, and - once expanded - every run ISY made on it.
  *
  * The row is not a link: the chevron opens the chain and the cells lead to the
  * report, and a button inside an anchor is neither valid nor clickable.
@@ -170,7 +170,7 @@ function PRRow({
 /**
  * The chain under an expanded row: push by push, what each run said and what
  * moved since the one before it. A finding that disappears on the next push was
- * almost always fixed — this is the only place that shows it.
+ * almost always fixed - this is the only place that shows it.
  */
 function RunChain({ runs, loading }: { runs?: RunRow[]; loading: boolean }) {
   if (loading || !runs) {
@@ -193,8 +193,8 @@ function RunChain({ runs, loading }: { runs?: RunRow[]; loading: boolean }) {
             )}
           >
             <span className={cn("tabular w-18", CELL)}>{run.at.slice(11, 16)}</span>
-            <span className={cn("tabular w-18", CELL)}>{run.sha?.slice(0, 7) ?? "—"}</span>
-            <span className={cn("w-16", CELL)}>{run.stage ?? "—"}</span>
+            <span className={cn("tabular w-18", CELL)}>{run.sha?.slice(0, 7) ?? "-"}</span>
+            <span className={cn("w-16", CELL)}>{run.stage ?? "-"}</span>
             <span
               className={cn(
                 "clamp-1 w-28 shrink-0 font-mono text-code",
@@ -252,7 +252,7 @@ function SessionHeader() {
 
 /**
  * A session that reached no pull request is still a session. It cannot be a
- * link — there is no report to open — so the row is a plain div and says where
+ * link - there is no report to open - so the row is a plain div and says where
  * the work ended up instead.
  */
 function SessionRow({ row }: { row: SessionLogRow }) {
@@ -273,7 +273,7 @@ function SessionRow({ row }: { row: SessionLogRow }) {
         {row.pr ? (
           `#${row.pr.number}`
         ) : row.hasFileEdits === false ? (
-          <span className="text-fg-faint">no file edits — not analysed</span>
+          <span className="text-fg-faint">no file edits - not analysed</span>
         ) : (
           <span className="text-fg-faint">no pull request yet</span>
         )}

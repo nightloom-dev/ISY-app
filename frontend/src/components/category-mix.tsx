@@ -32,7 +32,7 @@ const MAX_ROWS = 6
 /**
  * Which kinds of finding this window produced, most frequent first.
  *
- * A row filters the log to its category — the panel raises the question ("five
+ * A row filters the log to its category - the panel raises the question ("five
  * suppressed errors?") and the log is where it is answered, so the click that
  * connects them is the whole feature. The counts stay put while it is on: they
  * are the window's shape, and a filtered panel would leave one bar at 100 %.

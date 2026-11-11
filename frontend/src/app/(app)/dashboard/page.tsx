@@ -59,7 +59,7 @@ export default async function TriagePage({
   // the hot spots period switcher is drawn from it, and the same value clamps
   // the window in `/api/v1/hotspots`.
   const { tier, ...systemStatus } = system
-  // HOMEPAGE_SPEC §3 — nothing has ever been analysed, so the empty state is
+  // HOMEPAGE_SPEC §3 - nothing has ever been analysed, so the empty state is
   // the install instructions rather than "nothing interesting here". Counted
   // over both tabs: an account whose every pull request came back clean has
   // been analysed plenty, and must not be shown the onboarding. Never with a

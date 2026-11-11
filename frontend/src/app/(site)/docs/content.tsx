@@ -7,21 +7,21 @@ import { Caption, Provenance, Raw } from "@/components/landing/chrome"
 import { CopyButton } from "@/components/landing/copy-command"
 
 /**
- * Every page of `/docs`, in rail order. The page shell is generic — a left rail
+ * Every page of `/docs`, in rail order. The page shell is generic - a left rail
  * of these entries, one column of the active entry, a right rail of its
- * headings — so everything a reader sees lives here.
+ * headings - so everything a reader sees lives here.
  *
  * `sections` is the single source of both the body and the "On this page" rail:
  * a heading cannot be listed in one and missing from the other, because there
  * is one list. That is also why the body is JSX in a data module rather than a
- * page of its own per route — a dozen routes would be a dozen files and a dozen
+ * page of its own per route - a dozen routes would be a dozen files and a dozen
  * hand-kept copies of the same rails.
  *
  * Every line is checked against the code it describes, not against `README.md`:
  * where the two disagreed while this was written, the code won.
  *
- * This page is public, so it describes what a user sees and can change — hooks,
- * commands, config, the comment, plans — and nothing of how the analysis works
+ * This page is public, so it describes what a user sees and can change - hooks,
+ * commands, config, the comment, plans - and nothing of how the analysis works
  * inside: no stages, no models, no internal thresholds or server settings. A
  * reader cannot act on those, and every one of them is a promise the next
  * tuning pass would break.
@@ -32,7 +32,7 @@ function P({ children }: { children: ReactNode }) {
   return <p className="text-l-body text-fg">{children}</p>
 }
 
-/** Mono inside a sentence — a command, a key, a path, a field name. */
+/** Mono inside a sentence - a command, a key, a path, a field name. */
 function C({ children }: { children: ReactNode }) {
   return <code className="font-mono text-l-code text-fg-strong">{children}</code>
 }
@@ -77,8 +77,8 @@ function Rows({
 }: {
   rows: readonly { term: string; what: ReactNode; note?: string }[]
   /**
-   * Set the terms in sans. Mono says the term is a string the machine uses — a
-   * command, a config key, an agent id — and a row labelled in our own words
+   * Set the terms in sans. Mono says the term is a string the machine uses - a
+   * command, a config key, an agent id - and a row labelled in our own words
    * ("the footer", "The plan ran out") is not one, so it must not borrow the
    * authority of looking like one.
    */
@@ -169,7 +169,7 @@ const COMMANDS = [
   },
 ] as const
 
-/** `repo-config.ts:parseRepoConfig` — every key it reads, and what a missing one means. */
+/** `repo-config.ts:parseRepoConfig` - every key it reads, and what a missing one means. */
 const CONFIG_KEYS = [
   {
     term: "disabled",
@@ -223,13 +223,13 @@ ignore_paths:              # a note is dropped when all of its files match
 const AGENT_ROWS = [
   {
     term: "claude",
-    what: "Claude Code. The default — a hook that names no agent is read as this one.",
+    what: "Claude Code. The default - a hook that names no agent is read as this one.",
     note: "~/.claude/projects/<slug>/*.jsonl",
   },
   {
     term: "kimi",
     what: "Kimi CLI and Kimi Code, both under this one name. Their hooks pass --agent kimi, and Kimi Code gets a third, on UserPromptSubmit, that shows the messages Kimi does not print at the start or end of a session.",
-    note: "~/.kimi/sessions/<workspace>/<session>/wire.jsonl — Kimi Code: ~/.kimi-code/sessions/<workspace>/<session>/agents/main/wire.jsonl",
+    note: "~/.kimi/sessions/<workspace>/<session>/wire.jsonl - Kimi Code: ~/.kimi-code/sessions/<workspace>/<session>/agents/main/wire.jsonl",
   },
   {
     term: "codex",
@@ -247,7 +247,7 @@ const HOOK_ROWS = [
   },
   {
     term: "SessionStart",
-    what: "Checks the setup, brings any hook an older isy wrote up to date, and prints anything wrong or waiting — including a line from an upload that had nowhere to print — then sweeps, in the background, whatever changed on the machine since.",
+    what: "Checks the setup, brings any hook an older isy wrote up to date, and prints anything wrong or waiting - including a line from an upload that had nowhere to print - then sweeps, in the background, whatever changed on the machine since.",
     note: "npx @nightloom/isy check --hook --agent <id>",
   },
   {
@@ -276,15 +276,15 @@ const REDACTIONS = [
   },
   {
     term: "Dotenv files",
-    what: "A tool call touching a file whose name starts with .env loses its content, old_string, new_string and new_source — and so does the result that call returned. A shell command that reads one keeps the command and loses its output; one that redirects into it loses what it writes too. From CLI 1.0.6, the same goes for any dotenv file (prod.env) and any command naming one, and a value such a call showed goes from the rest of the session.",
+    what: "A tool call touching a file whose name starts with .env loses its content, old_string, new_string and new_source - and so does the result that call returned. A shell command that reads one keeps the command and loses its output; one that redirects into it loses what it writes too. From CLI 1.0.6, the same goes for any dotenv file (prod.env) and any command naming one, and a value such a call showed goes from the rest of the session.",
   },
   {
     term: "Email addresses",
-    what: "Anything shaped like name@domain.tld, wherever it appears — a git log, a config file, a commit author.",
+    what: "Anything shaped like name@domain.tld, wherever it appears - a git log, a config file, a commit author.",
   },
   {
     term: "Agent context",
-    what: "What Claude Code records for the model beside the conversation — your account's email and organisation, the system prompt with your CLAUDE.md and memory, connector instructions — goes up as its kind alone, with the content cut.",
+    what: "What Claude Code records for the model beside the conversation - your account's email and organisation, the system prompt with your CLAUDE.md and memory, connector instructions - goes up as its kind alone, with the content cut.",
   },
   {
     term: "Absolute paths",
@@ -300,7 +300,7 @@ const SILENCE = [
   },
   {
     term: "Uploads were throttled",
-    what: "A key may upload 60 sessions an hour. The rest stay queued and go out on the next run — nothing is lost.",
+    what: "A key may upload 60 sessions an hour. The rest stay queued and go out on the next run - nothing is lost.",
   },
   {
     term: "The App is not on the repository",
@@ -334,7 +334,7 @@ const SILENCE = [
   },
   {
     term: "The plan ran out",
-    what: "Nothing is posted on the pull request — it is not the reviewer's problem. The CLI says so instead, at the end of a session and in isy status and isy check.",
+    what: "Nothing is posted on the pull request - it is not the reviewer's problem. The CLI says so instead, at the end of a session and in isy status and isy check.",
   },
   {
     term: "The pull request used its runs",
@@ -352,7 +352,7 @@ export type DocSection = {
 export type Doc = {
   /** Path under `/docs`. The empty string is `/docs` itself. */
   slug: string
-  /** The rail label and the page heading — one string, so they cannot drift. */
+  /** The rail label and the page heading - one string, so they cannot drift. */
   title: string
   group: string
   lead: string
@@ -394,7 +394,7 @@ export const DOCS: Doc[] = [
           <>
             <P>
               It opens the keys page in your browser and waits, printing a code that page
-              shows back to you. Create a key there — signing in with GitHub comes with it —
+              shows back to you. Create a key there - signing in with GitHub comes with it -
               and the key travels back to the terminal by itself: nothing to copy, and no
               second command to run. If the browser you are signed in on is somewhere else,
               the terminal also accepts the key pasted in.
@@ -411,7 +411,7 @@ export const DOCS: Doc[] = [
             <P>
               Run it once per machine. Every other repository a session later happens in gets
               the git hooks from the session hook itself. The exception is a hooks directory
-              outside <C>.git</C> — husky, a committed <C>githooks/</C> — where writing the
+              outside <C>.git</C> - husky, a committed <C>githooks/</C> - where writing the
               hook would hand it to everyone on the team: there the session alert asks you to
               run <C>isy init</C> in that repository by hand.
             </P>
@@ -424,7 +424,7 @@ export const DOCS: Doc[] = [
         body: (
           <>
             <P>
-              One command reports the whole local half — key, hooks, queue and any error nothing
+              One command reports the whole local half - key, hooks, queue and any error nothing
               has cleared yet. <C>--ping</C> makes it call the API too. The App is the other
               half, and this command cannot see it.
             </P>
@@ -535,7 +535,7 @@ export const DOCS: Doc[] = [
             <P>
               A session names its repository itself, so the name alone proves nothing. Before a
               session joins a pull request, ISY asks GitHub whether its author is a collaborator
-              on that repository; a session from anyone else is ignored — it is not read, not
+              on that repository; a session from anyone else is ignored - it is not read, not
               quoted and not billed to anyone.
             </P>
             <P>
@@ -560,7 +560,7 @@ export const DOCS: Doc[] = [
         heading: "How a session finds its pull request",
         body: (
           <P>
-            Sessions are matched to a pull request by commit — the commit the session recorded,
+            Sessions are matched to a pull request by commit - the commit the session recorded,
             or any of its recent ones, against the commits on the pull request. The branch is a
             fallback, used only when no commit matched at all, which is what happens after a
             force-push; it takes any session on that branch that ended no earlier than seven
@@ -591,7 +591,7 @@ export const DOCS: Doc[] = [
               {
                 term: "In progress",
                 what: "Posted when the analysis starts, with the number of sessions matched. A very big session adds a line saying it is read in parts and how many minutes that may take.",
-                note: "Analysis in progress — 2 sessions matched.",
+                note: "Analysis in progress - 2 sessions matched.",
               },
               {
                 term: "Notes",
@@ -631,7 +631,7 @@ export const DOCS: Doc[] = [
               {
                 term: "Session trail",
                 what: "Collapsed. The last few tool calls before the moment the note is about, timestamped, with a line above saying how many calls came before the window.",
-                note: "tool calls only — never a prompt, never the agent's reasoning",
+                note: "tool calls only - never a prompt, never the agent's reasoning",
               },
               {
                 term: "Prompt for AI agents",
@@ -666,7 +666,7 @@ export const DOCS: Doc[] = [
           <>
             <P>
               The score is on the report page, not in the comment: the worst note picks the
-              band — 1–4 clean, 5–7 friction, 8–10 critical — and the number of notes moves it
+              band - 1–4 clean, 5–7 friction, 8–10 critical - and the number of notes moves it
               inside that band. The size of the change is deliberately left out, so a list of
               pull requests can print the same number without opening a single transcript.
             </P>
@@ -750,7 +750,7 @@ export const DOCS: Doc[] = [
         heading: "Which repositories appear",
         body: (
           <P>
-            The ones you uploaded a session for and GitHub lists you as a collaborator on — see{" "}
+            The ones you uploaded a session for and GitHub lists you as a collaborator on - see{" "}
             <Link href="/docs/github-app#access" className="underline underline-offset-4">
               whose sessions count
             </Link>
@@ -779,7 +779,7 @@ export const DOCS: Doc[] = [
             </P>
             <P>
               A very long session counts as several analyses, in proportion to how much of it
-              there is to read, and is read in parts — the in-progress comment says so. It is
+              there is to read, and is read in parts - the in-progress comment says so. It is
               never read in more parts than your plan and credits can cover.
             </P>
           </>
@@ -811,7 +811,7 @@ export const DOCS: Doc[] = [
         heading: "When it runs out",
         body: (
           <P>
-            Nothing is posted on the pull request — a note that someone&rsquo;s plan ran out would
+            Nothing is posted on the pull request - a note that someone&rsquo;s plan ran out would
             sit in front of reviewers who cannot do anything about it. The CLI tells you
             instead, at the end of a session and in <C>isy status</C> and <C>isy check</C>. On
             paid plans credits take over: one credit is one analysis, spent only once the
@@ -859,7 +859,7 @@ export const DOCS: Doc[] = [
             The desktop builds of Claude Code and Codex have no end-of-session hook: the window
             is just closed. Nothing depends on that moment. The next session start sweeps every
             session that changed in the last 14 days, from any directory, and a session that
-            keeps growing can be uploaded any number of times — each upload replaces the last.
+            keeps growing can be uploaded any number of times - each upload replaces the last.
             To send them without waiting, run <C>isy sweep</C>. If isy finds no sessions at
             all, <C>isy health --scan</C> lists where this machine keeps them, ready to paste
             into an issue.
@@ -992,7 +992,7 @@ npx @nightloom/isy settings unset categories                       # back to def
         body: (
           <P>
             Every upload comes back with the current client version. The client compares it
-            with its own and prints one line — in the alert at the end of a session, in{" "}
+            with its own and prints one line - in the alert at the end of a session, in{" "}
             <C>isy status</C> and in <C>isy check</C>.
           </P>
         ),
@@ -1048,7 +1048,7 @@ npx @nightloom/isy settings unset categories                       # back to def
         body: (
           <P>
             Developer prompts and the agent&rsquo;s <C>thinking</C> blocks. The trail under a
-            note is tool calls only — what the agent did, not what it said.
+            note is tool calls only - what the agent did, not what it said.
           </P>
         ),
       },
@@ -1059,7 +1059,7 @@ npx @nightloom/isy settings unset categories                       # back to def
           <P>
             On the dashboard, only people GitHub lists as collaborators on it, and only once
             they have uploaded a session for it themselves. Naming a repository in an upload
-            opens nothing — see{" "}
+            opens nothing - see{" "}
             <Link href="/docs/github-app#access" className="underline underline-offset-4">
               whose sessions count
             </Link>
@@ -1083,7 +1083,7 @@ npx @nightloom/isy settings unset categories                       # back to def
     slug: "troubleshooting",
     title: "Troubleshooting",
     group: "Help",
-    lead: "There is no comment. Why? In order, from your machine outwards — the first one that applies is usually the answer.",
+    lead: "There is no comment. Why? In order, from your machine outwards - the first one that applies is usually the answer.",
     sections: [
       {
         id: "silence",

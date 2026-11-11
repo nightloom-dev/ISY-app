@@ -21,11 +21,11 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
 }
 
 /**
- * What the window did — how many runs, how many of them cost nothing, how long
+ * What the window did - how many runs, how many of them cost nothing, how long
  * one takes. The per-run price the server still records (`costUsd`, `paid`) is
  * not printed: the reader pays a subscription, so a dollar figure per window is
  * a number they can do nothing with. `reused` stays because it is the one that
- * answers a question they do have — those runs called no model at all.
+ * answers a question they do have - those runs called no model at all.
  */
 export function ActivityPanel({ spend }: { spend: SpendSummary }) {
   return (
@@ -38,7 +38,7 @@ export function ActivityPanel({ spend }: { spend: SpendSummary }) {
           label="Median run"
           value={
             spend.medianDurationMs === null
-              ? "—"
+              ? "-"
               : duration(Math.round(spend.medianDurationMs / 1000))
           }
         />
@@ -54,7 +54,7 @@ const SEGMENTS = 5
  *
  * The rate a team lead quotes, and the one number on this screen that is good
  * when it is high. Only pull requests the pipeline actually judged are in the
- * denominator (`history.ts:cleanPrs`) — a crashed run and a pull request with
+ * denominator (`history.ts:cleanPrs`) - a crashed run and a pull request with
  * no session behind it are absences, not clean bills of health.
  */
 export function CleanPrPanel({ data }: { data: CleanPrs }) {

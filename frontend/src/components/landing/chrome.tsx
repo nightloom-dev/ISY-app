@@ -14,7 +14,7 @@ import { Reveal } from "./reveal"
  * The landing is the one responsive surface in the product, and it has exactly
  * one breakpoint: below `md` is the mobile artboard, at or above it the desktop
  * one. `rhythm.md` assigns each section a surface, a width, a vertical padding
- * and a claim scale — those four props are the whole contract.
+ * and a claim scale - those four props are the whole contract.
  */
 
 /** `rhythm.md: surface`. base = canvas, raised = panel, sunken = drawer. */
@@ -26,7 +26,7 @@ const SURFACE = {
 
 /**
  * `rhythm.md: padding`, in 4px units. The three classes of the rhythm are
- * unchanged and so are their assignments; what changed is the scale itself —
+ * unchanged and so are their assignments; what changed is the scale itself -
  * 96 / 128 / 160 became 72 / 96 / 120. At the section lengths the page ended
  * up with, the original gaps read as the page having stopped rather than as a
  * pause between two claims. Mobile still takes half: the desktop numbers are
@@ -43,7 +43,7 @@ const PADDING = {
  * is wider than split, split wider than narrow, so a width change is felt as
  * the column moving rather than as a new page.
  *
- * full has no max-width — it is the viewport minus a 64px bleed, which is what
+ * full has no max-width - it is the viewport minus a 64px bleed, which is what
  * makes it the widest object on the page at 1440.
  */
 const WIDTH = {
@@ -71,8 +71,8 @@ export function Section({
   width: Width
   /**
    * Opt out of the shared entrance. Two sections take it: 01, which is above
-   * the fold and so has nothing to wait for — it plays its own sequence off
-   * the first frame instead of off an observer — and 03, whose scene is
+   * the fold and so has nothing to wait for - it plays its own sequence off
+   * the first frame instead of off an observer - and 03, whose scene is
    * pinned, where a transform on an ancestor of a `sticky` element is a fight
    * not worth having for 200ms of fade.
    */
@@ -98,9 +98,9 @@ export function Section({
  * rather than the 56/30 the landing needs, where the first screen has to read
  * as the top of a page nine sections long.
  *
- * The pinnacle exists once per page — the landing spends it in 01, `/pricing`
- * on its own first screen — and `--text-l-hero` exists for that one claim.
- * Below `md` all three drop a step — the peak to `l-h1-sm`, because 56px on a
+ * The pinnacle exists once per page - the landing spends it in 01, `/pricing`
+ * on its own first screen - and `--text-l-hero` exists for that one claim.
+ * Below `md` all three drop a step - the peak to `l-h1-sm`, because 56px on a
  * 375 viewport is the whole first screen and nothing else.
  */
 const SCALE = {
@@ -137,7 +137,7 @@ export function Claim({
 }
 
 /**
- * The frame every block of agent output sits in — border, label, one scroll
+ * The frame every block of agent output sits in - border, label, one scroll
  * context. `Raw` is the frame plus a `pre`, which is what a block of text
  * wants; a diff and a feed want rows that bleed to both edges, so they take
  * the frame and draw their own body.
@@ -199,7 +199,7 @@ export function Frame({
 /**
  * `wrap` trades the sideways scroll for a soft wrap. A block whose longest line
  * is the width of the column at 1440 still overflows at 1280, and a column of
- * machine output that has to be dragged sideways is one the reader skips — so
+ * machine output that has to be dragged sideways is one the reader skips - so
  * where the shape survives a wrapped line, it wraps.
  */
 export function Raw({
@@ -232,7 +232,7 @@ export function Raw({
 }
 
 /**
- * The line under a proof that says where it came from — a command the reader
+ * The line under a proof that says where it came from - a command the reader
  * can run, a corpus the numbers were measured on, an output the block above is
  * a copy of. Never a path into this repository: a file and a line number are
  * not something a reader can check, and they read as a citation of ourselves.
@@ -260,7 +260,7 @@ export function Caption({
   return <p className={cn("text-l-caption text-fg-muted", className)}>{children}</p>
 }
 
-/** `rhythm.md: width: split` — two equal columns, stacked below `md`. */
+/** `rhythm.md: width: split` - two equal columns, stacked below `md`. */
 export function Split({
   className,
   children,
@@ -276,7 +276,7 @@ export function Split({
 }
 
 /**
- * ponytail: stub top bar — lockup, three nav links and one CTA; no scroll
+ * ponytail: stub top bar - lockup, three nav links and one CTA; no scroll
  * state, no mobile menu, and the nav is hidden below `md` rather than folded
  * into one. All three links point at their routes.
  */
@@ -290,8 +290,8 @@ const NAV = [
  * The footer's own list, not the nav's.
  *
  * It used to be `NAV` itself, which was right while the two wanted the same
- * three links. They no longer do: the top bar sells the product — Pricing,
- * Docs, Contact — and the bottom of the page is where a reader looks for the
+ * three links. They no longer do: the top bar sells the product - Pricing,
+ * Docs, Contact - and the bottom of the page is where a reader looks for the
  * legal documents and for the source. Repeating the bar's three links under it
  * only made the footer a second, weaker copy of the header.
  */
@@ -328,7 +328,7 @@ export function TopBar({
       <div className="mx-auto flex h-16 w-full items-center justify-between px-l-gutter-sm md:px-16">
         <Link
           href="/#s01"
-          aria-label="ISY — to the top"
+          aria-label="ISY - to the top"
           className="flex items-center gap-2 text-fg-strong transition-opacity duration-[var(--duration-base)] ease-out hover:opacity-[0.72] hover:duration-[var(--duration-fast)]"
         >
           <IsyMark className="h-7 w-auto" />

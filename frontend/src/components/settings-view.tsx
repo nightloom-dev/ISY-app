@@ -27,7 +27,7 @@ export interface SettingsViewProps {
 
 const SOURCE_NOTE: Record<RepoConfigResponse["source"], string> = {
   file: ".isy.yml on the default branch",
-  defaults: "No .isy.yml — running on defaults",
+  defaults: "No .isy.yml - running on defaults",
   unavailable: "Config could not be read for this repository",
 }
 
@@ -74,7 +74,7 @@ export function SettingsView({
    * so the response replaces the state rather than the value that was sent: the
    * server clamps every number and drops keys it does not know.
    *
-   * `effective` is computed server-side, so a save also refreshes the page —
+   * `effective` is computed server-side, so a save also refreshes the page -
    * the column on the right is the only place the narrowing rule is visible.
    */
   const save = (next: UserSettings, delay = 0) => {
@@ -115,7 +115,7 @@ export function SettingsView({
     if (on) next.add(category)
     else next.delete(category)
     // Every category is what an absent key already means, and storing the list
-    // instead would freeze today's — a category added later would arrive
+    // instead would freeze today's - a category added later would arrive
     // already silenced.
     const all = categories.every((one) => next.has(one))
     set(
@@ -188,7 +188,7 @@ export function SettingsView({
                   <code className="font-mono text-[12px] text-white">
                     .isy.yml
                   </code>{" "}
-                  allows — nothing here can switch a category back on, or lower
+                  allows - nothing here can switch a category back on, or lower
                   a threshold the repository raised.
                 </p>
               </div>
@@ -468,8 +468,8 @@ function ThresholdRow({
           )}
           <input
             type="number"
-            // Remounts when the value moves elsewhere — the slider, or a save
-            // that came back clamped — so the box follows it without a second
+            // Remounts when the value moves elsewhere - the slider, or a save
+            // that came back clamped - so the box follows it without a second
             // piece of state to keep in step.
             key={current}
             defaultValue={format(current)}
@@ -483,7 +483,7 @@ function ThresholdRow({
             }}
             onBlur={(event) => {
               // A number input hands back an empty string for anything it could
-              // not parse, and `Number("")` is 0 — so an empty box would store a
+              // not parse, and `Number("")` is 0 - so an empty box would store a
               // threshold of zero rather than leaving the value alone.
               const typed = Number(event.target.value.trim() || NaN)
               const clamped = Number.isFinite(typed)

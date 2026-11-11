@@ -11,9 +11,9 @@ import { Section07 } from "@/components/landing/section-07"
 import { Section09 } from "@/components/landing/section-09"
 
 export const metadata: Metadata = {
-  title: "ISY — what the agent decided, and what the diff does not show",
+  title: "ISY - what the agent decided, and what the diff does not show",
   description:
-    "ISY reads the transcript of a finished agent session and returns one checkable sentence about what happened in it — with the file and with the moment.",
+    "ISY reads the transcript of a finished agent session and returns one checkable sentence about what happened in it - with the file and with the moment.",
 }
 
 /**
@@ -43,7 +43,7 @@ export default function LandingPage() {
       </noscript>
 
       {/* The hero sequence is a CSS animation, so it starts on the first frame
-          — mid-load, while fonts swap and the replica hydrates, which is the
+          - mid-load, while fonts swap and the replica hydrates, which is the
           flicker. Held paused on a class set before the hero is parsed and
           released on `load`; the steps are `both`, so a held hero is the final
           layout at its start state and nothing reflows when it plays. Without

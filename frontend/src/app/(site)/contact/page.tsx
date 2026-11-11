@@ -1,20 +1,18 @@
 import type { Metadata } from "next"
 
 import { Claim, Footer, Section, TopBar } from "@/components/landing/chrome"
-import { TELEGRAM, X } from "@/lib/routes"
+import { EMAIL, TELEGRAM, X } from "@/lib/routes"
 
 import { CopyEmail } from "./copy-email"
 
 export const metadata: Metadata = {
-  title: "Contact — ISY",
+  title: "Contact - ISY",
   description:
     "Two tracks, split by what the message is: everything technical in the open on GitHub, everything about money or security straight to the founders.",
 }
 
 /** The CLI's public repository: the parser, the hooks and the adapters live there. */
 const ISSUES_URL = "https://github.com/nightloom-dev/ISY-cli/issues"
-
-const EMAIL = "unwinned@nightloom-dev.com"
 
 /**
  * The CTA's shape and motion, outlined instead of filled: as tall and as easy to
@@ -80,12 +78,12 @@ function Items({ items }: { items: readonly string[] }) {
  *
  * Two tracks and no form. A form is a third inbox to watch and it hides where
  * the message went; both channels here are ones the sender can see the other
- * end of. The split is the content — public before private, because that is
+ * end of. The split is the content - public before private, because that is
  * the order the reader is deciding in.
  *
  * No frames: a box says "machine output" everywhere else on the landing, and
  * these two columns are our own words. One rule between them carries the same
- * split with nothing to read around — vertical at `md`, horizontal below it,
+ * split with nothing to read around - vertical at `md`, horizontal below it,
  * where the columns are stacked and a left border would divide nothing.
  *
  * Every line in both columns is left-aligned off one edge, and the two blocks
@@ -127,7 +125,7 @@ export default function ContactPage() {
               left-aligned text parked against the rule, so the two tracks sit
               the same gutter away from it and the line reads as the axis of the
               section rather than as the left column's right margin. Below `md`
-              there is no rule to mirror — the columns are stacked and both
+              there is no rule to mirror - the columns are stacked and both
               blocks start at the same left edge. */}
           <div className="flex flex-col items-start pb-l-block md:items-end md:pb-0 md:pr-l-gutter">
             <div className="flex w-fit flex-col items-start text-left">
@@ -155,7 +153,7 @@ export default function ContactPage() {
               {/* Both ways of using an address, because they are not the same
                   one: the button opens whatever mail client is configured, the
                   line under it copies the string for whoever has none. That
-                  line is meta — one row, muted, under the button rather than
+                  line is meta - one row, muted, under the button rather than
                   beside it, where it would push the button off the block's
                   left edge. */}
               <a href={`mailto:${EMAIL}`} className={`${CTA} mt-12`}>

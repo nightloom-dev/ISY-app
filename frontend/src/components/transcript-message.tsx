@@ -26,7 +26,7 @@ export interface TranscriptMessageProps {
   toolName?: string
   isAnchor: boolean
   defaultOpen?: boolean
-  /** Severity of the insight the reader arrived from — colours the anchor bar. */
+  /** Severity of the insight the reader arrived from - colours the anchor bar. */
   anchorSeverity?: Severity
   diff?: UnifiedDiffData
   /** What a `Bash` call was asked to run, shown above what it printed. */
@@ -41,7 +41,7 @@ export interface TranscriptMessageProps {
  * Roles are told apart by how bright the bar is, never by hue: the three
  * severity colours mean severity and nothing else, so an assistant message can
  * no longer be mistaken for the assumption an insight anchored on it. The
- * ladder runs by who the transcript is about — agent, then the person, then the
+ * ladder runs by who the transcript is about - agent, then the person, then the
  * machinery underneath.
  */
 const ROLE_BORDER = {
@@ -63,7 +63,7 @@ const FAILED_TEXT = "text-critical/70"
  * One `Bash` call: what it was asked to run, then what came back.
  *
  * The two are one panel split by a rule rather than two, because the pairing is
- * the point — an output with no command above it is the thing this view existed
+ * the point - an output with no command above it is the thing this view existed
  * to fix. The `$` is unselectable so a copied command stays runnable.
  */
 function BashCall({
@@ -104,7 +104,7 @@ function BashCall({
  * The head of what was said, and a way to the rest.
  *
  * Rendering the markdown gave the prose its line breaks back, and an agent's
- * answer to a big task is thirty of them — enough to push the tool calls it
+ * answer to a big task is thirty of them - enough to push the tool calls it
  * sits between off the screen, which is the thing the drawer exists to show.
  * The clamp is a max-height and not `clamp-4`: `-webkit-line-clamp` counts
  * lines inside one box, and this is a stack of paragraphs, lists and code.
@@ -114,7 +114,7 @@ function BashCall({
 const CLAMP = "max-h-[calc(var(--text-code)*var(--text-code--line-height)*6)]"
 
 /**
- * The text fades into whatever is behind it — a mask rather than a gradient
+ * The text fades into whatever is behind it - a mask rather than a gradient
  * over the top, because an anchored message sits on `bg-selected` and a
  * gradient would have to name a colour it cannot know.
  *
@@ -185,7 +185,7 @@ function Prose({ text }: { text: string }) {
   )
 }
 
-/** COMPONENTS §H — mono is raw tool output, sans is what a person said. */
+/** COMPONENTS §H - mono is raw tool output, sans is what a person said. */
 export function TranscriptMessage({
   role,
   content,

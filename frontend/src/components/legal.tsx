@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 import { Footer, Section, TopBar } from "@/components/landing/chrome"
 
 /**
- * The shell the two legal documents wear — `/privacy` and `/terms`.
+ * The shell the two legal documents wear - `/privacy` and `/terms`.
  *
  * They live outside `(app)` for the same reason the landing and `/contact` do:
  * the route group hangs the rail and a 1280px floor on everything inside it,
@@ -16,7 +16,7 @@ import { Footer, Section, TopBar } from "@/components/landing/chrome"
  * has to render with scripting off, and a legal page has nothing to stage.
  *
  * `sections` is the single source of the body and of the contents list above it
- * — the same trick `docs/content.tsx` uses. A heading cannot appear in one and
+ * - the same trick `docs/content.tsx` uses. A heading cannot appear in one and
  * be missing from the other, because there is one list.
  *
  * Neither the headings nor that list are numbered. A number in front of a
@@ -42,7 +42,7 @@ export function P({ children }: { children: ReactNode }) {
   return <p className="text-l-body text-fg">{children}</p>
 }
 
-/** Mono inside a sentence — a command, a file name, a cookie, a config key. */
+/** Mono inside a sentence - a command, a file name, a cookie, a config key. */
 export function C({ children }: { children: ReactNode }) {
   return <code className="font-mono text-l-code text-fg-strong">{children}</code>
 }
@@ -92,12 +92,12 @@ export function Points({ items }: { items: readonly ReactNode[] }) {
 }
 
 /**
- * Numbered clauses inside one section — the one list a reader has to be able to
+ * Numbered clauses inside one section - the one list a reader has to be able to
  * quote back at us, which is why it is numbered where the headings are not.
  *
  * The number is the bullet rather than a label beside one: a `+` in front of "3"
  * is two markers for one item, and the second carries no information. It is real
- * content rather than decoration, so it is not hidden from a screen reader —
+ * content rather than decoration, so it is not hidden from a screen reader -
  * someone citing a clause needs to hear which clause it was.
  */
 export function Clauses({ items }: { items: readonly ReactNode[] }) {
@@ -116,11 +116,11 @@ export function Clauses({ items }: { items: readonly ReactNode[] }) {
 }
 
 /**
- * Term on the left, what it means on the right — the shape `/categories` and the
+ * Term on the left, what it means on the right - the shape `/categories` and the
  * docs pages use, so a reader arriving from either finds the same table.
  *
  * `sans` sets the term in our own words rather than in mono. Mono says the term
- * is a string the machine uses — a cookie name, a command — and "Your GitHub
+ * is a string the machine uses - a cookie name, a command - and "Your GitHub
  * account" is not one, so it must not borrow the authority of looking like one.
  */
 export function Rows({

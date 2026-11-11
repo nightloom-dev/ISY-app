@@ -17,7 +17,7 @@ export interface SessionDividerProps {
 /**
  * Where one session ends and the next begins. Sessions used to be laid end to
  * end on one clock, which read as a single prolonged run even when a day sat
- * between them — the header is what tells the reader that the agent left and
+ * between them - the header is what tells the reader that the agent left and
  * came back, and with what.
  */
 export function SessionDivider({
@@ -111,15 +111,15 @@ export function SessionEndMark({ t }: { t: number }) {
 /**
  * A silence the section's clock does not count.
  *
- * One session can run for days — three commits with a night between them is
- * still one upload — and the rows on either side of a night are not eight hours
+ * One session can run for days - three commits with a night between them is
+ * still one upload - and the rows on either side of a night are not eight hours
  * of work. The clock skips the gap, so this row is what says the gap happened:
  * the rail goes dashed, since nothing was holding it up.
  *
  * Laid out as a feed row rather than as a badge: the icon sits on the rail with
  * every other icon and the text starts where every other label starts, so a
  * pause reads as part of the timeline instead of a sticker on top of it. When
- * the silence crossed a day the date it resumed on waits under the pointer —
+ * the silence crossed a day the date it resumed on waits under the pointer -
  * coming back the next morning is a different thing from a coffee break, but
  * not a thing worth a permanent second column.
  */

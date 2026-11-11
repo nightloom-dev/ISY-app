@@ -21,7 +21,7 @@ import type {
  */
 
 /**
- * The palette is GitHub's dark, which the design system already borrows from —
+ * The palette is GitHub's dark, which the design system already borrows from -
  * `--color-diff-meta` is GitHub's blue. A hand-written theme would be one more
  * thing to keep in step with `globals.css` for no visible gain.
  */
@@ -29,7 +29,7 @@ const THEME = "github-dark-default"
 
 /**
  * Extension to Shiki language id. Anything missing renders unhighlighted, which
- * is the state every diff was in before this file existed — a language nobody
+ * is the state every diff was in before this file existed - a language nobody
  * writes is not worth a wrong grammar.
  */
 const LANGS: Record<string, string> = {
@@ -107,7 +107,7 @@ async function highlighterFor(lang: BundledLanguage): Promise<Highlighter> {
  *
  * Line by line would be cheaper and wrong: a grammar carries state across
  * lines, and a docstring or a block comment tokenized alone reads as neither.
- * Hunks still butt against each other at the seams — the lines between them
+ * Hunks still butt against each other at the seams - the lines between them
  * were never in the transcript to begin with.
  */
 function sides(diff: UnifiedDiffData): {

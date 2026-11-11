@@ -4,14 +4,14 @@ import { Claim, Footer, Section, TopBar } from "@/components/landing/chrome"
 import { Pricing } from "@/components/landing/pricing"
 
 export const metadata: Metadata = {
-  title: "Pricing — ISY",
+  title: "Pricing - ISY",
   description:
     "Four plans. Silence costs nothing on any of them; what a plan buys is how many pull requests ISY analyses.",
 }
 
 /**
  * Only what the product already does. A question the code cannot answer does
- * not get an answer invented for it here — the last one is the single
+ * not get an answer invented for it here - the last one is the single
  * exception, and it is a billing policy rather than a claim about the machine.
  *
  * Public, so nothing here says how the analysis works inside: no stages, no
@@ -21,11 +21,11 @@ export const metadata: Metadata = {
 const FAQ = [
   {
     q: "What actually leaves my machine?",
-    a: "Transcripts of agent sessions run inside a git repository, with the repository, branch and commits they belong to — and only once isy init has connected the machine. Nothing else on disk is sent, and the transcripts travel redacted.",
+    a: "Transcripts of agent sessions run inside a git repository, with the repository, branch and commits they belong to - and only once isy init has connected the machine. Nothing else on disk is sent, and the transcripts travel redacted.",
   },
   {
     q: "Is my transcript rewritten?",
-    a: "Never on disk: the transcript is evidence, and its hash has to keep being true. What is uploaded is a copy — secrets replaced by placeholders, absolute paths rewritten to repo-relative or to ~/…, prompts and the agent's thinking never quoted back.",
+    a: "Never on disk: the transcript is evidence, and its hash has to keep being true. What is uploaded is a copy - secrets replaced by placeholders, absolute paths rewritten to repo-relative or to ~/…, prompts and the agent's thinking never quoted back.",
   },
   {
     q: "Which pull requests get a comment?",
@@ -45,7 +45,7 @@ const FAQ = [
   },
   {
     q: "What happens when the month or year ends?",
-    a: "Nothing renews by itself: a term is paid up front, so there is nothing to cancel. When it ends the account falls back to Free, and comments already published stay in the pull requests where they were left — nothing is retracted.",
+    a: "Nothing renews by itself: a term is paid up front, so there is nothing to cancel. When it ends the account falls back to Free, and comments already published stay in the pull requests where they were left - nothing is retracted.",
   },
 ]
 

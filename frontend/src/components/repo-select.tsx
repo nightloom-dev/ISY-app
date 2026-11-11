@@ -101,7 +101,7 @@ export function RepoSelect({
           {/* Every repository stays in the list, in its own place: one missing
               from the switcher reads as lost data, a blurred one reads as a
               plan. The lock is the blur plus the note under the list, not a
-              panel over the names — a reader has to be able to see which
+              panel over the names - a reader has to be able to see which
               repositories the plan is holding. */}
           {repos.map((repo) => (
             <SelectRow

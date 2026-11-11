@@ -3,9 +3,9 @@ import type { Metadata } from "next"
 import { A, C, Clauses, LegalDoc, P, Points, type LegalSection } from "@/components/legal"
 
 export const metadata: Metadata = {
-  title: "Terms of Service — ISY",
+  title: "Terms of Service - ISY",
   description:
-    "ISY is provided AS IS. A real problem it misses and a note about one that is not there are both expected behaviour of heuristics and a language model, not defects — and no basis for a claim.",
+    "ISY is provided AS IS. A real problem it misses and a note about one that is not there are both expected behaviour of heuristics and a language model, not defects - and no basis for a claim.",
 }
 
 /** As on `/privacy`: written out, so a deploy cannot re-date the document. */
@@ -19,7 +19,7 @@ const UPDATED = "16 September 2026"
  * behaviour, because that is what a cascade of heuristics and a language model
  * produces, and a reader who learns it from an incident learns it too late.
  *
- * Billing describes what `account.ts:PLANS` and `billing.ts` already do — the
+ * Billing describes what `account.ts:PLANS` and `billing.ts` already do - the
  * cycle, what counts as an analysis, what a credit is, and what the checkout in
  * `routes/billing.ts` buys. There is no recurring charge in that code: a term is
  * one invoice paid up front, and `account.ts:effectiveTier` lets it lapse. So
@@ -126,7 +126,7 @@ const SECTIONS: readonly LegalSection[] = [
           ISY is one more reader, and the least informed one in the room. It has
           not met your users, it does not know what you are shipping or when, and
           it sees only a transcript and a diff. It is there to raise a question a
-          reviewer might not have thought to ask — not to answer it.
+          reviewer might not have thought to ask - not to answer it.
         </P>
         <P>
           Every decision about the code stays with you: what to merge, what to
@@ -144,7 +144,7 @@ const SECTIONS: readonly LegalSection[] = [
     body: (
       <>
         <P>
-          Transcripts, diffs, configuration — everything you send stays yours. You
+          Transcripts, diffs, configuration - everything you send stays yours. You
           give us the permission we need to run the service on it and nothing
           beyond that: to store it, to redact it, to send it to the model that
           analyses it, and to publish the resulting notes as a comment on the pull
@@ -175,7 +175,7 @@ const SECTIONS: readonly LegalSection[] = [
           </>,
           <>
             Try to reach another account&rsquo;s sessions, reports or repositories
-            — including by guessing report links that are not yours.
+            - including by guessing report links that are not yours.
           </>,
           <>
             Work around plan limits, rate limits or the collaborator check. Keys
@@ -227,10 +227,10 @@ const SECTIONS: readonly LegalSection[] = [
               again.
             </>,
             <>
-              Payment is handled by Heleket. Payment details go to them and never
-              to us. Unused analyses are not refundable; if we take money for a
+              Payment is handled by Heleket, or by Payoneer when arranged with
+              support. Payment details go to them and never to us. Unused analyses are not refundable; if we take money for a
               plan we then fail to provide at all, write to us and we will sort it
-              out. Prices can change — a change is published on{" "}
+              out. Prices can change - a change is published on{" "}
               <A href="/pricing">/pricing</A> before it applies to you, and never
               in the middle of a cycle you have paid for.
             </>,
@@ -245,7 +245,8 @@ const SECTIONS: readonly LegalSection[] = [
         <P>
           Checkout is open. A plan is bought for a month or a year, and credits in
           packs, as a single invoice through Heleket; we can also set a plan or
-          credits by hand on request. During the open beta the Free plan stays
+          credits by hand on request, for example after a payment through
+          Payoneer arranged with support. During the open beta the Free plan stays
           free, and you are charged nothing you have not bought.
         </P>
       </>
@@ -284,7 +285,7 @@ const SECTIONS: readonly LegalSection[] = [
       <>
         <P>
           To the fullest extent the law allows, we are not liable for what follows
-          from an analysis — for what it said, or for what it failed to say. That
+          from an analysis - for what it said, or for what it failed to say. That
           covers a bug that shipped, a review that missed something, a release that
           went out, work spent on a false positive, and any decision taken on a
           report.
@@ -300,7 +301,7 @@ const SECTIONS: readonly LegalSection[] = [
           account that has paid nothing, that cap is nothing.
         </P>
         <P>
-          Nothing here excludes liability that cannot be excluded by law —
+          Nothing here excludes liability that cannot be excluded by law -
           including for fraud, or for death or personal injury caused by
           negligence.
         </P>
@@ -314,7 +315,7 @@ const SECTIONS: readonly LegalSection[] = [
       <P>
         If a claim is brought against us because of content you sent us that you
         had no right to send, or because of the way you used the service, you will
-        cover it — the claim itself, and what it reasonably costs us to deal with
+        cover it - the claim itself, and what it reasonably costs us to deal with
         it.
       </P>
     ),
@@ -327,7 +328,7 @@ const SECTIONS: readonly LegalSection[] = [
         ISY runs on services we do not control: GitHub, the gateway that carries
         our model requests and the vendor behind it, our hosting, and our payment
         provider. Their terms govern their part, and we cannot answer for their
-        failures. When one of them changes — an API withdrawn, a model retired —
+        failures. When one of them changes - an API withdrawn, a model retired -
         the product changes with it.
       </P>
     ),
@@ -360,7 +361,7 @@ const SECTIONS: readonly LegalSection[] = [
       <>
         <P>
           These terms are governed by the law of Ukraine, and the courts of Ukraine
-          have jurisdiction over any dispute arising out of them — without
+          have jurisdiction over any dispute arising out of them - without
           prejudice to any right you have as a consumer to bring a claim where you
           live.
         </P>

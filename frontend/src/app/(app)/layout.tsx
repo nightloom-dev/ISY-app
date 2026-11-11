@@ -17,7 +17,7 @@ type Shell = {
 }
 
 /**
- * The rail is on every product screen, including the report — which a
+ * The rail is on every product screen, including the report - which a
  * signed-out reader can open by link. `pending` is what the dot says when we
  * could not ask.
  */

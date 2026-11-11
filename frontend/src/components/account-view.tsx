@@ -13,13 +13,13 @@ import { cn } from "@/lib/utils"
 
 /**
  * The account: who this is, what the plan allows, what is left of it this
- * month, and — last, because it answers nothing a reader came here to ask —
+ * month, and - last, because it answers nothing a reader came here to ask -
  * what the pipeline measured.
  *
  * Two rules hold the page together. Money lives in one block: the plan, the
  * credits and what the runs cost are the same question asked three ways, and
  * splitting them across the screen made the reader carry a number down the
- * page. And the column is narrower than the window on purpose — a label at
+ * page. And the column is narrower than the window on purpose - a label at
  * `x=0` with its value at `x=1200` is two reads, not one.
  *
  * There is no `AutoRefresh` here. These numbers are a month and a twelve-week
@@ -31,7 +31,7 @@ const TIER_BADGE: Record<UserTier, string> = {
   free: "border border-border-default text-fg-muted",
   // Inverted rather than coloured: the three severity colours mean severity,
   // and the one green is spoken for (`globals.css`). The paid plans differ from
-  // free and not from each other — the word in the chip already says which.
+  // free and not from each other - the word in the chip already says which.
   solo: "border border-transparent bg-fg-strong text-canvas",
   pro: "border border-transparent bg-fg-strong text-canvas",
   team: "border border-transparent bg-fg-strong text-canvas",
@@ -45,7 +45,7 @@ export function AccountView({ account }: AccountViewProps) {
   const { profile, plan, cycle, referral, repos, agents, spend } = account
   // `repos` is derived from uploaded sessions, so it answers for the whole
   // screen: an account that has uploaded nothing is not a page of zeroes, it is
-  // an account that has not started. The cycle counters cannot answer this —
+  // an account that has not started. The cycle counters cannot answer this -
   // they are empty on the first of the month for a busy account too.
   const started = repos > 0
 
@@ -64,7 +64,7 @@ export function AccountView({ account }: AccountViewProps) {
               <p className="text-meta text-fg-muted">
                 {profile.since
                   ? `Member since ${dayStamp(profile.since)}`
-                  : "Member since —"}
+                  : "Member since -"}
                 <span aria-hidden className="px-1.5 text-fg-faint">
                   ·
                 </span>
@@ -164,7 +164,7 @@ function BillingSection({
     [
       "Ends",
       plan.daysLeft === null
-        ? "—"
+        ? "-"
         : `in ${plan.daysLeft} ${plan.daysLeft === 1 ? "day" : "days"}`,
     ],
     [`Spent · last ${spend.weeks} weeks`, usd(spend.costUsd, 4)],
@@ -235,7 +235,7 @@ function UsageSection({
         <Stat label="Repositories" value={repos} />
       </dl>
       <p className="text-meta text-fg-faint">
-        This cycle, except repositories — those are every repository that has
+        This cycle, except repositories - those are every repository that has
         ever uploaded a session.
       </p>
 
@@ -258,7 +258,7 @@ function UsageSection({
 
 /**
  * An allowance, drawn. The bar is the only chart on the screen because it is
- * the only number with a ceiling — a count of findings has nothing to fill.
+ * the only number with a ceiling - a count of findings has nothing to fill.
  * It clamps at full: an overrun is still a full bar, never one past its box.
  */
 function Meter({
@@ -318,7 +318,7 @@ function Stat({ label, value }: { label: string; value: number }) {
 }
 
 /**
- * A fresh account, told what to do rather than shown a row of zeroes — the same
+ * A fresh account, told what to do rather than shown a row of zeroes - the same
  * choice `triage-view.tsx` makes on its first run. The command is the one the
  * docs give: a bare `isy init` finds nothing on a machine that never installed
  * the CLI.

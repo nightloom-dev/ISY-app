@@ -25,7 +25,7 @@ function total(bucket: TrendBucket): number {
  * window with itself and never pretends to an absolute scale it does not have.
  *
  * One bar is a day on a short window and a week on a long one (`unitDays`, set
- * by the server), so the heading names the bar rather than the window — the
+ * by the server), so the heading names the bar rather than the window - the
  * window is chosen in the page header and printing it twice says nothing.
  */
 export function TrendStrip({

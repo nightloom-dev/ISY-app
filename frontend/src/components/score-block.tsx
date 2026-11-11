@@ -3,14 +3,14 @@ import { THRESHOLD_CLASS, THRESHOLD_LABEL, thresholdOf } from "@/lib/isy"
 
 export interface ScoreBlockProps {
   score: number | null
-  /** Hide the threshold word — pending and re-analyzing cards have no threshold yet. */
+  /** Hide the threshold word - pending and re-analyzing cards have no threshold yet. */
   showThreshold?: boolean
   className?: string
-  /** Native tooltip — used by the re-analyzing card to explain the stale score. */
+  /** Native tooltip - used by the re-analyzing card to explain the stale score. */
   title?: string
 }
 
-/** HOMEPAGE_SPEC §2.C — the biggest thing on the triage screen. */
+/** HOMEPAGE_SPEC §2.C - the biggest thing on the triage screen. */
 export function ScoreBlock({
   score,
   showThreshold = true,

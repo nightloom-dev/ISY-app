@@ -23,7 +23,7 @@ export interface FeedNodeProps {
   onSelect?: () => void
 }
 
-/** COMPONENTS §A — the row the reader is meant to skim past. */
+/** COMPONENTS §A - the row the reader is meant to skim past. */
 export function FeedNode({
   t,
   kind,

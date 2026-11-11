@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation"
  * `pending` to `ready` without the reader touching anything.
  *
  * HOMEPAGE_SPEC §7 puts realtime out of scope, and FRONT-BACK B says a refetch
- * covers the same ground — so this is the whole of it, rather than a socket.
+ * covers the same ground - so this is the whole of it, rather than a socket.
  */
 export function AutoRefresh({ seconds }: { seconds: number }) {
   const router = useRouter()

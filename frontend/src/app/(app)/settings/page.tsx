@@ -8,7 +8,7 @@ import type { RepoConfigResponse, UserSettings } from "@/lib/isy"
 import { signInHref } from "@/lib/routes"
 
 /**
- * The account's analysis settings — the object `isy settings` prints — with the
+ * The account's analysis settings - the object `isy settings` prints - with the
  * repository's own `.isy.yml` beside it.
  *
  * The pair is the reason this screen exists: a personal setting only ever
@@ -17,7 +17,7 @@ import { signInHref } from "@/lib/routes"
  *
  * The repository is in the query string rather than in component state, because
  * its config is read here, on the server: picking another one is a navigation.
- * `?section=` is not the same kind of thing — nothing on the server depends on
+ * `?section=` is not the same kind of thing - nothing on the server depends on
  * it. It is only how a link from the keys page says which group to open on.
  */
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {

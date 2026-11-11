@@ -7,13 +7,13 @@ export interface TelemetryPanelProps {
 
 /**
  * The technical log: what the cascade did, in the units it measures itself in.
- * Money is not here — it belongs next to the plan, where the reader is already
- * asking what they owe — and the window is printed beside the heading rather
+ * Money is not here - it belongs next to the plan, where the reader is already
+ * asking what they owe - and the window is printed beside the heading rather
  * than left to assumption, because it is the one block that is not the cycle.
  *
  * `reused` and `paid` are two different savings: the first is a run an
  * unchanged stage 0 digest answered for free, the second is what was left to
- * pay for. They do not add up to `runs`, and are not meant to — a pull request
+ * pay for. They do not add up to `runs`, and are not meant to - a pull request
  * with no candidates closes at no cost either.
  */
 export function TelemetryPanel({ spend }: TelemetryPanelProps) {
@@ -25,7 +25,7 @@ export function TelemetryPanel({ spend }: TelemetryPanelProps) {
     ["Tokens out", count(spend.tokensOut)],
     [
       "Median run",
-      spend.medianDurationMs === null ? "—" : durationMs(spend.medianDurationMs),
+      spend.medianDurationMs === null ? "-" : durationMs(spend.medianDurationMs),
     ],
   ]
 

@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
  * Two halves of one fact: a code this account can type in, and the code it
  * hands to other people.
  *
- * They share a block because they share a table and a unit — everything either
+ * They share a block because they share a table and a unit - everything either
  * one is worth is denominated in analyses, the same number the meter above
  * counts down (`backend/server/src/codes.ts`). Splitting them would put the
  * same word, credits, in two places on one screen.
@@ -127,7 +127,7 @@ export function CodesPanel({ referral }: { referral: AccountData["referral"] }) 
         <p className="text-meta text-fg-faint">
           They get {referral.signupCredits} credits for signing up on your link.
           You get {Math.round(referral.share * 100)}% of everything they ever pay
-          — subscriptions and credit packs, every time, paid to you as credits.
+          - subscriptions and credit packs, every time, paid to you as credits.
         </p>
       </div>
     </>

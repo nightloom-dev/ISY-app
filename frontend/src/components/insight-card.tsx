@@ -17,7 +17,7 @@ export interface InsightCardProps {
 }
 
 /**
- * COMPONENTS §C — the reason the product exists. It sits on the timeline like a
+ * COMPONENTS §C - the reason the product exists. It sits on the timeline like a
  * node: time in the left gutter, severity icon on the rail, and inside the
  * bordered body only the label and the summary. The body starts at the content
  * column, so its text lines up with the node labels above it.

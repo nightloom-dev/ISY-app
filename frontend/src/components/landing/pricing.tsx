@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 
-import { SIGN_IN_PATH, TELEGRAM, signInHref } from "@/lib/routes"
+import { EMAIL, SIGN_IN_PATH, TELEGRAM, signInHref } from "@/lib/routes"
 import { cn } from "@/lib/utils"
 
 type Plan = {
@@ -35,16 +35,16 @@ type Plan = {
 }
 
 /**
- * Eleven months for twelve — the whole yearly discount, as one number. The
+ * Eleven months for twelve - the whole yearly discount, as one number. The
  * annual prices are divided out of the monthly ones below, so there is no
  * second set of figures that can disagree with this one.
  */
 const YEARLY_MONTHS = 11
 
-/** The seats a checkout accepts — `TEAM_MIN_SEATS` and `TEAM_MAX_SEATS` in `account.ts`. */
+/** The seats a checkout accepts - `TEAM_MIN_SEATS` and `TEAM_MAX_SEATS` in `account.ts`. */
 const TEAM_SEATS = { min: 2, max: 100 }
 
-/** The packs a checkout accepts and what one credit costs — `CREDIT_PACKS` and `CREDIT_PRICE_USD` in `account.ts`. */
+/** The packs a checkout accepts and what one credit costs - `CREDIT_PACKS` and `CREDIT_PRICE_USD` in `account.ts`. */
 const CREDIT_PACKS = [10, 25, 50, 100]
 const CREDIT_PRICE_USD = 0.5
 
@@ -56,7 +56,7 @@ const CREDIT_PRICE_USD = 0.5
  * per pull request in `billing.ts:checkQuota`, the hot spots window in
  * `windowDaysFor`, history behind `auth.ts:requirePaid`, keys in
  * `routes/keys.ts`. The full cascade, the local stage 0, `.isy.yml` and
- * `isy settings` are on every plan including Free, so they are not sold here —
+ * `isy settings` are on every plan including Free, so they are not sold here -
  * a feature list that quotes what the free plan already has is the fastest way
  * to make the paid ones look like nothing.
  *
@@ -99,7 +99,7 @@ const PLANS: Plan[] = [
     monthly: 24,
     blurb: "The same product with twice the month in it.",
     inherits: "Solo",
-    features: ["100 pull requests a month", "5 analyses per pull request"],
+    features: ["100 pull requests a month instead of 50", "5 analyses per pull request instead of 3"],
     cta: "Choose Pro",
     featured: true,
   },
@@ -111,9 +111,9 @@ const PLANS: Plan[] = [
     blurb: "One pool of analyses, and it does not matter which member spends it.",
     inherits: "Solo, for every member",
     features: [
-      "80 pull requests a month per member",
-      "5 analyses per pull request",
-      "Seats share one pool — one member may use all of it",
+      "80 pull requests a month per member, in one shared pool",
+      "5 analyses per pull request instead of 3",
+      "One member may use the whole pool",
       "20 CLI keys",
     ],
     cta: "Choose Team",
@@ -139,7 +139,7 @@ const PERIODS = [
   /**
    * The discount rides inside the label it applies to. A separate badge beside
    * the switch is a second object saying something about the first one, and it
-   * stays lit while Monthly is selected — where it is not true of the price on
+   * stays lit while Monthly is selected - where it is not true of the price on
    * screen.
    */
   {
@@ -153,7 +153,7 @@ const PERIODS = [
  * The only client component on the page: two radios, the prices they change,
  * and the checkout they lead to. Everything around it stays a server component.
  *
- * Both beats are `motion.md §3` — the one section the landing left empty,
+ * Both beats are `motion.md §3` - the one section the landing left empty,
  * because the landing has no control that swaps one object for another and
  * this page is nothing but that. The thumb carries the switch, the prices
  * carry its consequence; neither counts, both are 160ms and over.
@@ -219,63 +219,74 @@ export function Pricing() {
 
   return (
     <div>
-      {/* Two equal columns rather than two labels sized by their text: the
-          thumb travels exactly its own width, which is what lets a single
-          `translateX(100%)` place it with no measuring. */}
-      <div
-        role="radiogroup"
-        aria-label="Billing period"
-        className="relative inline-grid grid-cols-2 rounded-full bg-drawer p-1"
-      >
-        {/* `transform` in a style attribute, never `translate-x-*`: the utility
-            sets the independent `translate` property, and the `reduce` rule in
-            `globals.css` cancels offsets written as `transform`. */}
-        <span
-          aria-hidden
-          style={{ transform: yearly ? "translateX(100%)" : undefined }}
-          className="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-fg-strong transition-transform duration-[var(--duration-base)] ease-isy"
-        />
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        {/* Two equal columns rather than two labels sized by their text: the
+            thumb travels exactly its own width, which is what lets a single
+            `translateX(100%)` place it with no measuring. */}
+        <div
+          role="radiogroup"
+          aria-label="Billing period"
+          className="relative inline-grid grid-cols-2 rounded-full bg-drawer p-1"
+        >
+          {/* `transform` in a style attribute, never `translate-x-*`: the utility
+              sets the independent `translate` property, and the `reduce` rule in
+              `globals.css` cancels offsets written as `transform`. */}
+          <span
+            aria-hidden
+            style={{ transform: yearly ? "translateX(100%)" : undefined }}
+            className="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-fg-strong transition-transform duration-[var(--duration-base)] ease-isy"
+          />
 
-        {PERIODS.map((period) => {
-          const on = yearly === period.yearly
+          {PERIODS.map((period) => {
+            const on = yearly === period.yearly
 
-          return (
-            <label
-              key={period.label}
-              className={cn(
-                // Above the thumb, and the thumb slides under it: the label
-                // that is being left keeps its text through the whole travel
-                // instead of blinking out at the start of it.
-                "relative z-10 cursor-pointer whitespace-nowrap rounded-full px-4 py-1.5 text-center text-l-caption font-semibold transition-colors duration-[var(--duration-base)] ease-out focus-within:ring-2 focus-within:ring-border-strong",
-                on
-                  ? "text-canvas"
-                  : "text-fg-muted hover:text-fg-strong hover:duration-[var(--duration-fast)]"
-              )}
-            >
-              <input
-                type="radio"
-                name="billing-period"
-                className="sr-only"
-                checked={on}
-                onChange={() => choose(period.yearly)}
-              />
-              {period.label}
-              {"note" in period ? (
-                <span
-                  className={cn(
-                    "ml-1.5 font-normal",
-                    // Against the lit pill the note sits on the inverted
-                    // surface, so it cannot borrow a foreground token — it is
-                    // the same ink at less of it.
-                    on ? "opacity-60" : "text-fg-faint"
-                  )}
-                >
-                  · {period.note}
-                </span>
-              ) : null}
-            </label>
-          )
-        })}
+            return (
+              <label
+                key={period.label}
+                className={cn(
+                  // Above the thumb, and the thumb slides under it: the label
+                  // that is being left keeps its text through the whole travel
+                  // instead of blinking out at the start of it.
+                  "relative z-10 cursor-pointer whitespace-nowrap rounded-full px-4 py-1.5 text-center text-l-caption font-semibold transition-colors duration-[var(--duration-base)] ease-out focus-within:ring-2 focus-within:ring-border-strong",
+                  on
+                    ? "text-canvas"
+                    : "text-fg-muted hover:text-fg-strong hover:duration-[var(--duration-fast)]"
+                )}
+              >
+                <input
+                  type="radio"
+                  name="billing-period"
+                  className="sr-only"
+                  checked={on}
+                  onChange={() => choose(period.yearly)}
+                />
+                {period.label}
+                {"note" in period ? (
+                  <span
+                    className={cn(
+                      "ml-1.5 font-normal",
+                      // Against the lit pill the note sits on the inverted
+                      // surface, so it cannot borrow a foreground token - it is
+                      // the same ink at less of it.
+                      on ? "opacity-60" : "text-fg-faint"
+                    )}
+                  >
+                    · {period.note}
+                  </span>
+                ) : null}
+              </label>
+            )
+          })}
+        </div>
+
+        {/* The Payoneer card sits under the credits, below the fold on most
+            screens; this line by the toggle is what points down to it. */}
+        <a
+          href="#payoneer"
+          className="text-l-meta text-fg-muted underline-offset-2 transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:underline hover:duration-[var(--duration-fast)]"
+        >
+          No crypto? <span className="text-fg-strong">Pay with Payoneer ↓</span>
+        </a>
       </div>
 
       <div className="mt-l-block grid gap-l-gutter-sm md:grid-cols-4 md:gap-l-gutter">
@@ -309,7 +320,7 @@ export function Pricing() {
 
               {/* The clip is what makes it a flip and not a fade: the number
                   is replaced, not crossfaded, so the one arriving has to come
-                  from behind an edge. The price and its unit move as one line —
+                  from behind an edge. The price and its unit move as one line -
                   a clipped box around the digits alone would take its baseline
                   from its own bottom edge and drop `/mo` off the line. */}
               <div className="mt-l-stack overflow-hidden">
@@ -328,7 +339,7 @@ export function Pricing() {
                 </div>
               </div>
 
-              {/* Rendered even when empty — a blank line here keeps the four
+              {/* Rendered even when empty - a blank line here keeps the four
                   feature lists on one baseline across the row, and keeps the
                   cards from resizing under the toggle. */}
               <p className="mt-1 text-l-meta tabular text-fg-muted">
@@ -455,6 +466,30 @@ export function Pricing() {
               {failure.message}
             </p>
           ) : null}
+        </div>
+      </div>
+
+      {/* Payoneer is set up by hand, so paying with it starts with a person.
+          Same card as the credits above, both channels one tap away. */}
+      <div id="payoneer" className="mt-l-gutter-sm grid scroll-mt-20 gap-l-stack rounded-landing border border-border-default bg-raised p-6 md:grid-cols-[1fr_auto] md:items-center md:gap-l-gutter">
+        <div className="min-w-0">
+          <h3 className="text-l-h2-sm font-medium text-fg-strong md:text-l-h2">
+            Rather pay with Payoneer?
+          </h3>
+          <p className="mt-l-stack-sm max-w-l-prose text-l-body text-fg-muted">
+            Write to support before paying and we will set up the payment by
+            hand. Questions about plans or invoices go the same way, straight to
+            the founders.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <a href={TELEGRAM.href} target="_blank" rel="noreferrer" className={ctaClass(true)}>
+            Telegram {TELEGRAM.handle} ↗
+          </a>
+          <a href={`mailto:${EMAIL}`} className={ctaClass()}>
+            {EMAIL}
+          </a>
         </div>
       </div>
 
