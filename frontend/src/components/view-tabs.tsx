@@ -62,7 +62,7 @@ function Tab({
   repo: string | null
 }) {
   const active = tab === view
-  // An empty tab is still shown, dimmed and inert — the same answer
+  // An empty tab is still shown, dimmed and inert - the same answer
   // `FilterToggle` gives a severity nobody hit. Hiding it would make the strip
   // change shape between refreshes.
   const dead = count === 0 && !active

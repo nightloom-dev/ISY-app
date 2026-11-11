@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* =============================================================================
-   ISY Design System — tokens · v2
+   ISY Design System - tokens · v2
    Dark-only. Desktop-only (min-width 1280px). WCAG AA enforced for all text.
 
    v2 changes:
@@ -13,11 +13,11 @@
 @theme {
   /* ---------------------------------------------------------------------
      SURFACES
-     Иерархия строится бордерами, не тенями. Разница между слоями — 3–5%.
+     Иерархия строится бордерами, не тенями. Разница между слоями - 3–5%.
      --------------------------------------------------------------------- */
   --color-canvas: #08080a; /* подложка окна, фон фида, фон rail */
   --color-panel: #111113; /* карточки, боковые панели */
-  --color-drawer: #0b0b0d; /* правый drawer — темнее фида */
+  --color-drawer: #0b0b0d; /* правый drawer - темнее фида */
   --color-raised: #16161a; /* инпуты, свёрнутые группы, код-блоки */
 
   --color-hover: rgba(255, 255, 255, 0.03);
@@ -27,7 +27,7 @@
   --color-skeleton: rgba(255, 255, 255, 0.05); /* плейсхолдеры pending-состояний */
 
   /* ---------------------------------------------------------------------
-     BORDERS — единая система на rgba, работает поверх любой поверхности
+     BORDERS - единая система на rgba, работает поверх любой поверхности
      --------------------------------------------------------------------- */
   --color-border-subtle: rgba(255, 255, 255, 0.06); /* разделители */
   --color-border-default: rgba(255, 255, 255, 0.1); /* панели, карточки */
@@ -36,15 +36,15 @@
   --color-rail-line: rgba(255, 255, 255, 0.11); /* линия таймлайна между иконками */
 
   /* ---------------------------------------------------------------------
-     FOREGROUND — контраст относительно --color-panel (#111113)
+     FOREGROUND - контраст относительно --color-panel (#111113)
      --------------------------------------------------------------------- */
   --color-fg-strong: #f5f6f8; /* 17.0:1 */
   --color-fg: #c9cbce; /*  11.6:1 */
   --color-fg-muted: #83868b; /*   5.2:1 */
-  --color-fg-faint: #5c5f63; /*   2.9:1 — НЕ ДЛЯ ТЕКСТА */
+  --color-fg-faint: #5c5f63; /*   2.9:1 - НЕ ДЛЯ ТЕКСТА */
 
   /* ---------------------------------------------------------------------
-     SEVERITY — ровно три уровня
+     SEVERITY - ровно три уровня
      --------------------------------------------------------------------- */
   --color-critical: #e95458; /* 5.3:1 */
   --color-critical-line: #e95458;
@@ -56,13 +56,13 @@
   --color-friction-border: rgba(255, 154, 53, 0.28);
   --color-friction-bg: rgba(255, 154, 53, 0.07);
 
-  --color-assumption: #8468ff; /* 4.9:1 — нижняя граница AA */
+  --color-assumption: #8468ff; /* 4.9:1 - нижняя граница AA */
   --color-assumption-line: #8468ff;
   --color-assumption-border: rgba(132, 104, 255, 0.32);
   --color-assumption-bg: rgba(132, 104, 255, 0.08);
 
   /* ---------------------------------------------------------------------
-     OK — единственный зелёный в системе. 7.4:1 на panel.
+     OK - единственный зелёный в системе. 7.4:1 на panel.
 
      Разрешён РОВНО в трёх местах:
        1. Friction Index при score 1–4 (порог CLEAN)
@@ -70,7 +70,7 @@
        3. Добавленные строки в diff (--color-diff-add)
 
      ЗАПРЕЩЁН: фон карточек, бейджи инсайтов, тосты, «действие выполнено»,
-     галочки, любые состояния успеха. У ok нет токена -bg — намеренно,
+     галочки, любые состояния успеха. У ok нет токена -bg - намеренно,
      чтобы зелёная заливка не могла конкурировать с severity-карточками.
      --------------------------------------------------------------------- */
   --color-ok: #3fb950;
@@ -114,7 +114,7 @@
   --tracking-eyebrow: 0.06em;
 
   /* ---------------------------------------------------------------------
-     SPACING — базовый шаг 4px
+     SPACING - базовый шаг 4px
      --------------------------------------------------------------------- */
   --spacing: 4px;
 
@@ -151,9 +151,9 @@
   --ease-hero: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* The hero plays as one sequence: claim, its turn, lead, then the frame the
-     claim is answered in. Inside the frame nothing is timed — the replica is
+     claim is answered in. Inside the frame nothing is timed - the replica is
      live, and a note that fades in is a note the first click races. Every step
-     is `both`, so nothing occupies layout it does not already hold — the first
+     is `both`, so nothing occupies layout it does not already hold - the first
      frame is the final layout with some of it still transparent, and CLS stays
      at zero. Delays are written at
      the call site: the order is the argument, and it belongs next to the
@@ -189,7 +189,7 @@
   --z-toast: 300;
 
   /* ---------------------------------------------------------------------
-     LANDING — шкала маркетинговых страниц.
+     LANDING - шкала маркетинговых страниц.
 
      Отдельная шкала нужна потому, что продуктовые размеры (11/12/13/20px) на
      полноэкранной странице нечитаемы, а продуктовые отступы (кратные 4) для
@@ -218,7 +218,7 @@
   --text-l-h1: 40px;
   --text-l-h1--line-height: 1.1;
   --text-l-h1--letter-spacing: -0.03em;
-  /* Пик шкалы, ровно один потребитель: claim секции 01 лендинга — единственная
+  /* Пик шкалы, ровно один потребитель: claim секции 01 лендинга - единственная
      на странице со `scale: pinnacle`. Отдельная ступень нужна, потому что пик
      обязан отличаться от следующего за ним кегля заметно (56/30 = 1.87), а
      `l-h1` даёт всего 1.33 и первый экран перестаёт читаться как вершина.
@@ -263,11 +263,11 @@
   --radius-landing: 12px;
 
   /* ---------------------------------------------------------------------
-     GITHUB — палитра чужого интерфейса.
+     GITHUB - палитра чужого интерфейса.
 
      Реплика sticky-комментария рисуется в цветах GitHub, а не ISY: смысл
      кадра в том, что читатель узнаёт свой PR. Эти токены не имеют права
-     появиться нигде, кроме такой реплики. Единственный потребитель —
+     появиться нигде, кроме такой реплики. Единственный потребитель -
      секция 04 лендинга.
      --------------------------------------------------------------------- */
   --color-gh-canvas: #0d1117;
@@ -281,7 +281,7 @@
   --color-gh-inline-code: rgba(101, 108, 118, 0.25);
 
   /* ---------------------------------------------------------------------
-     SHADOW — только floating layers (z >= --z-drawer)
+     SHADOW - только floating layers (z >= --z-drawer)
      --------------------------------------------------------------------- */
   --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
@@ -326,8 +326,8 @@
 }
 
 /* Paused until the page has finished loading (`app/page.tsx`): every step is
-   `both`, so a paused hero holds its start state — the final layout with parts
-   of it still transparent — instead of playing against a page that is still
+   `both`, so a paused hero holds its start state - the final layout with parts
+   of it still transparent - instead of playing against a page that is still
    swapping fonts and hydrating the replica. */
 .hero-hold .animate-hero-rise,
 .hero-hold .animate-hero-frame,
@@ -435,7 +435,7 @@
      Killing the duration alone would still hold them invisible until they were
      scrolled to; `reduce` asks for the end state, so give it. Every element
      with an entrance carries `reveal`, including the rows the 03 scene plays
-     one at a time — the class is the marker for exactly this rule.
+     one at a time - the class is the marker for exactly this rule.
 
      The offset it cancels is written as `transform` and never as Tailwind's
      `translate-*`: those set the independent `translate` property, and the
@@ -450,7 +450,7 @@
 /*
  * The copy button keeps out of the way while the command is being read and
  * appears with the container under the cursor. Gated on `hover: hover`, so a
- * touch device — which has no hover state to reveal it with — gets it always.
+ * touch device - which has no hover state to reveal it with - gets it always.
  *
  * Plain CSS rather than a `group-hover:` utility: the base `opacity: 0` has to
  * live inside the media query too, and a variant ordering that put it after
@@ -475,7 +475,7 @@
  * A scrollable box whose bar is not part of the picture. The global bar is
  * 10px of real layout box, so on a frame sized by its own content it steals a
  * row and pulls a second, vertical bar in after it. Wheel, trackpad, touch and
- * keyboard still scroll — only the rail is gone.
+ * keyboard still scroll - only the rail is gone.
  */
 @utility scrollbar-none {
   scrollbar-width: none;
@@ -522,15 +522,15 @@
 }
 
 /* =============================================================================
-   LIQUID GLASS — только лендинг
+   LIQUID GLASS - только лендинг
 
    Матовое стекло в духе iOS: полупрозрачная заливка, блюр подложки и светлая
-   кромка сверху. Кромка (`inset 0 1px 0`) — то, что отличает стекло от просто
+   кромка сверху. Кромка (`inset 0 1px 0`) - то, что отличает стекло от просто
    прозрачной кнопки: она читается как преломление на скруглении.
 
    Работает только над полупрозрачным родителем: `TopBar` ради этого
    отказывается от сплошного фона и блюрит подложку сам. Над непрозрачным
-   `--color-canvas` эффекта нет — блюрить нечего.
+   `--color-canvas` эффекта нет - блюрить нечего.
    ========================================================================== */
 
 @utility glass {
@@ -543,7 +543,7 @@
     0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-/* CTA. Остаётся самым ярким объектом полосы — заливка втрое плотнее, кромка
+/* CTA. Остаётся самым ярким объектом полосы - заливка втрое плотнее, кромка
    заметнее. Ярче делать нечего: над стеклом это уже не стекло. */
 @utility glass-strong {
   background: rgba(255, 255, 255, 0.16);

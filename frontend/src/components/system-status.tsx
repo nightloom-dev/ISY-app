@@ -17,7 +17,7 @@ const DOT: Record<SystemStatusProps["webhook"], string> = {
   down: "bg-critical",
 }
 
-/** HOMEPAGE_SPEC §2.F — the second place the one green is allowed to live. */
+/** HOMEPAGE_SPEC §2.F - the second place the one green is allowed to live. */
 export function SystemStatus({
   webhook,
   lastSyncAt,

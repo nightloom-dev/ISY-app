@@ -35,16 +35,16 @@ type Plan = {
 }
 
 /**
- * Eleven months for twelve — the whole yearly discount, as one number. The
+ * Eleven months for twelve - the whole yearly discount, as one number. The
  * annual prices are divided out of the monthly ones below, so there is no
  * second set of figures that can disagree with this one.
  */
 const YEARLY_MONTHS = 11
 
-/** The seats a checkout accepts — `TEAM_MIN_SEATS` and `TEAM_MAX_SEATS` in `account.ts`. */
+/** The seats a checkout accepts - `TEAM_MIN_SEATS` and `TEAM_MAX_SEATS` in `account.ts`. */
 const TEAM_SEATS = { min: 2, max: 100 }
 
-/** The packs a checkout accepts and what one credit costs — `CREDIT_PACKS` and `CREDIT_PRICE_USD` in `account.ts`. */
+/** The packs a checkout accepts and what one credit costs - `CREDIT_PACKS` and `CREDIT_PRICE_USD` in `account.ts`. */
 const CREDIT_PACKS = [10, 25, 50, 100]
 const CREDIT_PRICE_USD = 0.5
 
@@ -56,7 +56,7 @@ const CREDIT_PRICE_USD = 0.5
  * per pull request in `billing.ts:checkQuota`, the hot spots window in
  * `windowDaysFor`, history behind `auth.ts:requirePaid`, keys in
  * `routes/keys.ts`. The full cascade, the local stage 0, `.isy.yml` and
- * `isy settings` are on every plan including Free, so they are not sold here —
+ * `isy settings` are on every plan including Free, so they are not sold here -
  * a feature list that quotes what the free plan already has is the fastest way
  * to make the paid ones look like nothing.
  *
@@ -113,7 +113,7 @@ const PLANS: Plan[] = [
     features: [
       "80 pull requests a month per member",
       "5 analyses per pull request",
-      "Seats share one pool — one member may use all of it",
+      "Seats share one pool - one member may use all of it",
       "20 CLI keys",
     ],
     cta: "Choose Team",
@@ -139,7 +139,7 @@ const PERIODS = [
   /**
    * The discount rides inside the label it applies to. A separate badge beside
    * the switch is a second object saying something about the first one, and it
-   * stays lit while Monthly is selected — where it is not true of the price on
+   * stays lit while Monthly is selected - where it is not true of the price on
    * screen.
    */
   {
@@ -153,7 +153,7 @@ const PERIODS = [
  * The only client component on the page: two radios, the prices they change,
  * and the checkout they lead to. Everything around it stays a server component.
  *
- * Both beats are `motion.md §3` — the one section the landing left empty,
+ * Both beats are `motion.md §3` - the one section the landing left empty,
  * because the landing has no control that swaps one object for another and
  * this page is nothing but that. The thumb carries the switch, the prices
  * carry its consequence; neither counts, both are 160ms and over.
@@ -265,7 +265,7 @@ export function Pricing() {
                   className={cn(
                     "ml-1.5 font-normal",
                     // Against the lit pill the note sits on the inverted
-                    // surface, so it cannot borrow a foreground token — it is
+                    // surface, so it cannot borrow a foreground token - it is
                     // the same ink at less of it.
                     on ? "opacity-60" : "text-fg-faint"
                   )}
@@ -309,7 +309,7 @@ export function Pricing() {
 
               {/* The clip is what makes it a flip and not a fade: the number
                   is replaced, not crossfaded, so the one arriving has to come
-                  from behind an edge. The price and its unit move as one line —
+                  from behind an edge. The price and its unit move as one line -
                   a clipped box around the digits alone would take its baseline
                   from its own bottom edge and drop `/mo` off the line. */}
               <div className="mt-l-stack overflow-hidden">
@@ -328,7 +328,7 @@ export function Pricing() {
                 </div>
               </div>
 
-              {/* Rendered even when empty — a blank line here keeps the four
+              {/* Rendered even when empty - a blank line here keeps the four
                   feature lists on one baseline across the row, and keeps the
                   cards from resizing under the toggle. */}
               <p className="mt-1 text-l-meta tabular text-fg-muted">

@@ -181,8 +181,8 @@ function PeriodSwitcher({
 
 /**
  * HOMEPAGE_SPEC §2.E said analytical, not navigational. It is both now: the
- * panel names a file and the only question it raises — "what went wrong in it?"
- * — is answered by the history log, so a row links there filtered to its path.
+ * panel names a file and the only question it raises - "what went wrong in it?"
+ * - is answered by the history log, so a row links there filtered to its path.
  */
 export function HotSpots({
   window: initialWindow = "6h",

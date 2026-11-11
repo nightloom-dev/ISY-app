@@ -6,7 +6,7 @@ import { Caption, Claim, Provenance, Raw, Section, Split } from "./chrome"
 
 /**
  * The header of a comparison box: which side it is, and what that side is in
- * the pipeline. It lives inside the frame rather than above it — a caption over
+ * the pipeline. It lives inside the frame rather than above it - a caption over
  * a labelled box is two headers for one thing, and the reader pairs the wrong
  * halves across the gutter.
  */
@@ -36,7 +36,7 @@ function Exposed({ children }: { children: ReactNode }) {
 }
 
 /**
- * The placeholder that took its place — drawn as a stamp rather than as more
+ * The placeholder that took its place - drawn as a stamp rather than as more
  * text, because that is the whole point of the right-hand box: something was
  * physically hammered over the value, not reworded.
  */
@@ -56,7 +56,7 @@ const ROOT = "/home/alice/shop"
 const READ = `{"tool":"Read","file":"src/db.ts","lines":8}`
 
 /**
- * The redaction summary the CLI builds while it rewrites — one counter per rule
+ * The redaction summary the CLI builds while it rewrites - one counter per rule
  * that fired, and their sum. Synthetic counts, real fields.
  */
 const SUMMARY = `RedactionSummary { counts: { openai_key: 1, dotenv: 2, path: 7 }, replacements: 10 }`
@@ -69,7 +69,7 @@ const SUMMARY = `RedactionSummary { counts: { openai_key: 1, dotenv: 2, path: 7 
  * comparison and a comparison needs both halves visible at once.
  *
  * Both boxes hold the same three transcript records, in the same order, with
- * the same keys — only the values move. They are pretty-printed rather than
+ * the same keys - only the values move. They are pretty-printed rather than
  * left as the one-line JSONL the CLI writes: a hundred-character record turns
  * the comparison into two boxes the reader has to scroll sideways, one at a
  * time, which is the one thing a side-by-side cannot survive.
@@ -77,7 +77,7 @@ const SUMMARY = `RedactionSummary { counts: { openai_key: 1, dotenv: 2, path: 7 
  * The secrets are synthetic: a real one has no business in a fixture, let
  * alone on a marketing page. The three records are from the session 01 shows,
  * so the file being read is the one the page has been following since the
- * hero — the redaction is done to the reader's own story, not to a sample.
+ * hero - the redaction is done to the reader's own story, not to a sample.
  */
 export function Section07() {
   return (
@@ -133,7 +133,7 @@ export function Section07() {
             A Read is a path and a count
           </p>
           <Caption>
-            The body a read returned is dropped before the model sees the session —
+            The body a read returned is dropped before the model sees the session -
             what survives is where the file was and how long it is.
           </Caption>
           <Provenance>{READ}</Provenance>

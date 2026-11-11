@@ -10,7 +10,7 @@ import { HERO_TRANSCRIPT } from "./hero-session"
  * 01 · full · base · 72 · pinnacle · claim left · low density
  *
  * The peak of the page: one finished session, one line back. The claim sits
- * left at the gutter the replica starts from, with the lead under it — the
+ * left at the gutter the replica starts from, with the lead under it - the
  * whole head of the page is that one column, so the eye falls straight from the
  * claim into the frame. The replica is the widest object on the page on
  * purpose: everything after it is narrower, so the argument reads as opening
@@ -19,18 +19,18 @@ import { HERO_TRANSCRIPT } from "./hero-session"
  * It is drawn in the product's own tokens rather than the landing's, for the
  * same reason 04's pull request is drawn in GitHub's: the frame is a claim
  * about what the reader will actually see, so it has to be that thing and not
- * an illustration of it. It is now that thing literally — `hero-replica.tsx`
+ * an illustration of it. It is now that thing literally - `hero-replica.tsx`
  * imports the report screen's own components and feeds them a session
  * (`hero-session.ts`) instead of an API answer, so the frame cannot drift from
  * the screen it promises.
  *
  * The session is the destructive-command fixture's: a dropped database and a
  * recursive delete, neither of which the diff can carry. The findings name no
- * file because `detectDestructiveCommand` sets none — a dropped database is not
+ * file because `detectDestructiveCommand` sets none - a dropped database is not
  * a file, which is the same reason the diff has nothing to show.
  *
  * The head plays once, on a fixed clock rather than on an observer: it is above
- * the fold, so there is nothing to wait for. The order is the argument — claim,
+ * the fold, so there is nothing to wait for. The order is the argument - claim,
  * then its turn, then the lead, then the frame. Every step is `opacity` and
  * `transform` under `animation-fill-mode: both`, so the first frame is the
  * final layout with parts of it still transparent and nothing reflows. `reduce`
@@ -51,7 +51,7 @@ export async function Section01() {
         <Claim scale="pinnacle" className="mb-l-stack max-w-[16em] md:mb-8">
           {/* Two blocks rather than one balanced paragraph: the line break
               belongs on the full stop, and the second sentence is the turn the
-              whole claim is built on — it arrives once the first has been
+              whole claim is built on - it arrives once the first has been
               read, which is the shortest version of the argument the page
               then spends nine sections making. */}
           <span className="reveal block animate-hero-rise">
@@ -70,7 +70,7 @@ export async function Section01() {
           style={{ animationDelay: "300ms" }}
         >
           ISY reads the transcript the CLI already left on disk and returns one
-          checkable sentence about what happened in the session — with the file
+          checkable sentence about what happened in the session - with the file
           and with the moment.
         </p>
       </div>

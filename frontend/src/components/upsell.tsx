@@ -9,7 +9,7 @@ import { PRICING_PATH } from "@/lib/routes"
 import { cn } from "@/lib/utils"
 
 /**
- * Both halves of the only funnel this product has — a plan stopping someone,
+ * Both halves of the only funnel this product has - a plan stopping someone,
  * and them going to look at the plans. `surface` says which wall they hit; the
  * click alone would arrive at `/pricing` from four other places too.
  *
@@ -57,7 +57,7 @@ export function UpsellNote({
  * a lock is easier to read against the thing being sold than against an empty
  * frame. It is dimmed by a flat layer rather than blurred, and only lightly:
  * the screen has to stay recognisable. What lifts the card off it is its own
- * shadow and border, not a darker background — pushing the dim far enough to
+ * shadow and border, not a darker background - pushing the dim far enough to
  * separate them would hide the thing being sold.
  *
  * `inert` is the whole containment: the preview stays mounted, but no click,

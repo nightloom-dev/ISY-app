@@ -42,8 +42,8 @@ export function LineText({ line }: { line: { text: string; tokens?: CodeToken[] 
 /**
  * What a `Read` returned: the file, not the tool's transcript of it.
  *
- * Same shell as `UnifiedDiff` — path header, `raised` panel, one number column
- * — minus the sign column, which is the whole difference between a file and a
+ * Same shell as `UnifiedDiff` - path header, `raised` panel, one number column
+ * - minus the sign column, which is the whole difference between a file and a
  * change to one. The numbers are the file's own, carried over from the agent's
  * gutter (`report-view.ts:codeLines`), so a read that started at line 400 says
  * 400 rather than 1.

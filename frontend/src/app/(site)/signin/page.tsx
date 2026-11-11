@@ -7,13 +7,13 @@ import { SignInButton } from "@/components/sign-in-button"
 import { GITHUB_AUTH_PATH, PRIVACY_PATH, TERMS_PATH } from "@/lib/routes"
 
 export const metadata: Metadata = {
-  title: "Sign in — ISY",
+  title: "Sign in - ISY",
 }
 
 /**
  * What the server says went wrong, in the only vocabulary it sends: a code, and
  * never the body of GitHub's answer. A code this page does not know still gets
- * a sentence — the list is the server's to extend.
+ * a sentence - the list is the server's to extend.
  */
 const FAILURE_TEXT: Record<string, string> = {
   state_expired:
@@ -21,7 +21,7 @@ const FAILURE_TEXT: Record<string, string> = {
   github_denied:
     "GitHub did not authorise the sign-in. Nothing was shared, and you can try again whenever you like.",
   exchange_failed:
-    "GitHub would not finish the sign-in. Nothing changed on your account — one more try usually does it.",
+    "GitHub would not finish the sign-in. Nothing changed on your account - one more try usually does it.",
   profile_failed:
     "GitHub authorised the sign-in, but your account could not be read. Try again in a moment.",
 }
@@ -31,7 +31,7 @@ const FAILURE_FALLBACK = "The sign-in did not go through. Try again."
 const SCOPE_NOTES = [
   "Zero-scope authorization",
   "Read-only identity: your account id and login, nothing else",
-  "Repository access: none — the ISY GitHub App is installed separately",
+  "Repository access: none - the ISY GitHub App is installed separately",
 ]
 
 /**
@@ -43,7 +43,7 @@ const SCOPE_NOTES = [
  *
  * `returnTo` is passed along, not trusted. The server validates it before it
  * binds it to the OAuth `state`, and reads it from that binding on the way back
- * — so a doctored value here ends at `/dashboard` rather than anywhere else.
+ * - so a doctored value here ends at `/dashboard` rather than anywhere else.
  */
 export default async function SignInPage({
   searchParams,
@@ -59,7 +59,7 @@ export default async function SignInPage({
   const failure = typeof query.error === "string" ? query.error : undefined
   // A referral link points here rather than at the landing: this is the page
   // that turns a visitor into an account, and the code has to survive the round
-  // trip to GitHub. It is passed along, not trusted — the server shapes it,
+  // trip to GitHub. It is passed along, not trusted - the server shapes it,
   // binds it to the OAuth `state`, and redeems it only if the callback is the
   // one that created the account (`backend/server/src/routes/auth.ts`).
   const ref = typeof query.ref === "string" ? query.ref : undefined
@@ -70,7 +70,7 @@ export default async function SignInPage({
     (ref ? `&ref=${encodeURIComponent(ref)}` : "")
 
   // `Object.hasOwn`, not `??`: the code comes off the query string, and a plain
-  // object answers `toString` or `constructor` with a function — which is not
+  // object answers `toString` or `constructor` with a function - which is not
   // `undefined`, so the fallback would not fire and React would be handed a
   // function to render.
   const failureText = failure

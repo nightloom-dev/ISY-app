@@ -1,7 +1,7 @@
 /**
  * Markdown as the models actually write it, and nothing else.
  *
- * Signal bodies and agent prose both arrive as markdown — the one place it
+ * Signal bodies and agent prose both arrive as markdown - the one place it
  * renders by itself is the PR comment, and the notes are written for it. On the
  * page they used to land as literal `backticks` and `##`. This is the smallest
  * parser that fixes that: a line-level pass for blocks, one regex for the spans
@@ -9,7 +9,7 @@
  * whole string was in before.
  *
  * It answers with data, and `components/markdown.tsx` turns that into React
- * nodes — never an HTML string, so a transcript cannot smuggle markup into the
+ * nodes - never an HTML string, so a transcript cannot smuggle markup into the
  * page. The cost is a fixed vocabulary: tables, nested lists and links are not
  * in it. When one of them shows up in a real session, lex the markdown on the
  * server instead, in `pr/[id]/transcript/route.ts`, where Shiki already runs.
@@ -44,7 +44,7 @@ export function parseInline(text: string): Span[] {
   return spans
 }
 
-/** `checked` is set only on a task item — `- [ ]` or `- [x]`. */
+/** `checked` is set only on a task item - `- [ ]` or `- [x]`. */
 export type Item = { text: string; checked?: boolean }
 
 export type Block =

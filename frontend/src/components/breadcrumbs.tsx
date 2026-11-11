@@ -15,7 +15,7 @@ export interface BreadcrumbsProps {
   now: number
 }
 
-/** DESIGN_SYSTEM_PATCH §3 — no frame, no fill; it only names where you are. */
+/** DESIGN_SYSTEM_PATCH §3 - no frame, no fill; it only names where you are. */
 export function Breadcrumbs({
   repo,
   number,

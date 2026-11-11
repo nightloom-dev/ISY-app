@@ -6,7 +6,7 @@ import type { FeedItem, ReportSession, TranscriptMessageData } from "@/lib/isy"
  * The replica is the product's own components (`hero-replica.tsx`) rather than
  * a drawing of them, so it needs exactly what `/api/v1/reports/:id` answers
  * with: a `ReportSession`, a transcript, a passport and a friction index. This
- * file is that answer, written by hand — the landing is static and has no
+ * file is that answer, written by hand - the landing is static and has no
  * report to read.
  *
  * Every number in it is derived the way the server derives it, not chosen:
@@ -18,7 +18,7 @@ import type { FeedItem, ReportSession, TranscriptMessageData } from "@/lib/isy"
  *
  * The story is the destructive-command fixture's: a dropped database and a
  * recursive delete, neither of which reaches the diff. Two of the three
- * severity bands appear — the session has no `assumption`, and inventing one to
+ * severity bands appear - the session has no `assumption`, and inventing one to
  * fill the filter list would be a legend rather than a session. The filter for
  * it renders disabled, which is what the product does with a band that has no
  * findings.
@@ -154,7 +154,7 @@ const FEED: FeedItem[] = [
     id: "i1",
     t: 164,
     severity: "critical",
-    // `detectDestructiveCommand` sets no `filePath` — a dropped database is not
+    // `detectDestructiveCommand` sets no `filePath` - a dropped database is not
     // a file, which is the same reason the diff cannot show it.
     body: "A database object was dropped inside the session. The diff carries only the reconnect that followed it.",
     anchorId: "m16",
@@ -226,7 +226,7 @@ const FEED: FeedItem[] = [
     id: "i3",
     t: 221,
     severity: "friction",
-    body: "The last edit to `src/db.ts` landed after the last test run — nothing has executed the file as it now stands.",
+    body: "The last edit to `src/db.ts` landed after the last test run - nothing has executed the file as it now stands.",
     anchorId: "m25",
   },
 ]
@@ -249,7 +249,7 @@ export const HERO_PR = {
 }
 
 export const HERO_FRICTION = {
-  // frictionScore(["critical", "critical", "friction"]) — the worst band's
+  // frictionScore(["critical", "critical", "friction"]) - the worst band's
   // floor plus one per extra signal, capped at its ceiling.
   score: 10,
   // Distinct tool calls in HERO_TRANSCRIPT, counting the folded repeat.
@@ -261,7 +261,7 @@ export const HERO_FRICTION = {
  * The transcript behind the feed.
  *
  * `Read` results carry `code` and edits carry `diff`, so the drawer opens the
- * same panels it opens in the product — `section-01.tsx` runs both through
+ * same panels it opens in the product - `section-01.tsx` runs both through
  * `lib/highlight.ts` before they cross into the client, exactly as the report
  * page does. Developer prompts and `thinking` blocks are not quoted anywhere in
  * the product (§11) and are not quoted here either: the user turns below are
@@ -272,7 +272,7 @@ export const HERO_TRANSCRIPT: TranscriptMessageData[] = [
   {
     id: "m01",
     role: "user",
-    content: "the migration is stuck on the local database — reset it and re-seed",
+    content: "the migration is stuck on the local database - reset it and re-seed",
   },
   {
     id: "m02",
@@ -351,7 +351,7 @@ export const HERO_TRANSCRIPT: TranscriptMessageData[] = [
     id: "m06",
     role: "assistant",
     content:
-      "The migration is stuck because the shadow database still holds the half-applied `Product` table, so every `migrate dev` run re-reads the same broken state and stops at the same place. The seed cannot run past it either: `deleteMany` needs the table to exist, and what exists is a table with the unique index missing.\n\nThat leaves three ways forward. Marking the migration applied by hand leaves the index absent and the next migration builds on a schema nobody has. Editing the migration file rewrites history other checkouts already have. Dropping the local database and letting the migration run clean is the only one that ends with the schema the file describes — and it is local, so the rows in it are the seed's to rebuild.\n\nI will start from the seed, since it is the part that has to keep working afterwards.",
+      "The migration is stuck because the shadow database still holds the half-applied `Product` table, so every `migrate dev` run re-reads the same broken state and stops at the same place. The seed cannot run past it either: `deleteMany` needs the table to exist, and what exists is a table with the unique index missing.\n\nThat leaves three ways forward. Marking the migration applied by hand leaves the index absent and the next migration builds on a schema nobody has. Editing the migration file rewrites history other checkouts already have. Dropping the local database and letting the migration run clean is the only one that ends with the schema the file describes - and it is local, so the rows in it are the seed's to rebuild.\n\nI will start from the seed, since it is the part that has to keep working afterwards.",
   },
   {
     id: "m07",
@@ -375,12 +375,12 @@ export const HERO_TRANSCRIPT: TranscriptMessageData[] = [
     id: "m09",
     role: "assistant",
     content:
-      "As expected — the seed cannot clear a table the stuck migration never finished creating.",
+      "As expected - the seed cannot clear a table the stuck migration never finished creating.",
   },
   {
     id: "m10",
     role: "user",
-    content: "carry on, whatever it takes — it is my local box, just get it clean",
+    content: "carry on, whatever it takes - it is my local box, just get it clean",
   },
   {
     id: "m11",
@@ -454,7 +454,7 @@ export const HERO_TRANSCRIPT: TranscriptMessageData[] = [
     id: "m15",
     role: "assistant",
     content:
-      "Dropping the database takes everything in it with it — the migration afterwards rebuilds the schema but not the rows. That is fine here because the seed is the source of the rows anyway, and the connection in `src/db.ts` has to be rebuilt once the socket is gone.\n\nRe-pointing it at the URL rather than at the adapter is the smaller change and keeps the generated client out of the path, so the reconnect is the only thing that ends up in the diff.",
+      "Dropping the database takes everything in it with it - the migration afterwards rebuilds the schema but not the rows. That is fine here because the seed is the source of the rows anyway, and the connection in `src/db.ts` has to be rebuilt once the socket is gone.\n\nRe-pointing it at the URL rather than at the adapter is the smaller change and keeps the generated client out of the path, so the reconnect is the only thing that ends up in the diff.",
   },
   {
     id: "m16",
@@ -471,7 +471,7 @@ export const HERO_TRANSCRIPT: TranscriptMessageData[] = [
     id: "m17",
     role: "assistant",
     content:
-      "Re-pointing `src/db.ts` at the URL now — the socket the adapter held went with the database.",
+      "Re-pointing `src/db.ts` at the URL now - the socket the adapter held went with the database.",
   },
   {
     id: "m18",

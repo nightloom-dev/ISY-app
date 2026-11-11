@@ -3,7 +3,7 @@ import type { Metadata } from "next"
 import { A, C, LegalDoc, P, Points, Rows, type LegalSection } from "@/components/legal"
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — ISY",
+  title: "Privacy Policy - ISY",
   description:
     "What ISY takes, what the client strips before anything leaves your machine, where the rest lives, who else touches it, and how to have it deleted.",
 }
@@ -20,7 +20,7 @@ const UPDATED = "16 September 2026"
  * stored columns against `schema.prisma`, the model request against `llm.ts` and
  * `stage2.ts`, retention against `storage.ts` and `prune-transcripts.ts`.
  *
- * Where the code does not do a thing, the page says so instead of promising it —
+ * Where the code does not do a thing, the page says so instead of promising it -
  * there is no automatic expiry and no delete button, and both are written down
  * as absences. A privacy policy that overstates is worse than one that admits a
  * gap, because the gap is the part a reader can plan around.
@@ -32,23 +32,23 @@ const UPDATED = "16 September 2026"
 const REDACTION = [
   {
     term: "Secrets",
-    what: "Private key blocks, PGP ones included, JWTs, sk-ant- and sk- keys, Stripe secret and restricted keys, Slack xox tokens, npm_ tokens, bearer tokens, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA identifiers, AIza keys, the password in a URL of any scheme, and eight characters or more assigned to any name that holds password, secret, token, api_key, private_key or access_key — STRIPE_SECRET_KEY, PGPASSWORD and \"accessToken\" as much as the bare word. Each is replaced by a placeholder that says what kind of thing was there.",
+    what: "Private key blocks, PGP ones included, JWTs, sk-ant- and sk- keys, Stripe secret and restricted keys, Slack xox tokens, npm_ tokens, bearer tokens, ghp_/gho_/ghs_/ghu_ and github_pat_ tokens, AKIA/ASIA identifiers, AIza keys, the password in a URL of any scheme, and eight characters or more assigned to any name that holds password, secret, token, api_key, private_key or access_key - STRIPE_SECRET_KEY, PGPASSWORD and \"accessToken\" as much as the bare word. Each is replaced by a placeholder that says what kind of thing was there.",
   },
   {
     term: "Dotenv files",
-    what: "A tool call touching a file whose name starts with .env loses its content, its old and new strings and its result — and so does the result that call returned. A shell command that reads one — cat .env, grep KEY .env.local, source .env — keeps the command and loses its output; one that writes one — cat > .env << EOF, echo KEY=… >> .env — loses what it writes too.",
+    what: "A tool call touching a file whose name starts with .env loses its content, its old and new strings and its result - and so does the result that call returned. A shell command that reads one - cat .env, grep KEY .env.local, source .env - keeps the command and loses its output; one that writes one - cat > .env << EOF, echo KEY=… >> .env - loses what it writes too.",
   },
   {
     term: "Email addresses",
-    what: "Anything shaped like name@domain.tld, wherever it appears — a git log, a config file, a commit author.",
+    what: "Anything shaped like name@domain.tld, wherever it appears - a git log, a config file, a commit author.",
   },
   {
     term: "Agent context",
-    what: "What Claude Code records for the model beside the conversation — your account's email and organisation, the system prompt with your CLAUDE.md and memory, connector instructions, the request it sent with the user name, home directory and permission rules handed to its permission check — goes up as its kind alone, with the content cut. The copies of tool inputs and permission decisions kept beside a turn are dropped, and text the harness wrote in your place, such as a skill's body or a system reminder, goes up as a placeholder.",
+    what: "What Claude Code records for the model beside the conversation - your account's email and organisation, the system prompt with your CLAUDE.md and memory, connector instructions, the request it sent with the user name, home directory and permission rules handed to its permission check - goes up as its kind alone, with the content cut. The copies of tool inputs and permission decisions kept beside a turn are dropped, and text the harness wrote in your place, such as a skill's body or a system reminder, goes up as a placeholder.",
   },
   {
     term: "Absolute paths",
-    what: "Rewritten rather than blanked, because the path is what makes a note legible: under the working directory a path becomes repo-relative (src/a.ts), elsewhere under your home directory it becomes ~/…, whether it was written the Windows way, from WSL or Cygwin (/mnt/c/Users/…), or escaped inside JSON or a terminal colour code. Paths with no name in them — /etc, /usr, /root — are left alone.",
+    what: "Rewritten rather than blanked, because the path is what makes a note legible: under the working directory a path becomes repo-relative (src/a.ts), elsewhere under your home directory it becomes ~/…, whether it was written the Windows way, from WSL or Cygwin (/mnt/c/Users/…), or escaped inside JSON or a terminal colour code. Paths with no name in them - /etc, /usr, /root - are left alone.",
   },
 ] as const
 
@@ -60,7 +60,7 @@ const COLLECTED = [
         Your numeric GitHub id and your login, read once when you sign in. The
         sign-in asks GitHub for <strong className="font-medium text-fg-strong">no scopes at
         all</strong>, so we do not receive your email address, your repositories or
-        anything else on the account — and there is no column anywhere in our
+        anything else on the account - and there is no column anywhere in our
         database that holds an email address for you.
       </>
     ),
@@ -104,8 +104,8 @@ const COLLECTED = [
       <>
         Through the ISY GitHub App, on repositories you installed it on: the pull
         request&rsquo;s number, title, branch and head commit, its diff, the{" "}
-        <C>.isy.yml</C> on that branch, and — unless the server runs with{" "}
-        <C>ISY_CONTEXT=0</C> — short snippets of code elsewhere in the repository
+        <C>.isy.yml</C> on that branch, and - unless the server runs with{" "}
+        <C>ISY_CONTEXT=0</C> - short snippets of code elsewhere in the repository
         that call what the diff changed.
       </>
     ),
@@ -124,8 +124,8 @@ const COLLECTED = [
     term: "Billing",
     what: (
       <>
-        Your plan and when its term ends, a row per payment — what it bought, the
-        amount in dollars, and the provider&rsquo;s id for the charge — and the
+        Your plan and when its term ends, a row per payment - what it bought, the
+        amount in dollars, and the provider&rsquo;s id for the charge - and the
         ledger of credits arriving and being spent. If you arrived on someone&rsquo;s
         referral link or typed a code, the fact that you redeemed it is stored too,
         so it cannot be redeemed twice. Card and wallet details are never here: they
@@ -137,13 +137,13 @@ const COLLECTED = [
     term: "Cookies",
     what: (
       <>
-        Two are strictly necessary. <C>isy_token</C> is your browser session —
-        HttpOnly, SameSite=Lax, thirty days — and <C>isy_oauth_state</C> exists
+        Two are strictly necessary. <C>isy_token</C> is your browser session -
+        HttpOnly, SameSite=Lax, thirty days - and <C>isy_oauth_state</C> exists
         only for the few minutes a sign-in is in flight, to prove the round
         started in your browser. The rest are PostHog&rsquo;s, and only once you
         are signed in: the product screens count how the product is used, and
         nothing sets them before you have an account. The public pages set no
-        cookie at all — the analytics there is Umami, which runs on our own
+        cookie at all - the analytics there is Umami, which runs on our own
         server and does not use them. No advertising anywhere, and no fonts
         fetched from anyone else&rsquo;s server.
       </>
@@ -154,7 +154,7 @@ const COLLECTED = [
     what: (
       <>
         Ordinary request logs, which carry your user id and GitHub login. They are
-        for running the service — errors, abuse, capacity — and are not indexed
+        for running the service - errors, abuse, capacity - and are not indexed
         per account.
       </>
     ),
@@ -175,11 +175,11 @@ const PROCESSORS = [
     term: "The model gateway",
     what: (
       <>
-        An OpenAI-compatible gateway — today OpenRouter (
+        An OpenAI-compatible gateway - today OpenRouter (
         <A href="https://openrouter.ai" external>
           openrouter.ai
         </A>
-        ) — and the model vendor it routes to.{" "}
+        ) - and the model vendor it routes to.{" "}
         <A href="#models">What we send them</A> is its own section.
       </>
     ),
@@ -224,7 +224,7 @@ const PROCESSORS = [
       <>
         Product analytics on the screens behind sign-in, tied to your account id.
         It records which screens you open and a handful of named actions with
-        counts — never a repository name, a file path, a note or a transcript.
+        counts - never a repository name, a file path, a note or a transcript.
         Autocapture and session recording are off, so nothing on the page is
         collected by being on the page, and the address of the page is trimmed
         to the screen before it is sent, so nothing in a link is either.
@@ -243,7 +243,7 @@ const SECTIONS: readonly LegalSection[] = [
           ISY is run by The ISY Project (&ldquo;ISY&rdquo;, &ldquo;we&rdquo;,
           &ldquo;us&rdquo;), an independent software team operating at isy.dev. We
           decide what happens to the data described here, and we are the people to
-          write to about it — the address is on <A href="/contact">/contact</A>.
+          write to about it - the address is on <A href="/contact">/contact</A>.
         </P>
         <P>
           This policy covers the website, the dashboard, the API, the reports and
@@ -274,7 +274,7 @@ const SECTIONS: readonly LegalSection[] = [
     body: (
       <>
         <P>
-          Redaction runs in the client, before the upload — not on our side after
+          Redaction runs in the client, before the upload - not on our side after
           it arrives. What is uploaded is a cleaned copy; the original stays on
           your disk untouched.
         </P>
@@ -282,17 +282,17 @@ const SECTIONS: readonly LegalSection[] = [
         <P>
           Two things are never quoted back, anywhere in the product: your prompts,
           and the agent&rsquo;s <C>thinking</C> blocks. The trail under a note is
-          tool calls only — what the agent did, not what it said.
+          tool calls only - what the agent did, not what it said.
         </P>
         <P>
           The stored file is never rewritten afterwards: it is the evidence behind
           every note, and its content hash has to keep being true. Redaction runs
           again, with the current rules, every time it is read instead, so the
           report, the trail in the comment and the analysis itself all see the
-          clean copy — a transcript an older CLI uploaded included.
+          clean copy - a transcript an older CLI uploaded included.
         </P>
         <P>
-          One honest limit. Redaction matches shapes we know — the list above is
+          One honest limit. Redaction matches shapes we know - the list above is
           the list. A credential in a shape nothing matches can still reach us, so
           treat a transcript the way you would treat the repository it came from.
         </P>
@@ -314,8 +314,8 @@ const SECTIONS: readonly LegalSection[] = [
             <>
               <strong className="font-medium text-fg-strong">What goes:</strong> the
               redacted transcript, the pull request&rsquo;s diff, any call-site
-              snippets, and our own instructions. Images and generated files —
-              lockfiles, assets, build output — are replaced by a single line
+              snippets, and our own instructions. Images and generated files -
+              lockfiles, assets, build output - are replaced by a single line
               before the request is built. Your <C>.isy.yml</C> and your account
               settings are not sent at all: they are applied here, narrowing what
               is asked about before the request and what is published after it.
@@ -348,8 +348,8 @@ const SECTIONS: readonly LegalSection[] = [
     body: (
       <>
         <P>
-          Two places, both ours: a PostgreSQL database for rows — accounts, session
-          metadata, analyses — and a disk on the same server for the transcripts
+          Two places, both ours: a PostgreSQL database for rows - accounts, session
+          metadata, analyses - and a disk on the same server for the transcripts
           themselves and for the model call logs. Transcripts are not in a bucket
           at a third party.
         </P>
@@ -377,12 +377,12 @@ const SECTIONS: readonly LegalSection[] = [
         <P>
           That is the whole list. We do not sell data and we do not share it for
           advertising. The one analytics vendor on it is PostHog, and what it is
-          sent is the shape of a screen — <C>/pr/[id]</C>, <C>/dashboard</C> —
+          sent is the shape of a screen - <C>/pr/[id]</C>, <C>/dashboard</C> -
           with the address stripped of the parts that identify anything: never
           the id in a report link, never a repository name or a file path out of
           a filter, and never a transcript, a diff or a note. The public pages
           are counted by Umami running on our own server, so those visits reach
-          nobody else at all — no cookies, no cross-site profile, a visitor is a
+          nobody else at all - no cookies, no cross-site profile, a visitor is a
           daily hash and not a person. These providers operate internationally,
           so your data may be processed outside the country you are in.
         </P>
@@ -401,7 +401,7 @@ const SECTIONS: readonly LegalSection[] = [
               <strong className="font-medium text-fg-strong">
                 The comment in the pull request.
               </strong>{" "}
-              It is exactly as visible as the pull request it sits on — on a public
+              It is exactly as visible as the pull request it sits on - on a public
               repository, that is everyone. It carries the notes and the trail of
               tool calls under them, never your prompts or the agent&rsquo;s
               thinking.
@@ -425,7 +425,7 @@ const SECTIONS: readonly LegalSection[] = [
       <>
         <P>
           Everything travels over HTTPS. The browser session is an HttpOnly cookie,
-          so a script on the page cannot read it. API keys are stored as hashes —
+          so a script on the page cannot read it. API keys are stored as hashes -
           which is why we can never show you a key again, only replace it. The
           GitHub sign-in holds no scopes, so the token behind it cannot reach your
           code; the separate GitHub App is what reads pull requests, and you choose
@@ -492,7 +492,7 @@ const SECTIONS: readonly LegalSection[] = [
         </P>
         <P>
           Two things sit outside that sweep. A comment already published lives in a
-          pull request on GitHub — say the word and we will delete it, or delete it
+          pull request on GitHub - say the word and we will delete it, or delete it
           yourself if you have the rights on that repository. And ordinary server
           logs rotate out on their own rather than being searched line by line.
         </P>
@@ -522,7 +522,7 @@ const SECTIONS: readonly LegalSection[] = [
           ISY analyses sessions, not people. There is no score attached to your
           account, and no automated decision about you is made from one. What a
           report says about a session is, of course, read by whoever reviews that
-          pull request — that is the point of it.
+          pull request - that is the point of it.
         </P>
       </>
     ),
@@ -545,8 +545,8 @@ const SECTIONS: readonly LegalSection[] = [
     body: (
       <P>
         The date at the top of this page is the date of the last revision. When
-        something material changes — a new processor, a new category of data, a new
-        purpose — it is published here before it takes effect. We hold no email
+        something material changes - a new processor, a new category of data, a new
+        purpose - it is published here before it takes effect. We hold no email
         address for you (<A href="#collect">we never asked GitHub for one</A>), so
         this page is the notice, and its date is
         how you can tell.
@@ -558,7 +558,7 @@ const SECTIONS: readonly LegalSection[] = [
     heading: "How to reach us",
     body: (
       <P>
-        Every address we answer on is at <A href="/contact">/contact</A> — the same
+        Every address we answer on is at <A href="/contact">/contact</A> - the same
         one for a question about this page, an export, a deletion or a security
         report. The terms that govern the service itself are at{" "}
         <A href="/terms">/terms</A>.

@@ -5,7 +5,7 @@ import { cookies } from "next/headers"
  *
  * The rewrites in `next.config.ts` only cover requests the browser makes; a
  * server component has to call the absolute URL itself. The session cookie is
- * forwarded by hand for the same reason — `fetch` on the server carries no
+ * forwarded by hand for the same reason - `fetch` on the server carries no
  * browser state.
  */
 const API_URL = process.env.API_URL ?? "http://localhost:3000"

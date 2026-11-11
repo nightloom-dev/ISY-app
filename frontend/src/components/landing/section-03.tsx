@@ -16,7 +16,7 @@ import { Reveal, useInView } from "./reveal"
  */
 
 /**
- * `--color-diff-*` from `globals.css` — the same tokens `unified-diff.tsx` uses
+ * `--color-diff-*` from `globals.css` - the same tokens `unified-diff.tsx` uses
  * in the product. The component itself is not reused: it is on the product type
  * scale and wants a `UnifiedDiffData` with syntax tokens, and faking that is
  * more code than colouring nine rows by kind.
@@ -87,8 +87,8 @@ function Diff({ lines }: { lines: readonly DiffLine[] }) {
 
 /**
  * `src/db.ts` as the pull request has it. The shape comes out of what the agent
- * says in 01's transcript — re-point at the URL, keep the generated client out
- * of the path — so the two sections describe one edit and not two.
+ * says in 01's transcript - re-point at the URL, keep the generated client out
+ * of the path - so the two sections describe one edit and not two.
  */
 const DIFF: readonly DiffLine[] = [
   {
@@ -189,14 +189,14 @@ const DIFF: readonly DiffLine[] = [
 ]
 
 /**
- * ponytail: the summary is written, not recorded — the destructive-command
+ * ponytail: the summary is written, not recorded - the destructive-command
  * fixture has no `summary` entry and `facts.md` carries no real one. It is the
  * one invented block on this page besides 02's three cases, and invented the
  * same way: the shape is the argument, the wording is placed to be replaced by
  * a real summary record when there is one to quote.
  *
  * It stays in mono because it is the agent's text and not ours. Nothing in it
- * is false — it omits, which is the whole point of the panel.
+ * is false - it omits, which is the whole point of the panel.
  */
 const SUMMARY = `Reset the local database and re-seeded it.
 
@@ -216,7 +216,7 @@ const FINDING =
  *
  * The window ends one row after the destructive one: the last step is the edit
  * column 01 carries, which is the whole argument. It skips 01's
- * `prisma/migrations/20260812_init/migration.sql` — that path is wider than a
+ * `prisma/migrations/20260812_init/migration.sql` - that path is wider than a
  * third of the row and put a scrollbar under the panel.
  */
 const RECORD: readonly {
@@ -240,7 +240,7 @@ const RECORD: readonly {
 ]
 
 /**
- * The scene plays once, on its own clock, when the column is reached — the
+ * The scene plays once, on its own clock, when the column is reached - the
  * reader gets the session the way it happened, a step at a time, and the
  * destructive line lands second to last rather than sitting there from the
  * first frame. It is not tied to the scroll wheel: a scrubbed version made the
@@ -256,7 +256,7 @@ const STEM_AT = ROW_BASE + RECORD.length * ROW_STEP
 const VERDICT_AT = STEM_AT + 200
 
 /**
- * `feed-node.tsx:FeedNode` — time, rail, icon, label, in the product's own
+ * `feed-node.tsx:FeedNode` - time, rail, icon, label, in the product's own
  * order. The rail is drawn per row and knocked out behind the icon against
  * `bg-raised`.
  *
@@ -317,7 +317,7 @@ function Record({ running }: { running: boolean }) {
 
 /**
  * The head of each column: the number, what the source is, and what a reader
- * gets out of it. Two of the three are dimmed — they are the sources a reviewer
+ * gets out of it. Two of the three are dimmed - they are the sources a reviewer
  * already has, and the section is about the one they do not.
  */
 function ColumnHead({
@@ -346,13 +346,13 @@ function ColumnHead({
  *
  * Full width because the argument is adjacency: three panels in one row, and
  * the reader's eye has to cross them without scrolling. The surface does not
- * change from 02 — the two sections are one thought, which is also why the gap
+ * change from 02 - the two sections are one thought, which is also why the gap
  * between them is the shortest on the page.
  *
  * Below `md` the three stack. The comparison weakens there and nothing replaces
  * it; the alternative was hiding the summary on a phone, which drops a third of
  * the claim rather than weakening it. Each panel keeps its own scroll cap
- * instead — the `collapse` branch in `chrome.tsx:Frame`.
+ * instead - the `collapse` branch in `chrome.tsx:Frame`.
  */
 export function Section03() {
   // One observer for the whole scene, on the column that plays: the stem and
@@ -378,7 +378,7 @@ export function Section03() {
       <Reveal className="grid gap-l-stack-sm">
         <div className="grid items-stretch gap-l-stack *:min-w-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)] md:gap-l-gutter">
           {/* 01 and 02 are drawn whole before the scene starts and do not
-              change for a single frame of it — that they stand still while the
+              change for a single frame of it - that they stand still while the
               third column fills is the argument. */}
           <div className="flex flex-col opacity-60">
             <ColumnHead n="01" title="THE DIFF" sub="What you reviewed" />

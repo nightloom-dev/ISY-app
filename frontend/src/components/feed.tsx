@@ -15,7 +15,7 @@ export interface FeedProps {
 }
 
 /**
- * DESIGN_SYSTEM §4 — [56px time][24px rail][1fr content]. Every row draws its
+ * DESIGN_SYSTEM §4 - [56px time][24px rail][1fr content]. Every row draws its
  * own share of the rail, so it runs unbroken down the whole feed.
  */
 export function Feed({
@@ -25,7 +25,7 @@ export function Feed({
   onSelectNode,
   onOpenInsight,
 }: FeedProps) {
-  // One session of a report can be empty — a transcript that is gone, or a run
+  // One session of a report can be empty - a transcript that is gone, or a run
   // the budget did not reach. The empty state belongs to the page, not here.
   if (items.length === 0) return null
 
@@ -93,7 +93,7 @@ export function Feed({
   )
 }
 
-/** DESIGN_SYSTEM §8 — no illustration, no icon. Shown when no section has a row. */
+/** DESIGN_SYSTEM §8 - no illustration, no icon. Shown when no section has a row. */
 export function FeedEmpty() {
   return (
     <div className="flex flex-1 items-center justify-center">

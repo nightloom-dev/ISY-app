@@ -31,7 +31,7 @@ type Status = "idle" | "working" | "error"
 
 /**
  * The terminal `isy init` left waiting: still waiting, given its key, or out of
- * the picture — never there, or the pairing had gone by the time the key was
+ * the picture - never there, or the pairing had gone by the time the key was
  * made.
  */
 type Handoff = "waiting" | "sent" | "off"
@@ -40,7 +40,7 @@ type Handoff = "waiting" | "sent" | "off"
  * The keys this account signs with.
  *
  * A key is what `isy init` binds a machine with, and it is the same grant the
- * cookie in this browser carries — so the browser's own session is in the list,
+ * cookie in this browser carries - so the browser's own session is in the list,
  * marked. The screen is built around the one fact that cannot be undone: the
  * token is shown once, by the response that creates it, because only its hash
  * is kept. Everything else here is a name and two dates.
@@ -56,7 +56,7 @@ export function ApiKeysView({
   const [name, setName] = useState("")
   const [status, setStatus] = useState<Status>("idle")
   const [error, setError] = useState<string | null>(null)
-  /** The token just minted. Null once the reader dismisses it — it does not come back. */
+  /** The token just minted. Null once the reader dismisses it - it does not come back. */
   const [fresh, setFresh] = useState<{ token: string; key: ApiKey } | null>(null)
   /** Where the terminal that opened this page stands. `off` once it is out of it. */
   const [handoff, setHandoff] = useState<Handoff>(connect ? "waiting" : "off")
@@ -65,15 +65,15 @@ export function ApiKeysView({
    * Whether the next key goes to the terminal or only to the screen.
    *
    * Only the first one does. A second key made on the same visit is a key for
-   * somewhere else — the terminal already has what it was waiting for, and it
+   * somewhere else - the terminal already has what it was waiting for, and it
    * stopped asking the moment it got it.
    */
   const handingOver = connect !== null && handoff === "waiting"
 
   // What the plan limits is keys a machine signs with. This browser's own
   // session is a row in the same list (marked, because the screen offers to
-  // revoke it) but the server does not count it — `routes/keys.ts` asks for
-  // `kind: "cli"` — and counting it here left an account on a one-key plan
+  // revoke it) but the server does not count it - `routes/keys.ts` asks for
+  // `kind: "cli"` - and counting it here left an account on a one-key plan
   // looking at a disabled form the moment it signed in.
   const issued = keys.filter((key) => key.kind === "cli").length
   const full = issued >= max
@@ -85,7 +85,7 @@ export function ApiKeysView({
     try {
       // Two doors to the same key (`routes/keys.ts:issueCliKey`). The pairing
       // one also hands it to the terminal, and refuses before minting anything
-      // if that terminal is no longer there — so a dead code costs a click
+      // if that terminal is no longer there - so a dead code costs a click
       // rather than the one key the plan allows.
       const response = await fetch(
         handingOver
@@ -142,7 +142,7 @@ export function ApiKeysView({
       // Revoking the key this browser signed in with is a sign-out: the cookie
       // came back cleared, so refreshing the page here would only bounce
       // through GitHub and hand out a new one. `replace` for the reason
-      // `SignOut` uses it — this page now needs a sign-in, and Back should not
+      // `SignOut` uses it - this page now needs a sign-in, and Back should not
       // walk into it.
       if (key.current) {
         router.replace("/")
@@ -209,7 +209,7 @@ export function ApiKeysView({
                   on that machine opens this page and takes the key it makes
                   here straight back to the terminal that is waiting; nothing
                   needs to be typed there. The key is shown once, when it is
-                  made — only its hash is stored, so a lost one is replaced
+                  made - only its hash is stored, so a lost one is replaced
                   rather than recovered.
                 </p>
               </div>
@@ -261,7 +261,7 @@ export function ApiKeysView({
                 </form>
                 <p className="px-1 pb-2 text-meta text-fg-muted">
                   {full
-                    ? `${max} keys are active already — revoke one to make room.`
+                    ? `${max} keys are active already - revoke one to make room.`
                     : handingOver
                       ? "The name is for you. The key goes to the waiting terminal."
                       : "The name is for you. It is never sent anywhere but here."}
@@ -331,7 +331,7 @@ export function ApiKeysView({
           <h2 className="eyebrow text-fg-muted">Revoking</h2>
           <p className="text-meta text-fg-muted">
             A revoked key stops working at once, on every machine that holds it.
-            Sessions already uploaded stay — the key is how they arrived, not
+            Sessions already uploaded stay - the key is how they arrived, not
             what they belong to.
           </p>
           <p className="text-meta text-fg-muted">
@@ -359,8 +359,8 @@ function Step({ n, children }: { n: number; children: React.ReactNode }) {
  * The terminal that opened this page, and where it stands.
  *
  * It is above everything else for the reason it exists: a reader who arrived
- * here from `isy init` came to do one thing, and the rest of the screen — the
- * list, the plan, the revoking — is the answer to a different visit.
+ * here from `isy init` came to do one thing, and the rest of the screen - the
+ * list, the plan, the revoking - is the answer to a different visit.
  *
  * The code is printed rather than hidden. It is not a secret and it is not the
  * connection: this page is reached by a link, and a link can be sent by
@@ -402,12 +402,12 @@ function ConnectPanel({
             {state === "sent" ? (
               <>
                 The key is on its way to that terminal, which stores it and
-                installs the hooks by itself. Nothing is left to type there —
+                installs the hooks by itself. Nothing is left to type there -
                 this page can be closed.
               </>
             ) : state === "off" ? (
               <>
-                That terminal is no longer waiting — the code was used, or the
+                That terminal is no longer waiting - the code was used, or the
                 ten minutes ran out. Make a key here and paste it into the
                 terminal, or run{" "}
                 <code className="font-mono text-code text-fg">
@@ -424,7 +424,7 @@ function ConnectPanel({
             ) : (
               <>
                 A terminal is waiting for a key. Create one below and it goes
-                back there by itself — nothing to copy, nothing to type.
+                back there by itself - nothing to copy, nothing to type.
               </>
             )}
           </p>
@@ -446,7 +446,7 @@ function ConnectPanel({
 
 /**
  * The one time the token is on screen. It carries the command rather than only
- * the string, because the command is what the reader is about to go and run —
+ * the string, because the command is what the reader is about to go and run -
  * and a token pasted into the wrong half of it is a key spent for nothing.
  *
  * Shown even when the terminal already has it: the reader may want it for a
@@ -467,8 +467,8 @@ function FreshKey({
         <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-friction" />
         <p className="text-meta text-fg">
           {delivered
-            ? "The terminal has it. Copy it too if you want it anywhere else — this is the only time it is shown, the server keeps its hash and nothing else."
-            : "Copy it now. This is the only time it is shown — the server keeps its hash and nothing else."}
+            ? "The terminal has it. Copy it too if you want it anywhere else - this is the only time it is shown, the server keeps its hash and nothing else."
+            : "Copy it now. This is the only time it is shown - the server keeps its hash and nothing else."}
         </p>
       </div>
 
@@ -502,7 +502,7 @@ function Field({ label, value }: { label: string; value: string }) {
 
 /**
  * `navigator.clipboard` exists only in a secure context, and `http://<host>` is
- * not one — the API is not merely refused there, it is absent, so the old call
+ * not one - the API is not merely refused there, it is absent, so the old call
  * threw on the property access and the button did nothing at all. That is the
  * worst possible answer on the one screen where the value cannot be shown
  * again: the reader clicks, sees nothing, and reloads the token away.
@@ -573,7 +573,7 @@ function CopyButton({
 }
 
 /**
- * One row. Revoking asks twice — the click that does it cannot be taken back,
+ * One row. Revoking asks twice - the click that does it cannot be taken back,
  * and on the browser's own key it also ends the session reading the page.
  */
 function KeyRow({

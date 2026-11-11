@@ -12,7 +12,7 @@ const INSTALL_URL = "https://github.com/apps/iseeyaai"
  * Install and pairing on one line, because `CopyCommand` copies one line and a
  * reader who has never installed the CLI has nothing for a bare `isy init` to
  * run. The bin is `isy` whatever the package is called, so everything after
- * this — and every hook — is the short name.
+ * this - and every hook - is the short name.
  */
 const COMMAND = "npm install -g @nightloom/isy && isy init"
 
@@ -36,7 +36,7 @@ function Step({ n, title }: { n: string; title: string }) {
  * 09 · narrow · raised · 96 · normal · low density · mobile: stack
  *
  * The last surface change, and the narrowest column since 05. The claim names
- * two steps, so the section is two boxes rather than one column of prose —
+ * two steps, so the section is two boxes rather than one column of prose -
  * one per step, side by side, in the order they are done. Everything the CLI
  * prints beyond "it worked" belongs in the docs, not here.
  */
@@ -92,7 +92,7 @@ export function Section09() {
           <div className="grid gap-l-stack p-4">
             <Caption>
               ISY is in open beta. Sign in with GitHub and the dashboard is yours
-              right away — no invite, no line to wait in.
+              right away - no invite, no line to wait in.
             </Caption>
             <a
               href={SIGN_IN_PATH}

@@ -21,7 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 export interface Finding {
   id: string
   sessionId: string
-  /** Which section it sits in — printed only when the report has several. */
+  /** Which section it sits in - printed only when the report has several. */
   sessionIndex: number
   /** Seconds into that section, on the same clock the feed prints. */
   t: number
@@ -45,7 +45,7 @@ export interface SummaryPanelProps {
 }
 
 /**
- * COMPONENTS §E — the PR passport. When the drawer opens it collapses to a
+ * COMPONENTS §E - the PR passport. When the drawer opens it collapses to a
  * 56px rail (IDE pattern) so the feed keeps enough width to compare against
  * the trace.
  */
@@ -136,7 +136,7 @@ export function SummaryPanel({
 
         {/* The map of the report. A five-hour session is five screens of rows
             between one note and the next, and the notes are what the reader
-            came for — so they get an index that says what they are, not only
+            came for - so they get an index that says what they are, not only
             where they are. */}
         {total > 0 && (
           <>
@@ -189,8 +189,8 @@ export function SummaryPanel({
 
 /**
  * A finding as a line in the panel: what it says first, when it happened after.
- * Clicking it is the same act as clicking the card — the drawer opens on the
- * trace — with the feed scrolled to the card as well.
+ * Clicking it is the same act as clicking the card - the drawer opens on the
+ * trace - with the feed scrolled to the card as well.
  */
 function FindingLink({
   finding,

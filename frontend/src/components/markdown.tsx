@@ -28,7 +28,7 @@ export function InlineMd({ text }: { text: string }) {
 
 /**
  * A task item. The box is an icon rather than a disabled `input`: nothing here
- * is a control — the list is a snapshot of what the agent had ticked off, and a
+ * is a control - the list is a snapshot of what the agent had ticked off, and a
  * real checkbox invites a click that would mean nothing.
  */
 function Task({ item }: { item: Item }) {

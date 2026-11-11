@@ -1,8 +1,8 @@
 import { Caption, Claim, Section, Split } from "./chrome"
 
 /**
- * `commands/commit.ts:formatCommit` — prompt is muted, user input is strong,
- * program output is base fg. Replica matches `ISY: 3 possible signals…` — the
+ * `commands/commit.ts:formatCommit` - prompt is muted, user input is strong,
+ * program output is base fg. Replica matches `ISY: 3 possible signals…` - the
  * three stage 0 candidates of session 1, in the categories stage 0 can reach.
  *
  * The terminal is the moment of the commit; the pull request beside it is the
@@ -17,7 +17,7 @@ import { Caption, Claim, Section, Split } from "./chrome"
  *
  * Two destinations, side by side, because the claim is that there are exactly
  * two and no third: the terminal the developer just committed in, and the pull
- * request they were going to open anyway. Padding goes back up to 120 — this is
+ * request they were going to open anyway. Padding goes back up to 120 - this is
  * the last section before the turn, and it needs air on both sides of it.
  */
 export function Section04() {
@@ -65,14 +65,14 @@ export function Section04() {
 
           <div className="grid gap-4 px-4 py-4">
             <p className="text-l-body font-semibold text-gh-fg">
-              🔍 ISY — agent session notes
+              🔍 ISY - agent session notes
             </p>
 
             <div className="grid gap-1.5">
               <p className="font-mono text-l-code-sm leading-snug text-gh-fg-muted">
                 {/* The chip is stage 2's `files[0]`, not stage 0's `filePath`:
-                    `detectDestructiveCommand` sets no path — a dropped database
-                    is not a file — but the signal still names where a reviewer
+                    `detectDestructiveCommand` sets no path - a dropped database
+                    is not a file - but the signal still names where a reviewer
                     has to look, which is the reconnect the drop forced. */}
                 <span className="font-semibold text-gh-fg">Destructive command</span>
                 {" · high · 90% · "}

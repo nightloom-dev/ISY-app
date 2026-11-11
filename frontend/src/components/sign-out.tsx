@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 
 /**
  * The only way out of the product. `POST /auth/logout` revokes the `ApiToken`
- * the cookie carries and clears the cookie — the CLI's token is a different row
+ * the cookie carries and clears the cookie - the CLI's token is a different row
  * and keeps working, which is the point of revoking one rather than all.
  *
  * The request goes to the relative path on purpose: the rewrite in

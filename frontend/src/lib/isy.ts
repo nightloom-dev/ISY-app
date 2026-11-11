@@ -28,7 +28,7 @@ export type FeedNodeData = {
   kind: NodeKind
   label: string
   hasTrace: boolean
-  /** What the call was about — a file basename. Runs are cut on it. */
+  /** What the call was about - a file basename. Runs are cut on it. */
   target?: string
   /** The path the label shortened. Absent when the label already shows it whole. */
   path?: string
@@ -84,7 +84,7 @@ export type AgentKind =
 
 export type Threshold = "ok" | "friction" | "critical"
 
-/** DESIGN_SYSTEM §6 — fourteen event types collapsed into seven groups. */
+/** DESIGN_SYSTEM §6 - fourteen event types collapsed into seven groups. */
 export const KIND_ICON: Record<NodeKind, LucideIcon> = {
   message: MessageSquare,
   thinking: Brain,
@@ -95,7 +95,7 @@ export const KIND_ICON: Record<NodeKind, LucideIcon> = {
   meta: ListTodo,
 }
 
-/** COMPONENTS §B — plural label per group kind, named after what a human recognises. */
+/** COMPONENTS §B - plural label per group kind, named after what a human recognises. */
 export const KIND_PLURAL: Record<NodeKind, string> = {
   message: "messages",
   thinking: "reasoning steps",
@@ -123,7 +123,7 @@ export const SEVERITY_ORDER: Severity[] = ["critical", "friction", "assumption"]
 /**
  * Tailwind cannot build class names at runtime, so every token-backed class is
  * spelled out here. `hoverBorder` / `hoverBg` derive the 45% border and the
- * "+2%" fill from the same token via color-mix — no literal colours.
+ * "+2%" fill from the same token via color-mix - no literal colours.
  */
 export const SEVERITY_CLASS: Record<
   Severity,
@@ -172,7 +172,7 @@ export const SEVERITY_CLASS: Record<
   },
 }
 
-/** DESIGN_SYSTEM_PATCH §1 — CLEAN is the first of the three allowed greens. */
+/** DESIGN_SYSTEM_PATCH §1 - CLEAN is the first of the three allowed greens. */
 export const THRESHOLD_CLASS: Record<
   Threshold,
   { fg: string; bg: string; line: string }
@@ -284,7 +284,7 @@ export type ActivePR = PRSummary & {
 
 /**
  * Why a run said what it said (`history.ts:verdictOf`). Derived server-side
- * from the outcome and the stage the cascade stopped at — silence is a decision
+ * from the outcome and the stage the cascade stopped at - silence is a decision
  * with a reason, and the history log is where the reason is printed.
  */
 export type Verdict =
@@ -343,7 +343,7 @@ export type HistoryRow = {
   score: number
   durationSec: number
   insightCount: number
-  /** Runs on this pull request inside the window — how long the chain is. */
+  /** Runs on this pull request inside the window - how long the chain is. */
   runs: number
   href: string
 }
@@ -407,7 +407,7 @@ export type SpendSummary = {
 /**
  * The one window on the history screen: the log, the trend strip and every
  * panel beside them are counted over it. Weeks, because the trend buckets by
- * week — a window shorter than a few of them would be a chart with two bars.
+ * week - a window shorter than a few of them would be a chart with two bars.
  */
 export const HISTORY_WINDOWS = [
   { weeks: 4, label: "4 weeks" },
@@ -461,7 +461,7 @@ export const CATEGORY_LABEL: Record<string, string> = {
   stale_context: "Resumed on stale context",
 }
 
-/** The CLI as a person names it — for panels with room for the whole word. */
+/** The CLI as a person names it - for panels with room for the whole word. */
 export const AGENT_LABEL: Record<AgentKind, string> = {
   "claude-code": "Claude Code",
   "codex-cli": "Codex CLI",
@@ -492,14 +492,14 @@ export function isPaidTier(tier: UserTier): boolean {
 export interface HotSpotPeriodOption {
   id: HotSpotPeriod
   label: string
-  /** Needs any paid plan — Solo is the cheapest, which is what the lock names. */
+  /** Needs any paid plan - Solo is the cheapest, which is what the lock names. */
   paidOnly?: boolean
 }
 
 /**
  * Which periods each plan may ask for. The line between them is the server's
  * `FREE_WINDOW_DAYS` (`backend/server/src/account.ts`), which clamps free to a
- * day — so everything up to a day is unlocked here and everything past it is
+ * day - so everything up to a day is unlocked here and everything past it is
  * not. A lock drawn stricter than the gate is its own kind of lie: it would
  * hide a period `?window=1d` hands over anyway.
  */
@@ -526,12 +526,12 @@ export type SystemStatusData = {
   /**
    * The plan, as a fact from the server rather than a default in a prop. It
    * rides on this endpoint because every product screen already asks for it,
-   * and `/api/v1/account` — which also carries it — recomputes lifetime
+   * and `/api/v1/account` - which also carries it - recomputes lifetime
    * counters the dashboard has no use for every 30 seconds.
    */
   tier: UserTier
   /**
-   * Has anything on this account ever been analysed — what decides between the
+   * Has anything on this account ever been analysed - what decides between the
    * onboarding and an empty tab. It rides here rather than on `/api/v1/history`
    * because that screen needs a paid plan and the dashboard does not.
    */
@@ -540,8 +540,8 @@ export type SystemStatusData = {
 
 /**
  * The account screen. Every number here is an aggregate the server computed,
- * and the two scopes are kept apart on purpose: `cycle` is the current month —
- * the only scope that can say whether the next push is still covered — while
+ * and the two scopes are kept apart on purpose: `cycle` is the current month -
+ * the only scope that can say whether the next push is still covered - while
  * `spend` covers `spend.weeks` and the panel says so.
  */
 export type AccountData = {
@@ -556,7 +556,7 @@ export type AccountData = {
   plan: {
     tier: UserTier
     /**
-     * Analyses bought on top of the allowance, one credit each — the same unit
+     * Analyses bought on top of the allowance, one credit each - the same unit
      * the meter below counts down, so the two numbers add up without a rate.
      */
     credits: number
@@ -568,7 +568,7 @@ export type AccountData = {
     daysLeft: number | null
   }
   /**
-   * The current cycle — a UTC calendar month until a provider writes renewal
+   * The current cycle - a UTC calendar month until a provider writes renewal
    * dates (`account.ts:cycleWindow`). Lifetime counters used to stand here and
    * answered nothing: they only grow.
    */
@@ -597,7 +597,7 @@ export type AccountData = {
     code: string
     /**
      * The whole link to share, or null when the server has no dashboard address
-     * configured — the code still works typed into the box.
+     * configured - the code still works typed into the box.
      */
     url: string | null
     /** Accounts that signed up on this code. */
@@ -605,7 +605,7 @@ export type AccountData = {
     /** Credits this code has actually paid out, over all time. */
     earned: number
     /**
-     * The cut of every payment those accounts make, as a fraction — printed as
+     * The cut of every payment those accounts make, as a fraction - printed as
      * a percentage. It is paid for as long as they keep paying, which is why
      * `invited` can stand well ahead of `earned`.
      */
@@ -613,7 +613,7 @@ export type AccountData = {
     /** What the invited account gets for arriving, in credits. */
     signupCredits: number
   }
-  /** Repositories that have ever uploaded a session — a state, not a tally. */
+  /** Repositories that have ever uploaded a session - a state, not a tally. */
   repos: number
   agents: AgentKind[]
   spend: SpendData
@@ -625,7 +625,7 @@ export type SpendData = {
   runs: number
   /** Runs an unchanged stage 0 digest answered without calling a model. */
   reused: number
-  /** Runs that actually cost something — not simply the ones that were not reused. */
+  /** Runs that actually cost something - not simply the ones that were not reused. */
   paid: number
   costUsd: number
   tokensIn: number
@@ -645,7 +645,7 @@ export type ReportSession = {
   startedAt: string
   /** Active time: the session's clock with every pause taken out. */
   durationSec: number
-  /** `t` of the last node — where the closing row sits. */
+  /** `t` of the last node - where the closing row sits. */
   endedAtSec: number
   agent: AgentKind
   /** Absent on agents whose transcript records no model. */
@@ -664,14 +664,14 @@ export type ReportViewData = {
 /**
  * The drawer's contents, which the page does not carry: the transcript is nine
  * tenths of a report's bytes and most readers never open it. Fetched from
- * `/pr/:id/transcript` the first time the drawer opens — through the page's own
+ * `/pr/:id/transcript` the first time the drawer opens - through the page's own
  * route rather than the API, because the tokens are cut server-side (Shiki's
  * grammars are megabytes and have no business in the browser).
  */
 export type TranscriptData = { transcript: TranscriptMessageData[] }
 
 /**
- * Analysis settings, in the vocabulary `.isy.yml` uses — the same object
+ * Analysis settings, in the vocabulary `.isy.yml` uses - the same object
  * `isy settings` prints. Every key is optional: an absent one is not a default
  * value, it is this account asking for nothing at all.
  */
@@ -702,14 +702,14 @@ export type RepoConfigResponse = {
   source: "file" | "defaults" | "unavailable"
   raw: string | null
   config: RepoConfigData
-  /** The repository's rules narrowed by this account's — computed server-side. */
+  /** The repository's rules narrowed by this account's - computed server-side. */
   effective: RepoConfigData
   categories: string[]
 }
 
 /**
  * One key the account signs with. The token itself is returned once, by the
- * request that created it, and is never stored — so every later read of a key
+ * request that created it, and is never stored - so every later read of a key
  * is the name, the ends of the string and the two dates.
  */
 export type ApiKey = {

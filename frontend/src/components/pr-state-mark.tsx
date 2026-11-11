@@ -9,15 +9,15 @@ const MARK = {
 } as const
 
 /**
- * How a row in the archive got there. Every row has one — the archive is
- * closed pull requests — so the icon is the distinction between merged and
+ * How a row in the archive got there. Every row has one - the archive is
+ * closed pull requests - so the icon is the distinction between merged and
  * closed, not between marked and unmarked.
  *
  * The palette is deliberately left alone: the severity colours mean severity
  * here, and a purple "merged" mark would read as an assumption signal.
  */
 export function PRStateMark({ state, className }: { state: PRState; className?: string }) {
-  // Zone 1 keeps the open ones, so this is unreachable from the archive — but
+  // Zone 1 keeps the open ones, so this is unreachable from the archive - but
   // the state is three-valued and the map is not.
   if (state === "open") return null
 

@@ -10,14 +10,14 @@ export interface AccountAvatarProps {
 
 /**
  * The GitHub picture, addressed by numeric id (`account.ts:avatarUrl`) so it
- * survives a rename. Nothing about it is stored — this is the only request, and
+ * survives a rename. Nothing about it is stored - this is the only request, and
  * the browser makes it.
  *
  * A plain `<img>` rather than `next/image`: the optimiser would need
  * `images.remotePatterns` for avatars.githubusercontent.com and would have to
  * be shipped inside the standalone build, all to resize one 56px square.
  *
- * Client-side for one reason — the fallback needs `onError`. GitHub serves a
+ * Client-side for one reason - the fallback needs `onError`. GitHub serves a
  * picture for every account, but a blocked third-party request is ordinary, and
  * a broken-image glyph next to the login is worse than the initial.
  */

@@ -7,7 +7,7 @@ export interface InsightBadgeProps {
   count: number
 }
 
-/** HOMEPAGE_SPEC §2.C — no container: the badge is the hook, not a chip. */
+/** HOMEPAGE_SPEC §2.C - no container: the badge is the hook, not a chip. */
 export function InsightBadge({ severity, count }: InsightBadgeProps) {
   const Icon = SEVERITY_ICON[severity]
   const sev = SEVERITY_CLASS[severity]

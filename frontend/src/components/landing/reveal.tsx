@@ -52,7 +52,7 @@ export function useInView(ref: RefObject<HTMLElement | null>) {
 /**
  * The one entrance pattern on the page (`motion.md §1.2`): a block below the
  * first screen fades up 10px, once, when 15% of it has been crossed. Nothing
- * inside a block is staggered — a block is a section or one large object in
+ * inside a block is staggered - a block is a section or one large object in
  * it, and it moves as a single thing.
  *
  * `--duration-enter` rather than `duration-*`: the `duration-fast/base` tokens

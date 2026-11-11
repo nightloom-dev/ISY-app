@@ -165,7 +165,7 @@ export function TriageView({
  * HOMEPAGE_SPEC §3. The headline is the product's own position rather than a
  * count: silence on a clean pull request is the answer, not a missing one, so
  * an empty board should not read as something having failed to load. What
- * differs between a fresh account and a quiet one is only what to do next — and
+ * differs between a fresh account and a quiet one is only what to do next - and
  * now that the board is one tab of two, what the other tab is holding.
  */
 function EmptyActive({

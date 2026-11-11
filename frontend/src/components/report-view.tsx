@@ -93,7 +93,7 @@ export function ReportView({
   }, [findings])
 
   // What the report was, never what is in it: counts, a band and the agents
-  // that wrote it. No title, no repository, no path — the id in the URL is
+  // that wrote it. No title, no repository, no path - the id in the URL is
   // already a secret, and a property is a second copy of one.
   useEffect(() => {
     capture("report opened", {
@@ -146,7 +146,7 @@ export function ReportView({
   const selectedId = selection?.id ?? null
 
   // n / p walk the notes. The reader with the drawer open has no panel to click
-  // — it collapsed to the rail — and reading the findings one after another is
+  // - it collapsed to the rail - and reading the findings one after another is
   // the whole errand.
   useEffect(() => {
     if (listed.length === 0) return
@@ -175,7 +175,7 @@ export function ReportView({
   const feedRef = useRef<HTMLDivElement>(null)
 
   // A long report opens on its first note rather than on the first minute of
-  // setup — but only when that note is off-screen, since on a short one the
+  // setup - but only when that note is off-screen, since on a short one the
   // jump would move the page for nothing. `findings` is memoised on a prop the
   // page never changes, so this runs once.
   useEffect(() => {
@@ -194,8 +194,8 @@ export function ReportView({
    * The transcript, fetched once and kept: it is most of a report's bytes and a
    * reader who never opens the drawer never pays for them.
    *
-   * Called on the first hint that the drawer is coming — the pointer entering
-   * the feed, or focus landing in it — rather than on the click, so the round
+   * Called on the first hint that the drawer is coming - the pointer entering
+   * the feed, or focus landing in it - rather than on the click, so the round
    * trip happens while the reader is still choosing what to click. The effect
    * below is the backstop for the ways in that skip a pointer entirely.
    */
@@ -249,7 +249,7 @@ export function ReportView({
           {empty && <FeedEmpty />}
           {sessions.map((session, index) => (
             // Time in a section is relative to that section's start, so each
-            // gets its own provider rather than the report having one clock —
+            // gets its own provider rather than the report having one clock -
             // and the pauses that clock skipped, for the absolute stamps.
             <SessionStartProvider
               key={session.id}

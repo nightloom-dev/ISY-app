@@ -15,7 +15,7 @@ export interface FilterToggleProps {
   onToggle: () => void
 }
 
-/** COMPONENTS §F — hides InsightCards of one severity; plain nodes are untouched. */
+/** COMPONENTS §F - hides InsightCards of one severity; plain nodes are untouched. */
 export function FilterToggle({
   severity,
   count,

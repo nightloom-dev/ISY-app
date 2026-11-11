@@ -11,7 +11,7 @@ const ROW: Record<DiffLineKind, string> = {
 }
 
 /**
- * The colour a line falls back to when nothing highlighted it — an extension
+ * The colour a line falls back to when nothing highlighted it - an extension
  * `lib/highlight.ts` has no grammar for. With tokens the syntax colours speak
  * and the tint plus the sign column carry the diff.
  */
@@ -30,7 +30,7 @@ const SIGN: Record<DiffLineKind, { glyph: string; className: string }> = {
 }
 
 /**
- * COMPONENTS §I — unified inline; side-by-side is unreadable at 520px.
+ * COMPONENTS §I - unified inline; side-by-side is unreadable at 520px.
  *
  * One number column, not two: the numbers are relative to the fragment the tool
  * was called with (`report-view.ts:diffOfEdit`), so a second column would spend

@@ -28,7 +28,7 @@ export interface WidePRCardProps {
   now: number
 }
 
-/** HOMEPAGE_SPEC §2.C — the main component of the triage screen. */
+/** HOMEPAGE_SPEC §2.C - the main component of the triage screen. */
 export function WidePRCard({
   score,
   status,

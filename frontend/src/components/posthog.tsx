@@ -11,13 +11,13 @@ import { scrubUrls } from "@/lib/scrub-urls"
  * `distinctId` absent is the whole switch, and it covers the case that matters:
  * a report at `/pr/<analysisId>` is readable by whoever holds the link, and
  * those readers sit inside `(app)` without a session. They get no init, so no
- * cookie, so no consent banner to write — and the unguessable link never leaves
+ * cookie, so no consent banner to write - and the unguessable link never leaves
  * for a third party. The cost is that the reach of a public report is not
  * measured at all; if that becomes a question, it is one for Umami, which is
  * cookieless and ours, and not for this.
  *
  * `autocapture` and `session_recording` are off on purpose, not by default.
- * These screens render file paths, signal titles and the transcript itself —
+ * These screens render file paths, signal titles and the transcript itself -
  * autocapture ships the text of whatever was clicked, and a replay ships the
  * page. Both would carry a customer's source code to a vendor who has no
  * business holding it. What replaces them is the handful of `capture` calls
@@ -49,7 +49,7 @@ export function PostHogProvider({
       person_profiles: "identified_only",
       // The automatic pageview carries the full `href`, and so does every
       // `capture` after it. On these screens the URL is the leak `autocapture:
-      // false` does not cover — `lib/scrub-urls.ts` says which ones and why.
+      // false` does not cover - `lib/scrub-urls.ts` says which ones and why.
       capture_pageview: true,
       sanitize_properties: scrubUrls,
     })
@@ -65,8 +65,8 @@ export function PostHogProvider({
  * One event, with properties the sender can enumerate.
  *
  * `Record<string, string | number | boolean>` is the point rather than
- * `unknown`: it is what stops a caller reaching for the object it already has —
- * a signal, a PR, a session — and shipping its file paths and titles along with
+ * `unknown`: it is what stops a caller reaching for the object it already has -
+ * a signal, a PR, a session - and shipping its file paths and titles along with
  * the count it actually meant to send.
  *
  * A no-op until `init` has run, which is every signed-out reader and every

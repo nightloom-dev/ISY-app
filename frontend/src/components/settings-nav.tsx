@@ -7,8 +7,8 @@ import { cn } from "@/lib/utils"
  * The left rail of the settings screens, shared by both of them.
  *
  * The four analysis groups are one page and one object, so on `/settings` they
- * are buttons that move component state. Keys are a page of their own — a
- * different endpoint, a write that hands back a secret — so that entry is
+ * are buttons that move component state. Keys are a page of their own - a
+ * different endpoint, a write that hands back a secret - so that entry is
  * always a link, and from it the four become links back.
  *
  * No `"use client"` on purpose: nothing here is a hook, so `/settings` can read

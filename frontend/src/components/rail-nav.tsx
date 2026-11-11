@@ -21,7 +21,7 @@ export interface RailNavProps {
   lastSyncLabel?: string
 }
 
-/** DESIGN_SYSTEM_PATCH §2 — the product has no top header; this rail is it. */
+/** DESIGN_SYSTEM_PATCH §2 - the product has no top header; this rail is it. */
 export function RailNav({}: RailNavProps = {}) {
   const pathname = usePathname()
 

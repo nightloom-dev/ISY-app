@@ -2,14 +2,14 @@ import { clsx, type ClassValue } from "clsx"
 import { extendTailwindMerge } from "tailwind-merge"
 
 /**
- * `text-*` is two namespaces at once — the `--text-*` sizes and the `--color-*`
- * colours — and tailwind-merge only recognises the ones Tailwind ships with.
+ * `text-*` is two namespaces at once - the `--text-*` sizes and the `--color-*`
+ * colours - and tailwind-merge only recognises the ones Tailwind ships with.
  * Handed `text-body text-fg-strong` it reads both as the same conflict group
  * and keeps the last, so every `cn()` that set a size and a colour together
  * silently lost one of them: claims rendered at the inherited `fg` grey, and
  * `text-code` / `text-meta` fell back to the body size.
  *
- * ponytail: the two scales are told apart by name — the product sizes are
+ * ponytail: the two scales are told apart by name - the product sizes are
  * exactly meta/code/body/display, the landing sizes are everything under `l-`,
  * and no colour token is spelled either way. A colour named `l-…` would break
  * it; the alternative is a second copy of `globals.css` kept by hand here.
@@ -50,7 +50,7 @@ export function cn(...inputs: ClassValue[]) {
  *
  * `Element.scrollIntoView` walks every scrollable ancestor up to the document,
  * which is right on a screen that is one pane and wrong wherever the pane is
- * embedded in something that scrolls on its own — the landing's hero replica
+ * embedded in something that scrolls on its own - the landing's hero replica
  * carries a real drawer inside a page, and one anchored message would take the
  * whole page with it. Measuring against the container instead keeps the jump
  * where it belongs, and the caller decides whether the element lands at the top

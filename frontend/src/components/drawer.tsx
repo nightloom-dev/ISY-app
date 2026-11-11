@@ -12,7 +12,7 @@ export interface DrawerProps {
   open: boolean
   anchorId: string | null
   /**
-   * The message the drawer was opened on when no insight anchors it — the feed
+   * The message the drawer was opened on when no insight anchors it - the feed
    * row that was clicked. It clips and scrolls exactly like an anchor; what it
    * does not do is wear the anchor's severity ring.
    */
@@ -38,7 +38,7 @@ const AFTER = 3
 const SKELETON = ["62%", "88%", "45%", "74%", "91%", "38%", "80%", "56%"]
 
 /**
- * COMPONENTS §G — the evidence. Push, never overlay: it widens the layout and
+ * COMPONENTS §G - the evidence. Push, never overlay: it widens the layout and
  * the SummaryPanel collapses in the same --duration-base beat.
  */
 export function Drawer({
@@ -55,7 +55,7 @@ export function Drawer({
   /** The anchor whose window the reader opened up. Moving on re-clips by itself. */
   const [expanded, setExpanded] = useState<string | null>(null)
 
-  // The drawer answers one question — the note, or the row that was clicked —
+  // The drawer answers one question - the note, or the row that was clicked -
   // and the whole session behind it buries the answer. Committing thousands of
   // messages to open one of them also blocks the thread for as long as it takes
   // to build them, which is the freeze the reader feels on the click.
@@ -82,7 +82,7 @@ export function Drawer({
   }, [open, onClose])
 
   // Jump to the anchor without animation, as specified. Before the paint, or
-  // the reader sees the top of the transcript for a frame and then a jerk —
+  // the reader sees the top of the transcript for a frame and then a jerk -
   // `messages` is in the dependencies because they arrive after the first open,
   // and until they do there is nothing to scroll to.
   //
@@ -114,7 +114,7 @@ export function Drawer({
       {/* Absolute, so the transcript has no say in how tall the drawer is: the
           height comes from the row it stretches in, and everything past it
           scrolls. In flow it did the opposite wherever the row had no height of
-          its own — opening a tool call in the landing's hero replica
+          its own - opening a tool call in the landing's hero replica
           (`landing/hero-replica.tsx`) grew the drawer, the drawer grew the row,
           and the frame jumped under the reader. */}
       <div className="absolute inset-y-0 left-0 flex w-[var(--layout-drawer)] flex-col">
