@@ -219,63 +219,74 @@ export function Pricing() {
 
   return (
     <div>
-      {/* Two equal columns rather than two labels sized by their text: the
-          thumb travels exactly its own width, which is what lets a single
-          `translateX(100%)` place it with no measuring. */}
-      <div
-        role="radiogroup"
-        aria-label="Billing period"
-        className="relative inline-grid grid-cols-2 rounded-full bg-drawer p-1"
-      >
-        {/* `transform` in a style attribute, never `translate-x-*`: the utility
-            sets the independent `translate` property, and the `reduce` rule in
-            `globals.css` cancels offsets written as `transform`. */}
-        <span
-          aria-hidden
-          style={{ transform: yearly ? "translateX(100%)" : undefined }}
-          className="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-fg-strong transition-transform duration-[var(--duration-base)] ease-isy"
-        />
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        {/* Two equal columns rather than two labels sized by their text: the
+            thumb travels exactly its own width, which is what lets a single
+            `translateX(100%)` place it with no measuring. */}
+        <div
+          role="radiogroup"
+          aria-label="Billing period"
+          className="relative inline-grid grid-cols-2 rounded-full bg-drawer p-1"
+        >
+          {/* `transform` in a style attribute, never `translate-x-*`: the utility
+              sets the independent `translate` property, and the `reduce` rule in
+              `globals.css` cancels offsets written as `transform`. */}
+          <span
+            aria-hidden
+            style={{ transform: yearly ? "translateX(100%)" : undefined }}
+            className="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-fg-strong transition-transform duration-[var(--duration-base)] ease-isy"
+          />
 
-        {PERIODS.map((period) => {
-          const on = yearly === period.yearly
+          {PERIODS.map((period) => {
+            const on = yearly === period.yearly
 
-          return (
-            <label
-              key={period.label}
-              className={cn(
-                // Above the thumb, and the thumb slides under it: the label
-                // that is being left keeps its text through the whole travel
-                // instead of blinking out at the start of it.
-                "relative z-10 cursor-pointer whitespace-nowrap rounded-full px-4 py-1.5 text-center text-l-caption font-semibold transition-colors duration-[var(--duration-base)] ease-out focus-within:ring-2 focus-within:ring-border-strong",
-                on
-                  ? "text-canvas"
-                  : "text-fg-muted hover:text-fg-strong hover:duration-[var(--duration-fast)]"
-              )}
-            >
-              <input
-                type="radio"
-                name="billing-period"
-                className="sr-only"
-                checked={on}
-                onChange={() => choose(period.yearly)}
-              />
-              {period.label}
-              {"note" in period ? (
-                <span
-                  className={cn(
-                    "ml-1.5 font-normal",
-                    // Against the lit pill the note sits on the inverted
-                    // surface, so it cannot borrow a foreground token - it is
-                    // the same ink at less of it.
-                    on ? "opacity-60" : "text-fg-faint"
-                  )}
-                >
-                  · {period.note}
-                </span>
-              ) : null}
-            </label>
-          )
-        })}
+            return (
+              <label
+                key={period.label}
+                className={cn(
+                  // Above the thumb, and the thumb slides under it: the label
+                  // that is being left keeps its text through the whole travel
+                  // instead of blinking out at the start of it.
+                  "relative z-10 cursor-pointer whitespace-nowrap rounded-full px-4 py-1.5 text-center text-l-caption font-semibold transition-colors duration-[var(--duration-base)] ease-out focus-within:ring-2 focus-within:ring-border-strong",
+                  on
+                    ? "text-canvas"
+                    : "text-fg-muted hover:text-fg-strong hover:duration-[var(--duration-fast)]"
+                )}
+              >
+                <input
+                  type="radio"
+                  name="billing-period"
+                  className="sr-only"
+                  checked={on}
+                  onChange={() => choose(period.yearly)}
+                />
+                {period.label}
+                {"note" in period ? (
+                  <span
+                    className={cn(
+                      "ml-1.5 font-normal",
+                      // Against the lit pill the note sits on the inverted
+                      // surface, so it cannot borrow a foreground token - it is
+                      // the same ink at less of it.
+                      on ? "opacity-60" : "text-fg-faint"
+                    )}
+                  >
+                    · {period.note}
+                  </span>
+                ) : null}
+              </label>
+            )
+          })}
+        </div>
+
+        {/* The Payoneer card sits under the credits, below the fold on most
+            screens; this line by the toggle is what points down to it. */}
+        <a
+          href="#payoneer"
+          className="text-l-meta text-fg-muted underline-offset-2 transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:underline hover:duration-[var(--duration-fast)]"
+        >
+          No crypto? <span className="text-fg-strong">Pay with Payoneer ↓</span>
+        </a>
       </div>
 
       <div className="mt-l-block grid gap-l-gutter-sm md:grid-cols-4 md:gap-l-gutter">
@@ -460,7 +471,7 @@ export function Pricing() {
 
       {/* Payoneer is set up by hand, so paying with it starts with a person.
           Same card as the credits above, both channels one tap away. */}
-      <div className="mt-l-gutter-sm grid gap-l-stack rounded-landing border border-border-default bg-raised p-6 md:grid-cols-[1fr_auto] md:items-center md:gap-l-gutter">
+      <div id="payoneer" className="mt-l-gutter-sm grid scroll-mt-20 gap-l-stack rounded-landing border border-border-default bg-raised p-6 md:grid-cols-[1fr_auto] md:items-center md:gap-l-gutter">
         <div className="min-w-0">
           <h3 className="text-l-h2-sm font-medium text-fg-strong md:text-l-h2">
             Rather pay with Payoneer?
