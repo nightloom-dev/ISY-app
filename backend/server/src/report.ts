@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { uiSeverity } from "./serialize.js";
 import type { SignalCategory } from "isy/types";
 import { SURVIVAL_EXEMPT } from "./gate.js";
 import type { SignalEvidence } from "./evidence.js";
@@ -15,6 +16,9 @@ export const MARKER = "<!-- isy:report:v1 -->";
 const HEADING = "### 🔍 ISY — agent session notes";
 const NO_SIGNALS = "No signals in the latest revision. Previous findings were resolved or removed.";
 const CLEAN = "Analysed, nothing to note in this revision.";
+/** No analysis ran: telling it apart from CLEAN is the point. */
+const SWITCHED_OFF =
+  "Nothing to note: what the sessions showed is in categories or paths switched off by `.isy.yml` or the author's ISY settings.";
 const FAILED =
   "Analysis could not finish on this revision, so this is not a clean result. It runs again on the next push or session upload.";
 
@@ -125,7 +129,8 @@ function heading(signal: Signal, pr: PrRef): string {
 
   return line(
     `**${CATEGORY_LABELS[signal.category]}**`,
-    signal.severity,
+    // The report page's word for it, so one note is not "high" here and "Critical" there.
+    uiSeverity(signal.severity),
     `${Math.round(signal.confidence * 100)}%`,
     file && fileLink(file, signal.diffLine, pr),
     more > 0 && `+${more} file${more === 1 ? "" : "s"}`,
@@ -289,7 +294,7 @@ export function agentPromptText(
       : "";
 
   return [
-    `${where(signal)}: ISY flagged "${CATEGORY_LABELS[signal.category]}" (${signal.severity} severity, ${Math.round(signal.confidence * 100)}% confidence) in the agent session behind ${pr.repoFullName}#${pr.prNumber}${when(signal)}.`,
+    `${where(signal)}: ISY flagged "${CATEGORY_LABELS[signal.category]}" (${uiSeverity(signal.severity)}, ${Math.round(signal.confidence * 100)}% confidence) in the agent session behind ${pr.repoFullName}#${pr.prNumber}${when(signal)}.`,
     `What the session showed: ${plain(signal.title)} — ${plain(signal.body)}${absent}`,
     `Task: ${CATEGORY_TASKS[signal.category]} Then check it with a real run and report what you changed and what the run said. If the note is wrong, say so instead of editing around it.`,
   ].join("\n\n");
@@ -415,7 +420,7 @@ export function renderFailed({ sessionCount, analysisId }: { sessionCount?: numb
 const PROMOTE_AT = 3;
 
 /**
- * The report link, raised out of the footer. A high-severity note or a stack of
+ * The report link, raised out of the footer. A critical note or a stack of
  * them is exactly the case where the comment stops being the whole story — the
  * reviewer wants the session behind it — and the footer is the least-read line
  * in a GitHub comment. Rendered as an alert so it survives being scrolled past.
@@ -435,10 +440,10 @@ function callout(signals: readonly Signal[], analysisId: string): string | undef
     high === 0
       ? `${signals.length} notes on this pull request`
       : one
-        ? "This note is high severity"
+        ? "This note is critical"
         : high === signals.length
-          ? `All ${high} notes are high severity`
-          : `${high} of these ${signals.length} notes ${high === 1 ? "is" : "are"} high severity`;
+          ? `All ${high} notes are critical`
+          : `${high} of these ${signals.length} notes ${high === 1 ? "is" : "are"} critical`;
 
   return [
     // CAUTION renders red, WARNING amber: the same gap the severities describe.
@@ -492,10 +497,11 @@ export function renderNoSignals({
   sessionCount,
   analysisId,
   hadSignals,
-}: RunSummary & { hadSignals: boolean }): string {
+  switchedOff = false,
+}: RunSummary & { hadSignals: boolean; switchedOff?: boolean }): string {
   return [
     HEADING,
-    hadSignals ? NO_SIGNALS : CLEAN,
+    hadSignals ? NO_SIGNALS : switchedOff ? SWITCHED_OFF : CLEAN,
     footer(line(sessionsPhrase(sessionCount), reportLink(analysisId))),
   ].join("\n\n");
 }

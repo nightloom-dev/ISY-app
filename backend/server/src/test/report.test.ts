@@ -60,8 +60,8 @@ test("a report carries a section per signal and the sticky marker", () => {
   ]);
 
   assert.match(body, /^### 🔍 ISY — agent session notes\n/);
-  assert.match(body, /\*\*Test weakened to pass\*\* · high · 86% · \[`tests\/payments\/test_rounding\.py`\]/);
-  assert.match(body, /\*\*New dependency\*\* · high · 86% · \[`decimal\.js`\]/);
+  assert.match(body, /\*\*Test weakened to pass\*\* · critical · 86% · \[`tests\/payments\/test_rounding\.py`\]/);
+  assert.match(body, /\*\*New dependency\*\* · critical · 86% · \[`decimal\.js`\]/);
   assert.ok(body.endsWith(MARKER));
 });
 
@@ -86,7 +86,7 @@ test("categories reach the reviewer by name, never as machine keys", () => {
     assert.ok(!body.includes(key), `machine key leaked into the comment: ${key}`);
   }
   // A signal with no file keeps its label rather than printing empty backticks.
-  assert.match(body, /\*\*Known gap\*\* · high · 86%\n/);
+  assert.match(body, /\*\*Known gap\*\* · critical · 86%\n/);
   assert.ok(!body.includes("[``]"));
 });
 
@@ -102,18 +102,24 @@ test("a high-severity note raises the link out of the footer", () => {
   const body = render([signal(), signal({ severity: "low" })], 2, "https://isy.dev");
   const callout = body.slice(0, body.indexOf("**Test weakened"));
 
-  assert.match(callout, /> \[!CAUTION\]\n> 1 of these 2 notes is high severity\./);
+  assert.match(callout, /> \[!CAUTION\]\n> 1 of these 2 notes is critical\./);
   assert.match(callout, /\[Open the full report\]\(https:\/\/isy\.dev\/r\/clxyz123\)/);
   // The footer keeps its own link: every comment ISY posts ends the same way.
   assert.match(body, /2 sessions analysed · \[full report\]/);
 });
 
+test("a pull request whose findings the settings switched off is not called analysed", () => {
+  const body = renderNoSignals({ sessionCount: 1, analysisId: "clxyz123", hadSignals: false, switchedOff: true });
+  assert.match(body, /switched off by `\.isy\.yml`/);
+  assert.doesNotMatch(body, /Analysed/);
+});
+
 test("the callout does not count a lone note, or say 'of these' when every note is high", () => {
   const lone = render([signal()], 1, "https://isy.dev");
-  assert.match(lone, /> This note is high severity\. The session behind it is on the timeline\./);
+  assert.match(lone, /> This note is critical\. The session behind it is on the timeline\./);
 
   const both = render([signal(), signal()], 1, "https://isy.dev");
-  assert.match(both, /> All 2 notes are high severity\. The session behind them/);
+  assert.match(both, /> All 2 notes are critical\. The session behind them/);
 });
 
 test("a pile of ordinary notes raises the link too, in the milder colour", () => {
@@ -352,7 +358,7 @@ test("every note carries a ready-to-paste task for a coding agent", () => {
   const block = body.slice(start, body.indexOf("</details>", start) + "</details>".length);
 
   assert.match(block, /In tests\/payments\/test_rounding\.py around line 42, also src\/money\.py:/);
-  assert.match(block, /"Test weakened to pass" \(high severity, 86% confidence\) in the agent session behind acme\/api#12/);
+  assert.match(block, /"Test weakened to pass" \(critical, 86% confidence\) in the agent session behind acme\/api#12/);
   assert.match(block, /Task: restore the original assertion/);
   // The prompt is fenced with four backticks so a body of its own cannot break out.
   assert.ok(block.includes("\n````text\n") && block.trimEnd().endsWith("</details>"));

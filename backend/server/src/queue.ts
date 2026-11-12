@@ -484,7 +484,7 @@ async function settle(
   octokit: Octokit,
   payload: AnalyzePrPayload,
   result: Pick<CascadeResult, "stage" | "sessionIds"> &
-    Partial<CascadeResult> & { candidateHash?: string },
+    Partial<CascadeResult> & { candidateHash?: string; switchedOff?: boolean },
   existing: number | undefined,
   hadPriorFindings: boolean,
   log: FastifyBaseLogger,
@@ -534,7 +534,7 @@ async function settle(
         payload.repoFullName,
         payload.prNumber,
         existing,
-        renderNoSignals({ ...summary, hadSignals: hadPriorFindings }),
+        renderNoSignals({ ...summary, hadSignals: hadPriorFindings, switchedOff: result.switchedOff }),
         true,
       );
     } else if (existing !== undefined) {
@@ -831,7 +831,15 @@ export async function analyzePr(
     await settle(
       octokit,
       payload,
-      { stage: "heuristics", sessionIds: sessions.map((session) => session.id), candidateHash },
+      {
+        stage: "heuristics",
+        sessionIds: sessions.map((session) => session.id),
+        candidateHash,
+        // Something was found, and only the settings kept it out.
+        switchedOff: sessions.some(
+          (session) => Array.isArray(session.candidates) && session.candidates.length > 0,
+        ),
+      },
       existing,
       await hadFindings(payload, existing),
       log,
