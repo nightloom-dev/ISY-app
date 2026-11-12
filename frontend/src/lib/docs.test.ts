@@ -95,8 +95,8 @@ test("what only the next CLI cuts is promised from that version, on both pages",
   // The published 1.0.5 keeps each of these in the upload, so a row saying it in the
   // present tense would be false for everyone who has not updated.
   for (const [page, html, terms] of [
-    ["/privacy", privacy, ["Cookie header", "sshpass", "SMTP_PASS", "DB_PWD", "DB_PASSWORD_PROD", "SECRET_VALUE", "GITHUB_TOKEN_2", "tokenValue=", "accessToken2", "accessToken=&quot;", "accessToken: &quot;", "--token-prod", "prod.env", "--env-file", "sed -i", "goes from the whole session"]],
-    ["/docs", docs, ["Cookie header", "passed on a command line", "SMTP_PASS", "DB_PWD", "DB_PASSWORD_PROD", "SECRET_VALUE", "GITHUB_TOKEN_2", "tokenValue=", "accessToken: &quot;", "prod.env", "goes from the rest of the session"]],
+    ["/privacy", privacy, ["Cookie header", "sshpass", "SMTP_PASS", "DB_PWD", "DB_PASSWORD_PROD", "SECRET_VALUE", "GITHUB_TOKEN_2", "tokenValue=", "accessToken2", "accessToken=&quot;", "accessToken: &quot;", "--token-prod", "prod.env", "--env-file", "sed -i", "is removed from the whole session"]],
+    ["/docs", docs, ["Cookie header", "passed on a command line", "SMTP_PASS", "DB_PWD", "DB_PASSWORD_PROD", "SECRET_VALUE", "GITHUB_TOKEN_2", "tokenValue=", "accessToken: &quot;", "prod.env", "is removed from the whole session"]],
   ] as const) {
     for (const term of terms) {
       const at = html.indexOf(term)
