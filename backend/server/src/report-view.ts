@@ -105,6 +105,12 @@ export interface CodeBlockData {
 
 export interface TranscriptMessageData {
   id: string;
+  /**
+   * The section it belongs to, 1-based like `ReportSession.index`: the
+   * transcript is one list across sessions, and a resumed or forked session
+   * repeats its parent's record ids, so the id alone can land in the wrong one.
+   */
+  session?: number;
   role: "user" | "assistant" | "tool";
   content: string;
   lines?: number;
@@ -1121,6 +1127,7 @@ export function buildReportView(source: ReportSource): ReportViewData {
         anchorTarget.set(resultUuid, target);
       }
     }
+    for (const message of messages) message.session = index + 1;
     transcript.push(...messages);
   }
 

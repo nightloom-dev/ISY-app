@@ -5,6 +5,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { ReportView } from "@/components/report-view"
+import { Drawer } from "@/components/drawer"
 
 const page = (props: Pick<Parameters<typeof ReportView>[0], "friction" | "noVerdict" | "sessions">) =>
   renderToStaticMarkup(
@@ -56,4 +57,25 @@ test("an empty feed does not vouch for the agent", () => {
   assert.match(html, /role="meter"/)
   assert.match(html, /Filters/)
   assert.doesNotMatch(html, /direct path|Nothing to analyze/)
+})
+
+test("the drawer keeps to the clicked session and counts what it hides on each side", () => {
+  const say = (id: string, session: number, content: string) => ({ id, session, role: "assistant" as const, content })
+  // Session 2 resumed session 1 and repeats its record id `x`.
+  const messages = [
+    say("a", 1, "first-of-one"),
+    say("x", 1, "shared-in-one"),
+    ...Array.from({ length: 8 }, (_, i) => say(`b${i}`, 2, `two-before-${i}`)),
+    say("x", 2, "shared-in-two"),
+    ...Array.from({ length: 5 }, (_, i) => say(`c${i}`, 2, `two-after-${i}`)),
+  ]
+
+  const html = renderToStaticMarkup(
+    createElement(Drawer, { open: true, focusId: "x", messages, sessionId: "sess-2", session: 2, onClose: () => {} })
+  )
+
+  assert.match(html, /shared-in-two/)
+  assert.doesNotMatch(html, /-in-one|first-of-one/)
+  assert.match(html, /2 earlier steps/)
+  assert.match(html, /2 later steps/)
 })

@@ -237,6 +237,8 @@ export type TranscriptRole = "user" | "assistant" | "tool"
 
 export type TranscriptMessageData = {
   id: string
+  /** The section it belongs to, as `ReportSession.index`. Absent on a report built before it was sent. */
+  session?: number
   role: TranscriptRole
   content: string
   lines?: number

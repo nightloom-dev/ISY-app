@@ -22,6 +22,8 @@ export interface DrawerProps {
   status?: "pending" | "failed"
   onClose: () => void
   sessionId: string
+  /** The clicked session's `ReportSession.index`: only its steps are shown. */
+  session?: number
   /** Severity of the insight the drawer was opened from, if any. */
   anchorSeverity?: Severity
 }
@@ -49,6 +51,7 @@ export function Drawer({
   status,
   onClose,
   sessionId,
+  session,
   anchorSeverity,
 }: DrawerProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -60,7 +63,11 @@ export function Drawer({
   // messages to open one of them also blocks the thread for as long as it takes
   // to build them, which is the freeze the reader feels on the click.
   const focus = anchorId ?? focusId ?? null
-  const at = focus ? messages.findIndex((m) => m.id === focus) : -1
+  // One session's steps: the list runs on into the next session, and a resumed
+  // session repeats its parent's ids, so the first match can be the wrong one.
+  const own =
+    session === undefined ? messages : messages.filter((m) => m.session === undefined || m.session === session)
+  const at = focus ? own.findIndex((m) => m.id === focus) : -1
   const clip = at !== -1 && expanded !== focus
   // A shut drawer renders nothing. `inert` hides the panel from the reader, not
   // from the browser: every message in it was still marked up, shipped inside
@@ -68,12 +75,12 @@ export function Drawer({
   const shown = !open
     ? []
     : clip
-      ? messages.slice(Math.max(0, at - BEFORE), at + AFTER + 1)
-      : messages
+      ? own.slice(Math.max(0, at - BEFORE), at + AFTER + 1)
+      : own
   // Counted apart: the window around the step leaves steps out on both sides,
   // and the ones after it are not "earlier".
   const earlier = clip ? Math.max(0, at - BEFORE) : 0
-  const later = clip ? Math.max(0, messages.length - (at + AFTER + 1)) : 0
+  const later = clip ? Math.max(0, own.length - (at + AFTER + 1)) : 0
 
   useEffect(() => {
     if (!open) return

@@ -600,6 +600,12 @@ test("sessions are sections with their own clock, not one glued timeline", () =>
 
   // The friction index is still the pull request's, so both sessions count.
   assert.equal(report.friction?.durationSec, 44 + 30);
+
+  // Each message names its section, so the drawer keeps to the session clicked.
+  const sectionOf = (prefix: string) => report.transcript.find((m) => m.id.startsWith(prefix))?.session;
+  assert.equal(sectionOf("b1-"), 2);
+  assert.ok(report.transcript.filter((m) => m.session === 1).length > 0);
+  assert.ok(report.transcript.every((m) => m.session === 1 || m.session === 2));
 });
 
 test("a long silence is a row of its own and does not run the section's clock", () => {

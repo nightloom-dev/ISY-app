@@ -270,7 +270,7 @@ export function ReportView({
               <Feed
                 items={session.items}
                 activeFilters={activeFilters}
-                selectedId={selectedId}
+                selectedId={selection?.sessionId === session.id ? selectedId : null}
                 onSelectNode={(id) => selectNode(id, session.id)}
                 onOpenInsight={openInsight}
               />
@@ -290,6 +290,7 @@ export function ReportView({
         messages={transcript ?? []}
         status={transcript ? undefined : failed ? "failed" : "pending"}
         sessionId={selection?.sessionId ?? ""}
+        session={sessions.find((session) => session.id === selection?.sessionId)?.index}
         onClose={() => setSelection(null)}
       />
   </div>
