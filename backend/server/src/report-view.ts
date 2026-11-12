@@ -924,6 +924,9 @@ const PROMPT_NOT_SHOWN = "Prompt not shown: ISY never quotes what you typed.";
 /** A denied call's result ends with the reason the developer typed. */
 const TYPED_REASON = /(the user said:)[\s\S]*/i;
 
+/** Claude Code's own wrappers round a result too big to keep inline or a call it refused: markup, not output. */
+const HARNESS_WRAPPER = /\n?<\/?(?:persisted-output|tool_use_error)>\n?/g;
+
 /**
  * The drawer's contents: that a person spoke, what the agent answered, and
  * what every tool call returned. `thinking` is left out on purpose — it is the
@@ -961,7 +964,7 @@ export function transcriptMessages(
     const output =
       use.name === "AskUserQuestion" || use.name.startsWith("request_user_input")
         ? PROMPT_NOT_SHOWN
-        : (use.result?.text ?? "").replace(TYPED_REASON, "$1 (not shown)");
+        : (use.result?.text ?? "").replace(TYPED_REASON, "$1 (not shown)").replace(HARNESS_WRAPPER, "");
     const failed = use.result?.isError === true;
     // Any shell, not just `Bash`: 2.1 runs PowerShell on Windows, and its feed
     // label already shows the command the drawer would otherwise leave out.

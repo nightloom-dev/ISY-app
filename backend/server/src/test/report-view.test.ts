@@ -1571,3 +1571,17 @@ test("a run with no verdict carries no score: no signals would read as the clean
   assert.equal(report.friction, null);
   assert.equal(report.noVerdict, "error");
 });
+
+test("Claude Code's wrappers round a big or refused result are not shown as output", () => {
+  const messages = transcriptMessages(
+    parseLines([
+      assistant("a1", 0, [use("t1", "Bash", { command: "cat big.log" }), use("t2", "Bash", { command: "rm -rf x" })]),
+      toolResult("r1", 1, "t1", "<persisted-output>\nOutput too large (339KB).\n\nPreview (first 2KB):\nline 1\n</persisted-output>"),
+      toolResult("r2", 2, "t2", "<tool_use_error>Permission denied</tool_use_error>"),
+    ]),
+  );
+
+  const tools = messages.filter((message) => message.role === "tool");
+  assert.equal(tools[0]?.content, "Output too large (339KB).\n\nPreview (first 2KB):\nline 1");
+  assert.equal(tools[1]?.content, "Permission denied");
+});
