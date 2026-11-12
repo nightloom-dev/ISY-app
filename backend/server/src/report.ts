@@ -430,15 +430,20 @@ function callout(signals: readonly Signal[], analysisId: string): string | undef
   const high = signals.filter((signal) => signal.severity === "high").length;
   if (high === 0 && signals.length < PROMOTE_AT) return undefined;
 
+  const one = signals.length === 1;
   const what =
-    high > 0
-      ? `${high} of these ${signals.length} notes ${high === 1 ? "is" : "are"} high severity`
-      : `${signals.length} notes on this pull request`;
+    high === 0
+      ? `${signals.length} notes on this pull request`
+      : one
+        ? "This note is high severity"
+        : high === signals.length
+          ? `All ${high} notes are high severity`
+          : `${high} of these ${signals.length} notes ${high === 1 ? "is" : "are"} high severity`;
 
   return [
     // CAUTION renders red, WARNING amber: the same gap the severities describe.
     `> [!${high > 0 ? "CAUTION" : "WARNING"}]`,
-    `> ${what}. The session behind them is on the timeline. ${link}`,
+    `> ${what}. The session behind ${one ? "it" : "them"} is on the timeline. ${link}`,
   ].join("\n");
 }
 

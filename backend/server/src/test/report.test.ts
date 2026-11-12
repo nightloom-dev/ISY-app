@@ -108,6 +108,14 @@ test("a high-severity note raises the link out of the footer", () => {
   assert.match(body, /2 sessions analysed · \[full report\]/);
 });
 
+test("the callout does not count a lone note, or say 'of these' when every note is high", () => {
+  const lone = render([signal()], 1, "https://isy.dev");
+  assert.match(lone, /> This note is high severity\. The session behind it is on the timeline\./);
+
+  const both = render([signal(), signal()], 1, "https://isy.dev");
+  assert.match(both, /> All 2 notes are high severity\. The session behind them/);
+});
+
 test("a pile of ordinary notes raises the link too, in the milder colour", () => {
   const many = [1, 2, 3].map(() => signal({ severity: "medium" }));
   assert.match(render(many, 2, "https://isy.dev"), /> \[!WARNING\]\n> 3 notes on this pull request\./);
