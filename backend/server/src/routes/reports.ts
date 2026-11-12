@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { parseLines } from "isy/parser";
 import { prisma } from "../db.js";
+import type { Analysis, Session } from "../generated/prisma/client.js";
 import { judged, verdictOf } from "../history.js";
 import { cacheView, cachedView, etagOf, reportKey } from "../report-cache.js";
 import { maskSignals } from "../mask.js";
@@ -45,6 +46,24 @@ export async function loadReportView(analysisId: string): Promise<LoadedReport |
   const cached = cachedView(key);
   if (cached) return { view: cached, key };
 
+  // Seconds of masking on big sessions (`storage.ts:readTranscript`), and the
+  // page, its drawer and the warm-up after a run (`queue.ts:settle`) can all ask
+  // at once: they share the one build.
+  let pending = building.get(key);
+  if (!pending) {
+    pending = buildView(analysis, rows, key).finally(() => building.delete(key));
+    building.set(key, pending);
+  }
+  return { view: await pending, key };
+}
+
+const building = new Map<string, Promise<ReportViewData>>();
+
+async function buildView(
+  analysis: Analysis,
+  rows: readonly Pick<Session, "id" | "claudeSessionId" | "agent" | "startedAt" | "endedAt" | "rawPath">[],
+  key: string,
+): Promise<ReportViewData> {
   const sessions = [];
   for (const row of rows) {
     let parsed;
@@ -80,7 +99,7 @@ export async function loadReportView(analysisId: string): Promise<LoadedReport |
   });
 
   cacheView(key, view);
-  return { view, key };
+  return view;
 }
 
 /**

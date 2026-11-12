@@ -6,6 +6,7 @@ import { CascadeError, prCandidateDigest, runCascade, sessionDigests } from "./c
 import type { CascadeResult, CascadeStage, SessionDigest } from "./cascade.js";
 import { collectContext } from "./context.js";
 import { prisma } from "./db.js";
+import { loadReportView } from "./routes/reports.js";
 import type { Prisma, Session } from "./generated/prisma/client.js";
 import type { Candidate } from "isy/types";
 import {
@@ -568,6 +569,16 @@ async function settle(
         ? "published the run summary comment"
         : "cleared the existing report comment",
   );
+  // The comment links the report, and its first read masks every session
+  // again: seconds on big ones. Built now, the reader who follows the link
+  // finds it ready, or joins the build already under way. Only for findings:
+  // the build holds the thread like the analysis does, and a quiet run's
+  // report is rarely opened.
+  if (publish) {
+    loadReportView(analysisId).catch((error: unknown) =>
+      log.warn({ ...context, analysisId, err: error }, "could not build the report ahead of its reader"),
+    );
+  }
   return analysisId;
 }
 
