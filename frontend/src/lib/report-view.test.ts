@@ -71,7 +71,7 @@ test("the drawer keeps to the clicked session and counts what it hides on each s
   ]
 
   const html = renderToStaticMarkup(
-    createElement(Drawer, { open: true, focusId: "x", messages, sessionId: "sess-2", session: 2, onClose: () => {} })
+    createElement(Drawer, { open: true, anchorId: null, focusId: "x", messages, sessionId: "sess-2", session: 2, onClose: () => {} })
   )
 
   assert.match(html, /shared-in-two/)
