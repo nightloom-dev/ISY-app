@@ -17,6 +17,7 @@ import {
   prCommitShas,
   prForkAuthor,
   prDiff,
+  repoInstallationId,
   splitRepo,
 } from "./github.js";
 import { checkQuota, spendCredit } from "./billing.js";
@@ -42,6 +43,7 @@ import type { UserSettings } from "./repo-config.js";
 import { deepMaxChars, deepMaxPasses } from "./stage2.js";
 import type { Signal } from "./stage2.js";
 import { randomId } from "./tokens.js";
+import { analyzePrJob } from "./webhooks.js";
 import type { AnalyzePrPayload } from "./webhooks.js";
 
 const ANALYZE_PR = "analyze_pr";
@@ -260,15 +262,63 @@ export async function enqueueForSession(session: {
   });
   // Null on a row a close event created on its own: there is no payload to
   // replay, and a closed pull request is not waiting for one.
-  const payloads = rows.flatMap((row) => {
-    const payload = row.analyzePayload as AnalyzePrPayload | null;
-    return payload ? [payload] : [];
-  });
+  const payloads =
+    rows.length > 0
+      ? rows.flatMap((row) => {
+          const payload = row.analyzePayload as AnalyzePrPayload | null;
+          return payload ? [payload] : [];
+        })
+      : await openPrPayloads(session.repoFullName, session.branch);
   if (payloads.length === 0 || !(await mayQueue(session.userId, payloads[0]))) return [];
 
   const jobIds: string[] = [];
   for (const payload of payloads) jobIds.push(await enqueueAnalyzePr(payload));
   return jobIds;
+}
+
+/**
+ * The open pull requests on a branch GitHub has told us nothing about: opened
+ * before the App was installed, and not pushed to since. Without this a session
+ * left on disk from before ISY (`isy upload --all --since`) reaches no pull
+ * request until its next push. Only the base repository's own branches: the
+ * `head` filter names its owner, so a fork's pull request is never found here.
+ *
+ * ponytail: asked at every upload on a branch with no pull request yet, two
+ * GitHub calls each, under the 60 uploads an hour a key may make. Remember the
+ * empty answer per branch if the installation's budget ever runs short.
+ */
+async function openPrPayloads(repoFullName: string, branch: string): Promise<AnalyzePrPayload[]> {
+  try {
+    const installationId = await repoInstallationId(repoFullName);
+    if (installationId === undefined) return [];
+    const octokit = await installationOctokit(installationId);
+    const [owner, repo] = splitRepo(repoFullName);
+    const { data } = await octokit.rest.pulls.list({ owner, repo, state: "open", head: `${owner}:${branch}`, per_page: 10 });
+    return payloadsFromPulls(data, repoFullName, installationId);
+  } catch {
+    // GitHub not answering costs this upload its early run, nothing more: the
+    // next push queues one the usual way.
+    return [];
+  }
+}
+
+/** What a webhook would have queued for each of these pull requests: drafts stay silent. */
+export function payloadsFromPulls(
+  pulls: readonly unknown[],
+  repoFullName: string,
+  installationId: number,
+): AnalyzePrPayload[] {
+  return pulls.flatMap((pull) => {
+    const number = (pull as { number?: unknown }).number;
+    const payload = analyzePrJob({
+      action: "opened",
+      number,
+      pull_request: pull,
+      repository: { full_name: repoFullName },
+      installation: { id: installationId },
+    });
+    return payload ? [payload] : [];
+  });
 }
 
 /**

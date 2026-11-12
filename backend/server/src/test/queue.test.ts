@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CascadeError } from "../cascade.js";
 import { MalformedAnswer } from "../llm.js";
-import { isConnectionLoss, isFinalAttempt, retryDelayMs, withConnectionRetry } from "../queue.js";
+import { isConnectionLoss, isFinalAttempt, payloadsFromPulls, retryDelayMs, withConnectionRetry } from "../queue.js";
 
 test("retryDelayMs walks the 1/5/25 minute backoff, then gives up", () => {
   assert.equal(retryDelayMs(1), 60_000);
@@ -101,4 +101,26 @@ test("a lost connection is repeated, a rejected query is not", async () => {
     { message: "connect ECONNREFUSED" },
   );
   assert.equal(attempts, 3);
+});
+
+test("an open pull request found by branch queues what its webhook would have, and a draft queues nothing", () => {
+  // The fields GET /pulls returns that the payload is made of.
+  const pull = (number: number, draft: boolean) => ({
+    number,
+    draft,
+    title: `pr ${number}`,
+    created_at: "2026-11-01T10:00:00Z",
+    user: { login: "alice" },
+    head: { sha: `sha${number}`, ref: "feat", repo: { full_name: "acme/app" } },
+  });
+
+  const payloads = payloadsFromPulls([pull(7, false), pull(8, true)], "acme/app", 42);
+
+  assert.equal(payloads.length, 1);
+  assert.equal(payloads[0]!.prNumber, 7);
+  assert.equal(payloads[0]!.prHeadSha, "sha7");
+  assert.equal(payloads[0]!.branch, "feat");
+  assert.equal(payloads[0]!.installationId, 42);
+  assert.equal(payloads[0]!.prTitle, "pr 7");
+  assert.equal(payloads[0]!.forkAuthor, null);
 });

@@ -129,7 +129,7 @@ export async function isCollaborator(
  * The App's installation on the repository, or undefined when it is not
  * installed there. Asked as the App itself, so it answers for any repository.
  */
-async function repoInstallationId(repoFullName: string): Promise<number | undefined> {
+export async function repoInstallationId(repoFullName: string): Promise<number | undefined> {
   const [owner, repo] = splitRepo(repoFullName);
   try {
     const { data } = await githubApp().octokit.rest.apps.getRepoInstallation({ owner, repo });
