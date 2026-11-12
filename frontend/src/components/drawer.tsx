@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { ChevronUp, X } from "lucide-react"
+import { ChevronDown, ChevronUp, X } from "lucide-react"
 
 import { cn, scrollWithin } from "@/lib/utils"
 import type { Severity, TranscriptMessageData } from "@/lib/isy"
@@ -70,7 +70,10 @@ export function Drawer({
     : clip
       ? messages.slice(Math.max(0, at - BEFORE), at + AFTER + 1)
       : messages
-  const omitted = open ? messages.length - shown.length : 0
+  // Counted apart: the window around the step leaves steps out on both sides,
+  // and the ones after it are not "earlier".
+  const earlier = clip ? Math.max(0, at - BEFORE) : 0
+  const later = clip ? Math.max(0, messages.length - (at + AFTER + 1)) : 0
 
   useEffect(() => {
     if (!open) return
@@ -142,7 +145,7 @@ export function Drawer({
           <div ref={bodyRef} className="p-3">
             {/* Same words as the PR comment's trail (`report.ts:trail`): the
                 clipped head is one idea and it should read the same in both. */}
-            {clip && omitted > 0 && (
+            {earlier > 0 && (
               <button
                 type="button"
                 onClick={() => setExpanded(focus)}
@@ -150,7 +153,7 @@ export function Drawer({
               >
                 <ChevronUp aria-hidden className="size-2.75 shrink-0 text-fg-muted" />
                 <span className="tabular font-mono text-meta text-fg-muted">
-                  {omitted} earlier {omitted === 1 ? "step" : "steps"}
+                  {earlier} earlier {earlier === 1 ? "step" : "steps"}
                 </span>
               </button>
             )}
@@ -185,6 +188,18 @@ export function Drawer({
                 />
               </div>
             ))}
+            {later > 0 && (
+              <button
+                type="button"
+                onClick={() => setExpanded(focus)}
+                className="mt-3 flex w-fit cursor-pointer items-center gap-1.5 rounded-sm bg-raised px-2 py-1 transition-[background-color] duration-fast ease-isy hover:bg-hover"
+              >
+                <ChevronDown aria-hidden className="size-2.75 shrink-0 text-fg-muted" />
+                <span className="tabular font-mono text-meta text-fg-muted">
+                  {later} later {later === 1 ? "step" : "steps"}
+                </span>
+              </button>
+            )}
           </div>
         </ScrollArea>
       </div>
