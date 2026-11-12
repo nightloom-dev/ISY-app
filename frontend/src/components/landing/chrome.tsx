@@ -401,7 +401,15 @@ export function Footer() {
         </ul>
 
         <p className="text-l-caption text-fg-muted tabular">
-          © {new Date().getFullYear()} ISY - Built by Nightloom Development
+          © {new Date().getFullYear()} ISY - Built by{" "}
+          <a
+            href="https://nightloom-dev.com"
+            target="_blank"
+            rel="noreferrer noopener"
+            className="underline-offset-2 transition-colors duration-[var(--duration-base)] ease-out hover:text-fg-strong hover:underline hover:duration-[var(--duration-fast)]"
+          >
+            Nightloom Development
+          </a>
         </p>
       </div>
     </footer>
