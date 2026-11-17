@@ -118,7 +118,10 @@ export function Drawer({
         "transition-[width] duration-base ease-isy",
         open
           ? "w-[var(--layout-drawer)] border-l border-border-default shadow-float"
-          : "w-0"
+          : "w-0",
+        // A phone has no width to push: the drawer covers the screen instead.
+        "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:transition-none",
+        open && "max-md:w-full"
       )}
     >
       {/* Absolute, so the transcript has no say in how tall the drawer is: the
@@ -127,9 +130,9 @@ export function Drawer({
           its own - opening a tool call in the landing's hero replica
           (`landing/hero-replica.tsx`) grew the drawer, the drawer grew the row,
           and the frame jumped under the reader. */}
-      <div className="absolute inset-y-0 left-0 flex w-[var(--layout-drawer)] flex-col">
+      <div className="absolute inset-y-0 left-0 flex w-[var(--layout-drawer)] flex-col max-md:w-full">
         <header className="sticky top-0 z-[var(--z-sticky)] flex h-10 shrink-0 items-center gap-1 border-b border-border-subtle bg-drawer px-3">
-          <span className="eyebrow text-fg-muted">Transcript ·</span>
+          <span className="eyebrow shrink-0 text-fg-muted">Transcript ·</span>
           {/* `min-w-0 truncate` rather than nothing: at 520px the id fits on
               one line, but the drawer is also rendered at landing widths
               (`landing/hero-replica.tsx` re-scales `--layout-drawer`), and a

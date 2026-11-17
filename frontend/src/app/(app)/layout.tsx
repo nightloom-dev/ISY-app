@@ -36,7 +36,10 @@ async function shell(): Promise<Shell> {
 }
 
 /** The desktop shell. `--layout-min` lives here, not on `body`, so the floor
-    stays scoped to the product screens. */
+    stays scoped to the product screens. A screen that lays itself out for a
+    phone says so with `data-fluid`, and below `md` the floor and the rail step
+    aside for it: that is the report, whose link is opened from a GitHub
+    notification. */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const { userId, tier, ...rail } = await shell()
 
@@ -51,7 +54,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       distinctId={userId}
       tier={tier}
     >
-      <div className="h-full min-w-[var(--layout-min)]">
+      <div className="h-full min-w-[var(--layout-min)] max-md:has-data-fluid:min-w-0 max-md:has-data-fluid:[&>nav]:hidden max-md:has-data-fluid:[&>div]:pl-0">
         <RailNav {...rail} />
         <div className="h-full pl-[var(--layout-rail-global)]">{children}</div>
       </div>

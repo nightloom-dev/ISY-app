@@ -76,7 +76,10 @@ export function SummaryPanel({
         "transition-[width] duration-base ease-isy",
         collapsed
           ? "w-[var(--layout-rail)]"
-          : "w-[var(--layout-sidebar)]"
+          : "w-[var(--layout-sidebar)]",
+        // A phone has no room beside the feed: the panel is a block above it,
+        // and the drawer covers the screen, so it never collapses to the rail.
+        "max-md:w-full max-md:border-r-0 max-md:border-b"
       )}
     >
       {/* Expanded body. Fades out over --duration-fast, i.e. before the width
@@ -85,7 +88,7 @@ export function SummaryPanel({
         aria-hidden={collapsed}
         inert={collapsed || undefined}
         className={cn(
-          "absolute inset-y-0 left-0 flex w-[var(--layout-sidebar)] flex-col gap-4 p-4",
+          "absolute inset-y-0 left-0 flex w-[var(--layout-sidebar)] flex-col gap-4 p-4 max-md:static max-md:w-full",
           "transition-opacity duration-fast ease-isy",
           collapsed ? "opacity-0" : "opacity-100"
         )}
@@ -178,7 +181,7 @@ export function SummaryPanel({
         aria-hidden={!collapsed}
         inert={!collapsed || undefined}
         className={cn(
-          "absolute inset-y-0 left-0 flex w-[var(--layout-rail)] flex-col items-center gap-4 py-4",
+          "absolute inset-y-0 left-0 flex w-[var(--layout-rail)] flex-col items-center gap-4 py-4 max-md:hidden",
           "transition-opacity duration-fast ease-isy",
           collapsed ? "opacity-100 delay-[var(--duration-fast)]" : "opacity-0"
         )}

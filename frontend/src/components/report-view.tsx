@@ -226,8 +226,14 @@ export function ReportView({
   return (
     // One pair of handlers on the whole column, not one per row: the pointer
     // arriving anywhere in the report is the earliest honest sign that a drawer
-    // is about to be opened.
-    <div className="flex h-full" onPointerEnter={loadTranscript} onFocusCapture={loadTranscript}>
+    // is about to be opened. Below `md` the panel stacks above the feed and the
+    // page scrolls as one column (`data-fluid`: see the `(app)` layout).
+    <div
+      data-fluid
+      className="flex h-full max-md:h-auto max-md:flex-col"
+      onPointerEnter={loadTranscript}
+      onFocusCapture={loadTranscript}
+    >
       <SummaryPanel
         pr={pr}
         friction={friction}
@@ -240,7 +246,7 @@ export function ReportView({
         collapsed={open}
       />
 
-      <div ref={feedRef} className="flex min-w-0 flex-1 justify-center overflow-y-auto pt-6">
+      <div ref={feedRef} className="flex min-w-0 flex-1 justify-center overflow-y-auto pt-6 max-md:overflow-visible max-md:px-3">
         <div className="flex w-full max-w-220 flex-col">
           <Breadcrumbs
             repo={breadcrumbRepo}

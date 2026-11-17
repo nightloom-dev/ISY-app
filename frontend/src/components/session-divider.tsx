@@ -48,7 +48,7 @@ export function SessionDivider({
       />
 
       <span className="relative flex items-center gap-2 bg-canvas pr-2">
-        <span className="eyebrow rounded-sm bg-raised px-1.5 py-0.5 text-fg-strong uppercase">
+        <span className="eyebrow shrink-0 rounded-sm bg-raised px-1.5 py-0.5 text-fg-strong uppercase">
           Session {index}
         </span>
         <time className="tabular font-mono text-meta text-fg-muted">

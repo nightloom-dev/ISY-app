@@ -30,23 +30,23 @@ export function Breadcrumbs({
       aria-label="Breadcrumb"
       className="flex h-11 shrink-0 items-center gap-2 border-b border-border-subtle"
     >
-      <span className="text-body text-fg-muted">{repo}</span>
+      <span className="shrink-0 text-body text-fg-muted">{repo}</span>
       <span aria-hidden className="text-body text-fg-faint">
         /
       </span>
 
-      <span className="relative flex items-center gap-2">
+      <span className="relative flex items-center gap-2 max-md:min-w-0">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-haspopup="dialog"
           className={cn(
-            "group/crumb flex cursor-pointer items-center gap-2 border-b border-transparent text-left",
+            "group/crumb flex cursor-pointer items-center gap-2 border-b border-transparent text-left max-md:min-w-0",
             "transition-[border-color] duration-fast ease-isy hover:border-border-strong"
           )}
         >
-          <span className="text-body text-fg-strong">
+          <span className="text-body text-fg-strong max-md:truncate">
             #{number} {title}
           </span>
           <ChevronDown
