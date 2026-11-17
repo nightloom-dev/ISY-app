@@ -569,16 +569,6 @@ async function settle(
         ? "published the run summary comment"
         : "cleared the existing report comment",
   );
-  // The comment links the report, and its first read masks every session
-  // again: seconds on big ones. Built now, the reader who follows the link
-  // finds it ready, or joins the build already under way. Only for findings:
-  // the build holds the thread like the analysis does, and a quiet run's
-  // report is rarely opened.
-  if (publish) {
-    loadReportView(analysisId).catch((error: unknown) =>
-      log.warn({ ...context, analysisId, err: error }, "could not build the report ahead of its reader"),
-    );
-  }
   return analysisId;
 }
 
@@ -703,6 +693,10 @@ async function settingsOf(
   return combineUserSettings(rows.map((row) => parseUserSettings(row.settings, log)));
 }
 
+/**
+ * Returns the analysis a run with matched sessions settled, whose report the
+ * comment now links: the worker builds it next (`runJob`).
+ */
 export async function analyzePr(
   payload: AnalyzePrPayload,
   attempts: number,
@@ -710,7 +704,7 @@ export async function analyzePr(
   // What a test stands in for, like `reclaimStale`'s parameter.
   octokitFor: (installationId: number) => Promise<Octokit> = installationOctokit,
   llm: LlmProvider = gatewayProvider(),
-): Promise<void> {
+): Promise<string | undefined> {
   const octokit = await octokitFor(payload.installationId);
   const commitShas = await prCommitShas(octokit, payload.repoFullName, payload.prNumber);
 
@@ -828,7 +822,7 @@ export async function analyzePr(
   );
   if (noCandidates) {
     const existing = await findSticky(octokit, payload.repoFullName, payload.prNumber);
-    await settle(
+    const analysisId = await settle(
       octokit,
       payload,
       {
@@ -846,7 +840,7 @@ export async function analyzePr(
       context,
     );
     log.info(context, "stage 0 found no candidates in any matched session, staying silent");
-    return;
+    return analysisId;
   }
 
   const reusable = await reusableAnalysis(payload, sessions);
@@ -1031,6 +1025,7 @@ export async function analyzePr(
       await spendCredit(quota.creditPayerId, analysisId, owed);
       log.info({ ...context, payer: quota.creditPayerId, analysisId, credits: owed }, "spent credits on this run");
     }
+    return analysisId;
   } catch (cause) {
     // Only the last attempt is worth a row: earlier ones are still going to run.
     if (isFinalAttempt(cause, attempts)) {
@@ -1043,20 +1038,48 @@ export async function analyzePr(
   }
 }
 
-async function handle(job: Job, log: FastifyBaseLogger): Promise<void> {
+async function handle(
+  job: Job,
+  log: FastifyBaseLogger,
+  octokitFor?: (installationId: number) => Promise<Octokit>,
+  llm?: LlmProvider,
+): Promise<string | undefined> {
   if (job.kind !== ANALYZE_PR) throw new Error(`unknown job kind: ${job.kind}`);
-  await analyzePr(job.payload as AnalyzePrPayload, job.attempts, log);
+  return analyzePr(job.payload as AnalyzePrPayload, job.attempts, log, octokitFor, llm);
 }
 
-async function runJob(job: Job, log: FastifyBaseLogger): Promise<void> {
+/** `octokitFor` and `llm` are what a test stands in for, as in `analyzePr`. */
+export async function runJob(
+  job: Job,
+  log: FastifyBaseLogger,
+  octokitFor?: (installationId: number) => Promise<Octokit>,
+  llm?: LlmProvider,
+): Promise<void> {
   try {
-    await handle(job, log);
+    const linked = await handle(job, log, octokitFor, llm);
     await withConnectionRetry(() =>
       prisma.job.update({
         where: { id: job.id },
         data: { status: "done", lockedAt: null, lastError: null },
       }),
     );
+    // The comment links the report, quiet run or not, and its first read masks
+    // every session again (`storage.ts:readTranscript`): seconds on a big one.
+    // Built here, the reader finds it ready or joins the build under way. Only
+    // once the job is done, so a build that takes the process down costs no
+    // retry and no second comment; and awaited, so the worker's builds never
+    // overlap one another or the next run's transcripts.
+    //
+    // ponytail: the build holds the event loop for its masking, 100 to 230 ms a
+    // megabyte of session (9 s for 10 + 30 MB in production, up to a minute at
+    // `MAX_TRANSCRIPT_BYTES`): the stall the first reader would cause, now paid
+    // once for every settled run with sessions, and the next job waits as long.
+    // Build the view in a `worker_threads` Worker if the stalls or the queue lag show.
+    if (linked) {
+      await loadReportView(linked).catch((error: unknown) =>
+        log.warn({ jobId: job.id, analysisId: linked, err: error }, "could not build the report ahead of its reader"),
+      );
+    }
   } catch (cause) {
     const lastError = cause instanceof Error ? cause.message : String(cause);
     const delay = isFinalAttempt(cause, job.attempts) ? undefined : retryDelayMs(job.attempts);

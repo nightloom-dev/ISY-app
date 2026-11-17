@@ -47,7 +47,7 @@ export async function loadReportView(analysisId: string): Promise<LoadedReport |
   if (cached) return { view: cached, key };
 
   // Seconds of masking on big sessions (`storage.ts:readTranscript`), and the
-  // page, its drawer and the warm-up after a run (`queue.ts:settle`) can all ask
+  // page, its drawer and the warm-up after a run (`queue.ts:runJob`) can all ask
   // at once: they share the one build.
   let pending = building.get(key);
   if (!pending) {

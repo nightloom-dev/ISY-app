@@ -12,7 +12,8 @@ import { reposOf } from "../auth.js";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
 import type { LlmProvider } from "../llm.js";
-import { analyzePr } from "../queue.js";
+import { analyzePr, runJob } from "../queue.js";
+import { cachedView, reportKey } from "../report-cache.js";
 import { loadReportView } from "../routes/reports.js";
 import { storeTranscript } from "../storage.js";
 import { randomId } from "../tokens.js";
@@ -545,6 +546,30 @@ test("a published run counts what its report names", { skip: !database }, async 
   const view = await reportBehind(payload);
   assert.ok((view.friction?.score ?? 0) >= 5);
   assert.equal(view.noVerdict, null);
+});
+
+// The comment of a quiet run links its report as well, and the first reader of a
+// big session's report waited seconds for the masking (`storage.ts:readTranscript`).
+test("the worker builds a quiet run's report before anyone follows its link", { skip: !database }, async (t) => {
+  const payload = pullRequest();
+  await upload(author.id, "quiet-one", payload, edited());
+  const job = await prisma.job.create({
+    // Claimed, as `claimJob` leaves it, so no other test's worker takes it.
+    data: { kind: "analyze_pr", payload: { ...payload }, status: "running", lockedAt: new Date(), attempts: 1 },
+  });
+  t.after(() => prisma.job.deleteMany({ where: { id: job.id } }));
+
+  await runJob(job, log, async () => github, notCalled);
+
+  const row = await latestRow(payload);
+  assert.equal(row.outcome, "silent");
+  assert.match(comments.get(payload.prNumber) ?? "", new RegExp(`/r/${row.id}\\)`));
+  assert.equal((await prisma.job.findUniqueOrThrow({ where: { id: job.id } })).status, "done");
+  const sessions = await prisma.session.findMany({
+    where: { id: { in: row.sessionIds } },
+    select: { id: true, updatedAt: true },
+  });
+  assert.equal(cachedView(reportKey(row.id, sessions))?.sessions.length, 1);
 });
 
 test("findings stand on a row that failed after them, writing its comment", { skip: !database }, async () => {
