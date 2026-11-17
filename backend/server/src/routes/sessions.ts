@@ -112,6 +112,8 @@ const sessionBodySchema = {
           maxItems: 100,
           items: { type: "string", pattern: "^[a-f0-9]{7,40}$" },
         },
+        // A backfill (`isy upload --since`) names the session's own branch and head.
+        own: { type: "boolean" },
       },
     },
     transcript: { type: "string", minLength: 1 },
@@ -140,7 +142,7 @@ interface SessionBody {
   claudeVersion?: string;
   isyVersion?: string;
   agent?: string;
-  git: { remote: string; branch: string; headSha: string; recentShas?: string[] };
+  git: { remote: string; branch: string; headSha: string; recentShas?: string[]; own?: boolean };
   transcript: string;
   commits?: { sha: string; records: number }[];
 }
@@ -545,6 +547,10 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
       };
 
       const git = gitFields(body);
+      // A hook reads the branch off the checkout, which says nothing about an old
+      // session (`gitMoved`). A backfill names the session's own, and that is news
+      // about one filed elsewhere: 1.0.7's backfill filed them under the checkout.
+      const own = body.git.own === true;
       const incoming = { endedAt, sizeBytes: raw.length };
       const replaces = (row: { contentHash: string; endedAt: Date; sizeBytes: number }) =>
         row.contentHash !== body.contentHash && supersedes(incoming, row);
@@ -560,7 +566,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
             "ignored an upload older than the version already stored",
           );
         }
-        if (gitMoved(row, git)) {
+        if (gitMoved(row, git) || (own && row.branch !== git.branch)) {
           const session = await prisma.session.update({
             where: { id: row.id },
             data: { ...git, commits: keptMarks(row.commits, git.commits) },
@@ -581,7 +587,7 @@ export async function registerSessionRoutes(app: FastifyInstance): Promise<void>
 
       let stored = await read();
       if (stored && !replaces(stored)) return answerUnreplaced(stored);
-      const stays = stored && !(await followsCheckout(stored, git, raw, request.log));
+      const stays = stored && !own && !(await followsCheckout(stored, git, raw, request.log));
 
       // A scan can take seconds and nothing locks one session's uploads against each
       // other, so a newer one may have landed behind it, with marks and a branch of its

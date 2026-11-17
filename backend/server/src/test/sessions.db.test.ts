@@ -251,6 +251,40 @@ test("a byte-identical re-upload after a commit moves the SHAs and wakes the pul
   assert.equal(mine.length, 1);
 });
 
+test("a backfill naming the session's own branch moves a copy filed under another", {
+  skip: !database,
+}, async () => {
+  const stamp = Date.now() + 7;
+  const branch = `own-${stamp}`;
+  const prNumber = 930_000 + (stamp % 1000);
+  const sessionId = `own-${stamp}`;
+
+  // 1.0.7's backfill filed it under the checkout it was typed in: main.
+  await post(payload(sessionId, 12, "2026-08-20T10:00:00Z"));
+  await openPr(prNumber, branch);
+  const read = () => prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: sessionId } });
+
+  // The same bytes from a hook on another checkout are no news, as ever.
+  const git = { remote: REPO, branch, headSha: sha("d"), recentShas: [sha("d"), sha("a")] };
+  await post(payload(sessionId, 12, "2026-08-20T10:00:00Z", { git }));
+  assert.equal((await read()).branch, "main");
+  assert.equal(await jobsFor(prNumber), 0);
+
+  const again = await post(payload(sessionId, 12, "2026-08-20T10:00:00Z", { git: { ...git, own: true } }));
+  assert.equal(again.json().deduplicated, true);
+  const row = await read();
+  assert.equal(row.branch, branch);
+  assert.equal(row.headSha, sha("d"));
+  assert.equal(await jobsFor(prNumber), 1);
+
+  // And a changed transcript sent the same way goes there too, whatever it added.
+  const other = `own-b-${stamp}`;
+  await post(payload(other, 12, "2026-08-20T10:00:00Z"));
+  await post(payload(other, 14, "2026-08-20T10:05:00Z", { git: { ...git, own: true } }));
+  const grown = await prisma.session.findFirstOrThrow({ where: { userId, claudeSessionId: other } });
+  assert.equal(grown.branch, branch);
+});
+
 test("a late retry cannot overwrite a newer version with an older prefix", {
   skip: !database,
 }, async () => {
