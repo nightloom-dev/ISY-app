@@ -15,7 +15,9 @@ import type { Purchase } from "./account.js";
  * provider's dashboard.
  */
 
-const INVOICE_URL = "https://api.heleket.com/v1/payment";
+// The .hk host is the provider's own alternate: api.heleket.com stopped being
+// reachable and Heleket told merchants to switch integrations over to this one.
+const INVOICE_URL = "https://api.heleket.hk/v1/payment";
 const TIMEOUT_MS = 15_000;
 
 export interface HeleketConfig {
