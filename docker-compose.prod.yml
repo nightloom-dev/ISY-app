@@ -128,12 +128,27 @@ services:
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Сайты соседних проектов (import в конце Caddyfile). Лежат на хосте, а не в
+      # репозитории, чтобы их правка не требовала коммита и выката ISY.
+      - /opt/caddy-sites:/etc/caddy/sites:ro
       - caddydata:/data
       - caddyconfig:/config
+    networks:
+      - default
+      - edge
     depends_on:
       frontend:
         condition: service_healthy
     logging: *logging
+
+networks:
+  # Сеть, через которую caddy достаёт публичные сервисы соседних проектов. В ней
+  # только caddy и эти сервисы: postgres, backend и umami ISY остаются в default и
+  # оттуда не видны. Сеть внешняя и создаётся руками один раз
+  # (`docker network create edge`) до выката этого изменения: без неё падает любая
+  # compose-команда, а с ней и весь CD.
+  edge:
+    external: true
 
 volumes:
   pgdata:
