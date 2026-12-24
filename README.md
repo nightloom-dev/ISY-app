@@ -508,3 +508,7 @@ cat backend/server/data/llm/acme_repo/pr-42/*-stage2-*.json
 
 There is no API over these files and nothing cleans them up. The stage 2 prompt carries whole
 transcripts, so keep an eye on the volume. Turn it off with `ISY_LLM_LOG=0`.
+
+## License
+
+[MIT](LICENSE)
