@@ -15,6 +15,9 @@
   <a href="#deployment">Deployment</a>
 </p>
 
+> **The hosted service is closed.** It shut down in December 2026, and iseeyaai.com now leads here.
+> The code runs on your own server, see [Deployment](#deployment).
+
 ---
 
 A hook captures the transcript of an agent session, the server matches it against a pull
