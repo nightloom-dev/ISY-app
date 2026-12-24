@@ -2,7 +2,7 @@
   "name": "isy-monorepo",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "workspaces": [
     "backend/*",
     "frontend"
